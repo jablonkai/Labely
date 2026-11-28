@@ -1131,26 +1131,12 @@ pub fn status_bar(app: &mut LabelyApp, ui: &mut Ui) {
             ui.label(RichText::new(&s.text).size(11.5).color(color));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let lang = app.i18n.lang();
-            if ui
-                .add(
-                    egui::Button::new(
-                        RichText::new(lang.code().to_uppercase())
-                            .font(theme::bold(11.5))
-                            .color(theme::pal().text),
-                    )
-                    .frame(false),
-                )
-                .on_hover_text(lang.native_name())
-                .clicked()
-            {
-                let all = labely_i18n::Lang::ALL;
-                let i = all.iter().position(|l| *l == lang).unwrap_or(0);
-                let next = all[(i + 1) % all.len()];
-                app.i18n = labely_i18n::I18n::new(next);
-                app.prefs.lang = Some(next.code().to_owned());
-                app.save_prefs();
-            }
+            let code = RichText::new(app.i18n.lang().code().to_uppercase())
+                .font(theme::bold(11.5))
+                .color(theme::pal().text);
+            ui.menu_button(code, |ui| menu::language_items(app, ui))
+                .response
+                .on_hover_text(app.i18n.t("menu-language"));
             match &app.mcp {
                 Some(h) => {
                     ui.checkbox(

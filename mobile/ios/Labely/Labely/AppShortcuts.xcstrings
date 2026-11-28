@@ -3,10 +3,28 @@
   "strings": {
     "Check my ${applicationName} printer": {
       "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meinen ${applicationName}-Drucker prüfen"
+          }
+        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Check my ${applicationName} printer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobar mi impresora de ${applicationName}"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifier mon imprimante ${applicationName}"
           }
         },
         "hu": {
@@ -14,15 +32,63 @@
             "state": "translated",
             "value": "${applicationName} nyomtató állapota"
           }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlla la mia stampante ${applicationName}"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer mijn ${applicationName}-printer"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprawdź moją drukarkę w aplikacji ${applicationName}"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificar minha impressora ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить принтер ${applicationName}"
+          }
         }
       }
     },
     "Create a ${applicationName} label": {
       "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "${applicationName}-Etikett erstellen"
+          }
+        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Create a ${applicationName} label"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crear una etiqueta en ${applicationName}"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Créer une étiquette ${applicationName}"
           }
         },
         "hu": {
@@ -30,15 +96,63 @@
             "state": "translated",
             "value": "Új ${applicationName} címke"
           }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea un’etichetta ${applicationName}"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maak een ${applicationName}-label"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utwórz etykietę w aplikacji ${applicationName}"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar uma etiqueta no ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Создать этикетку ${applicationName}"
+          }
         }
       }
     },
     "Make a label in ${applicationName}": {
       "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etikett in ${applicationName} erstellen"
+          }
+        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Make a label in ${applicationName}"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacer una etiqueta en ${applicationName}"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faire une étiquette dans ${applicationName}"
           }
         },
         "hu": {
@@ -46,21 +160,99 @@
             "state": "translated",
             "value": "Címke készítése a ${applicationName} appban"
           }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fai un’etichetta in ${applicationName}"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maak een label in ${applicationName}"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zrób etykietę w aplikacji ${applicationName}"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer uma etiqueta no ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сделать этикетку в ${applicationName}"
+          }
         }
       }
     },
     "Print a label with ${applicationName}": {
       "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etikett mit ${applicationName} drucken"
+          }
+        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Print a label with ${applicationName}"
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imprimir una etiqueta con ${applicationName}"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imprimer une étiquette avec ${applicationName}"
+          }
+        },
         "hu": {
           "stringUnit": {
             "state": "translated",
             "value": "Címke nyomtatása a ${applicationName} appal"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stampa un’etichetta con ${applicationName}"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Druk een label af met ${applicationName}"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wydrukuj etykietę w aplikacji ${applicationName}"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imprimir uma etiqueta com o ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Напечатать этикетку в ${applicationName}"
           }
         }
       }

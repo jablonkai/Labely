@@ -3,6 +3,7 @@ package org.labely.app.ui.settings
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import org.labely.app.AppLanguage
 import org.labely.app.AppState
 import org.labely.app.editor.CanvasAids
 import org.labely.app.editor.Sheet
@@ -35,7 +37,7 @@ import org.labely.app.ui.theme.Palette
 import org.labely.app.ui.theme.Type
 
 /**
- * M10 · Beállítások, reduced to what the shell has: language (the system's per-app language),
+ * M10 · Beállítások, reduced to what the shell has: language (in-app, see [AppLanguage]),
  * app permissions, whether assistants may print through AppFunctions (Android 16+, ADR-0028) and
  * version information.
  */
@@ -45,6 +47,26 @@ fun SettingsScreen(state: AppState) {
     val appSettings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
     val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
     var about by remember { mutableStateOf(false) }
+    var languages by remember { mutableStateOf(false) }
+    val activity = LocalActivity.current
+    val language = remember { AppLanguage.current(context) }
+    if (languages) {
+        Sheet(stringResource(R.string.settings_language), { languages = false }) {
+            Group {
+                val choices = listOf(null to stringResource(R.string.language_system)) + AppLanguage.ALL
+                choices.forEachIndexed { i, (tag, name) ->
+                    if (i > 0) RowDivider()
+                    ListRow(
+                        name,
+                        onClick = {
+                            languages = false
+                            if (tag != language && activity != null) AppLanguage.set(activity, tag)
+                        },
+                    ) { if (tag == language) LIcon(Ic.Check, Palette.primary, 20.dp) }
+                }
+            }
+        }
+    }
     if (about) {
         Sheet(stringResource(R.string.settings_about), { about = false }) {
             Text(stringResource(R.string.app_name) + " " + version, style = Type.title)
@@ -64,16 +86,8 @@ fun SettingsScreen(state: AppState) {
             Group {
                 ListRow(
                     stringResource(R.string.settings_language),
-                    stringResource(R.string.settings_language_sub),
-                    onClick = {
-                        val intent =
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                                Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                            } else {
-                                appSettings
-                            }
-                        runCatching { context.startActivity(intent) }
-                    },
+                    AppLanguage.ALL.firstOrNull { it.first == language }?.second ?: stringResource(R.string.language_system),
+                    onClick = { languages = true },
                     leading = { IconTile(Ic.Info) },
                 ) { LIcon(Ic.ChevRight, Palette.muted, 18.dp) }
                 RowDivider()

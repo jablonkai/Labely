@@ -1063,6 +1063,17 @@ fn prefs_restore_language_and_label_colour() {
     let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&prefs).unwrap()).unwrap();
     assert_eq!(saved["lang"], "en");
     assert_eq!(saved["label_color"], json!([255, 236, 140]));
+
+    // "System language" clears the choice, so the next start follows the system again.
+    h.get_by_label("View").click();
+    h.run();
+    h.get_by_label("Language").hover();
+    h.run();
+    h.get_by_label("System language").click();
+    h.run();
+    assert_eq!(h.state().lang_choice(), None);
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&prefs).unwrap()).unwrap();
+    assert!(saved["lang"].is_null());
 }
 
 #[test]

@@ -1,8 +1,8 @@
 import LabelyKit
 import SwiftUI
 
-/// M10 · Beállítások: units, appearance, the canvas defaults, the paper behaviour, language and Bluetooth
-/// (both in the app's page of the Settings app), the assistant print consent (ADR-0033) and
+/// M10 · Beállítások: units, appearance, the canvas defaults, the paper behaviour, the language
+/// (`AppLanguage`), Bluetooth (in the app's page of the Settings app), the assistant print consent (ADR-0033) and
 /// About.
 struct SettingsScreen: View {
     static let repository = "https://github.com/jablonkai/Labely"
@@ -11,6 +11,7 @@ struct SettingsScreen: View {
     @Bindable var state: AppState
     @Environment(\.openURL) private var openURL
     @State private var about = false
+    @State private var languages = false
 
     var body: some View {
         ScrollView {
@@ -33,7 +34,7 @@ struct SettingsScreen: View {
                     }
                 }
                 ListGroup {
-                    ListRow(title: L("settings_language"), subtitle: L("settings_language_sub"), action: openSettings) {
+                    ListRow(title: L("settings_language"), subtitle: languageName, action: { languages = true }) {
                         IconTile(.info)
                     } trailing: {
                         LIcon(.chevRight, Palette.muted, size: 18)
@@ -63,6 +64,30 @@ struct SettingsScreen: View {
             .padding(16)
         }
         .sheet(isPresented: $about) { aboutSheet }
+        .sheet(isPresented: $languages) { languageSheet }
+    }
+
+    private var languageName: String {
+        AppLanguage.all.first { $0.code == AppLanguage.current }?.name ?? L("language_system")
+    }
+
+    /// The system language, then every translated language in its own name.
+    private var languageSheet: some View {
+        SheetBody(title: L("settings_language"), onClose: { languages = false }) {
+            ListGroup {
+                let choices: [(code: String?, name: String)] = [(nil, L("language_system"))] + AppLanguage.all.map { ($0.code, $0.name) }
+                ForEach(Array(choices.enumerated()), id: \.offset) { i, choice in
+                    if i > 0 { RowDivider() }
+                    ListRow(title: choice.name, action: {
+                        languages = false
+                        if choice.code != AppLanguage.current { AppLanguage.set(choice.code) }
+                    }) {
+                        if choice.code == AppLanguage.current { LIcon(.check, Palette.primary, size: 20) }
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private var version: String {
@@ -100,7 +125,7 @@ struct SettingsScreen: View {
         .presentationDetents([.medium, .large])
     }
 
-    /// The app's page in the Settings app, where iOS lists its language and Bluetooth access.
+    /// The app's page in the Settings app, where iOS lists its Bluetooth access.
     private func openSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
     }

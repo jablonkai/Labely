@@ -8,7 +8,15 @@ surface (ADR-0009, ADR-0013, ADR-0032), which `cargo xtask i18n-check` checks.
 | Code | Language | Style guide |
 |---|---|---|
 | `en` | English (source) | British spelling, sentence case, typographic `…` and `’` |
+| `de` | German | [de.md](de.md) |
+| `es` | Spanish | [es.md](es.md) |
+| `fr` | French | [fr.md](fr.md) |
 | `hu` | Hungarian | [hu.md](hu.md) |
+| `it` | Italian | [it.md](it.md) |
+| `nl` | Dutch | [nl.md](nl.md) |
+| `pl` | Polish | [pl.md](pl.md) |
+| `pt-BR` | Portuguese (Brazil) | [pt-BR.md](pt-BR.md) |
+| `ru` | Russian | [ru.md](ru.md) |
 
 Every non-English locale has a style guide `docs/i18n/<code>.md`: register (formal or informal
 "you"), label grammar, plural notes and a glossary of Labely terms. Translators, the `i18n-key`
@@ -24,7 +32,9 @@ skill and the `translation-reviewer` agent all work from it, so terms stay consi
 
 ## Adding a locale
 
-Do it in one change, so no surface ships half a language.
+Do it in one change, so no surface ships half a language. The studio embeds only Noto Sans
+(Latin, Greek, Cyrillic), so a CJK, Arabic or Indic locale also needs a fallback font in
+`crates/studio/src/theme.rs`, and a right-to-left one needs layout work.
 
 1. **Style guide.** Copy [hu.md](hu.md) to `docs/i18n/<code>.md` and rewrite it for the
    language. Settle the register and the glossary before translating, then add the row above.

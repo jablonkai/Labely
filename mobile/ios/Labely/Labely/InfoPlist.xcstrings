@@ -3,20 +3,44 @@
   "strings" : {
     "CFBundleDisplayName" : {
       "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Labely" } },
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Labely" } },
-        "hu" : { "stringUnit" : { "state" : "translated", "value" : "Labely" } }
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Labely" } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Labely" } },
+        "hu" : { "stringUnit" : { "state" : "translated", "value" : "Labely" } },
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Labely" } },
+        "nl" : { "stringUnit" : { "state" : "translated", "value" : "Labely" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Labely" } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Labely" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Labely" } }
       }
     },
     "NSBluetoothAlwaysUsageDescription" : {
       "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Labely findet Ihren Etikettendrucker über Bluetooth und verbindet sich mit ihm." } },
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Labely finds and connects to your label printer over Bluetooth." } },
-        "hu" : { "stringUnit" : { "state" : "translated", "value" : "A Labely Bluetooth-on keresi meg a címkenyomtatót, és ezen csatlakozik hozzá." } }
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Labely encuentra tu impresora de etiquetas y se conecta a ella por Bluetooth." } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Labely recherche votre imprimante d’étiquettes et s’y connecte en Bluetooth." } },
+        "hu" : { "stringUnit" : { "state" : "translated", "value" : "A Labely Bluetooth-on keresi meg a címkenyomtatót, és ezen csatlakozik hozzá." } },
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Labely trova la tua stampante di etichette e si connette tramite Bluetooth." } },
+        "nl" : { "stringUnit" : { "state" : "translated", "value" : "Labely zoekt je labelprinter via Bluetooth en maakt er verbinding mee." } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Labely wyszukuje drukarkę etykiet i łączy się z nią przez Bluetooth." } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "O Labely encontra sua impressora de etiquetas e se conecta a ela por Bluetooth." } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Labely находит ваш принтер этикеток и подключается к нему по Bluetooth." } }
       }
     },
     "NSCameraUsageDescription" : {
       "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Labely scannt Barcodes und QR-Codes für Ihre Etiketten. Das Kamerabild bleibt auf diesem Gerät." } },
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Labely scans barcodes and QR codes into your labels. The camera image stays on this device." } },
-        "hu" : { "stringUnit" : { "state" : "translated", "value" : "A Labely vonalkódokat és QR-kódokat olvas be a címkéidbe. A kamera képe nem hagyja el az eszközt." } }
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Labely escanea códigos de barras y QR para tus etiquetas. La imagen de la cámara no sale de este dispositivo." } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Labely scanne les codes-barres et les codes QR pour les ajouter à vos étiquettes. L’image de l’appareil photo reste sur cet appareil." } },
+        "hu" : { "stringUnit" : { "state" : "translated", "value" : "A Labely vonalkódokat és QR-kódokat olvas be a címkéidbe. A kamera képe nem hagyja el az eszközt." } },
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Labely scansiona codici a barre e QR da inserire nelle tue etichette. L’immagine della fotocamera resta su questo dispositivo." } },
+        "nl" : { "stringUnit" : { "state" : "translated", "value" : "Labely scant streepjescodes en QR-codes voor je labels. Het camerabeeld blijft op dit apparaat." } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Labely skanuje kody kreskowe i kody QR do Twoich etykiet. Obraz z aparatu pozostaje na tym urządzeniu." } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "O Labely escaneia códigos de barras e códigos QR para as suas etiquetas. A imagem da câmera fica neste dispositivo." } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Labely сканирует штрихкоды и QR-коды для ваших этикеток. Изображение с камеры остаётся на этом устройстве." } }
       }
     }
   },

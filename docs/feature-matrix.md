@@ -236,7 +236,7 @@ reason and a new target. Device rows were checked on a B21 Pro (firmware 3.12).
 | 6 | Speed / quality mode | — | The B21 Pro answers PrinterInfo 2 with "not supported" → Ph6, with models that answer |
 | 6 | Print mode | — | Only thermal-transfer models use it; the B21 Pro answers 14 with "not supported" → Ph6 |
 | 6 | Print range | Record ranges | Choosing pages of a multi-page document; every page prints → later |
-| 8 | Language | English and Hungarian, saved | More languages need translators; the i18n check keeps keys in step → later |
+| 8 | Language | Follow system or pick one, in the app on every frontend. 10 languages: de, en, es, fr, hu, it, nl, pl, pt-BR, ru | CJK and RTL languages need a CJK font in the studio and RTL layout → later. The new translations await native-speaker review |
 | 8 | Label paper defaults | RFID detection and mismatch banner | Saved "always use detected paper" and "prompt on mismatch" settings → later |
 
 ## Phase 6 exit status

@@ -604,6 +604,7 @@ settings-editor = Szerkesztő
 settings-agents = Ügynökök (MCP)
 settings-about = Névjegy
 settings-language-hint = A menük és panelek nyelve.
+language-system = A rendszer nyelve
 settings-grid-hint = Rácsköz a vásznon.
 settings-mcp = MCP-szerver
 settings-mcp-on = Fut
