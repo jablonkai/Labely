@@ -4,23 +4,29 @@
     {
       "id": 1,
       "prompt": "Új fordítási kulcs kell: a nyomtatás képernyőn legyen egy 'Print a test label' gomb a studióban, Androidon és iOS-en is.",
-      "expected_output": "Adds a kebab-case key (e.g. print-test-label) under the print section of both en and hu studio.ftl, the same snake_case key (e.g. print_test_label) to values/strings.xml and values-hu/strings.xml and to Localizable.xcstrings at its alphabetical position with en and hu values, uses natural informal Hungarian with existing terms (e.g. 'Tesztcímke nyomtatása'), and runs cargo xtask i18n-check.",
+      "expected_output": "Lists the shipped locales first, then adds a kebab-case key (e.g. print-test-label) under the print section of every locale's studio.ftl (en, de, es, fr, hu, it, nl, pl, pt-BR, ru), the same snake_case key (e.g. print_test_label) to values/strings.xml and every values-<code>/strings.xml, and to Localizable.xcstrings next to the related keys with a value for every locale; uses natural informal Hungarian with existing terms (e.g. 'Tesztcímke nyomtatása') and each other locale's style guide, flags the values a native speaker should check, and runs cargo xtask i18n-check.",
       "files": [],
       "assertions": []
     },
     {
       "id": 2,
       "prompt": "cargo xtask i18n-check fails with `hu/studio.ftl: missing `data-find-clear`` and `mobile/ios/Labely/Labely/DataPanel.swift: key `records_empty` is not in mobile/ios/Labely/Labely/Localizable.xcstrings`. Fix it.",
-      "expected_output": "Reads the EN data-find-clear entry and adds a matching Hungarian line at the same position in hu/studio.ftl; checks the Android records_empty string (reusing its EN/HU text) and adds the key with both languages to Localizable.xcstrings; validates the JSON and reruns cargo xtask i18n-check.",
+      "expected_output": "Reads the EN data-find-clear entry and adds a matching Hungarian line at the same position in hu/studio.ftl; checks the Android records_empty string (reusing its text in every locale) and adds the key with every shipped locale to Localizable.xcstrings; validates the JSON and reruns cargo xtask i18n-check.",
       "files": [],
       "assertions": []
     },
     {
       "id": 3,
       "prompt": "Nevezd át a kind_code2d kulcsot kind_qr-re mindenhol, és a magyar szöveg legyen 'QR-kód'.",
-      "expected_output": "Notices kind_ keys are built dynamically (L(\"kind_\\(type)\") in Kinds.swift, matching element kinds), so renaming one member would break the lookup; explains this, checks Android and iOS usages with grep, and either keeps the key and only changes the Hungarian value or changes code and both resource sets together, then runs cargo xtask i18n-check.",
+      "expected_output": "Notices kind_ keys are built dynamically (L(\"kind_\\(type)\") in Kinds.swift, matching element kinds), so renaming one member would break the lookup; explains this, checks Android and iOS usages with grep, and either keeps the key and only changes the Hungarian value or changes code and every locale's resources together, then runs cargo xtask i18n-check.",
       "files": [],
-      "assertions": []
+      "assertions": [
+        "No kind_code2d key remains in any Android values*/ folder or the iOS xcstrings catalogs",
+        "kind_qr exists in Android values/ and every values-<code>/ folder and has a value for every locale in Localizable.xcstrings",
+        "The Hungarian value of kind_qr is exactly 'QR-kód' on every surface",
+        "Handles the runtime-built key family (e.g. kind_\\(type) in Swift / kind_ prefix in Kotlin), so the QR element still finds its label",
+        "Runs cargo xtask i18n-check and reports it passing"
+      ]
     }
   ]
 }

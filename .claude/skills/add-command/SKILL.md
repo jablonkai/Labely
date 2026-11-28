@@ -167,7 +167,7 @@ Update `N` in the heading if you bumped `API_VERSION`. A larger feature also get
 - **MCP, CLI, FFI**: nothing to do; they dispatch by id. Only add a curated MCP shortcut
   in `crates/mcp/src/tools.rs` `TOOLS` if the user asks for one.
 - **Studio**: a menu command needs `cmd-<id with . and _ as ->` (e.g.
-  `cmd-data-find-record`) in both `crates/i18n/locales/{en,hu}/studio.ftl`;
+  `cmd-data-find-record`) in every `crates/i18n/locales/<code>/studio.ftl`;
   `every_menu_command_has_a_label_in_both_languages` in menu.rs fails otherwise. Any other
   new UI text follows the i18n-key skill.
 - **Android / iOS**: only if the feature should appear there; they call the command by id
