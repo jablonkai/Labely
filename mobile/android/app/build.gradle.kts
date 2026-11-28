@@ -90,6 +90,14 @@ android {
         generateLocaleConfig = true
     }
 
+    // The in-app language picker (AppLanguage) needs every language in the install, so the
+    // Play bundle does not split by language.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
     // Robolectric reads the merged manifest and resources (AppFunctions tests, ADR-0028).
     testOptions {
         unitTests.isIncludeAndroidResources = true

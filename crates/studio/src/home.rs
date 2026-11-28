@@ -957,22 +957,24 @@ fn settings_cards(app: &mut LabelyApp, ui: &mut Ui) {
             app.i18n.t("settings-language-hint"),
         );
         setting_row(ui, &lang_t, &lang_h, true, |ui| {
-            let cur = app.i18n.lang();
+            let cur = app.lang_choice();
             let mut pick = cur;
+            let system = app.i18n.t("language-system");
+            let name =
+                |l: Option<labely_i18n::Lang>| l.map_or(system.as_str(), |l| l.native_name());
             egui::ComboBox::from_id_salt("settings-lang")
-                .selected_text(cur.native_name())
+                .selected_text(name(cur))
                 .width(170.0)
                 .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut pick, None, name(None));
                     for l in labely_i18n::Lang::ALL {
-                        ui.selectable_value(&mut pick, l, l.native_name());
+                        ui.selectable_value(&mut pick, Some(l), l.native_name());
                     }
                 })
                 .response
                 .on_hover_text(lang_t.clone());
             if pick != cur {
-                app.i18n = labely_i18n::I18n::new(pick);
-                app.prefs.lang = Some(pick.code().to_owned());
-                app.save_prefs();
+                app.set_lang(pick);
             }
         });
         let units_t = app.i18n.t("menu-units");
