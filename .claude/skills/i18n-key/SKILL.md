@@ -1,12 +1,12 @@
 ---
 name: i18n-key
-description: Add, rename, reword or remove user-visible text (translation keys) in Labely across every surface and every shipped locale — studio and CLI Fluent files (crates/i18n/locales/<code>/*.ftl), Android string resources (mobile/android/app/src/main/res/values{,-<code>}/strings.xml) and iOS string catalogs (mobile/ios/Labely/Labely/*.xcstrings, every `L("key")` in Localizable.xcstrings) — with translations that follow each locale's style guide in docs/i18n/, then `cargo xtask i18n-check`. Also adds a whole new language. Use this whenever a change adds a label, button, menu item, hint, error title, dialog text or plural string, when a hard-coded string should be localised, when a key is renamed or deleted, when the app should support another language, or when `cargo xtask i18n-check`, `en_hu_parity` or `every_menu_command_has_a_label_in_both_languages` fails. Hungarian triggers too: "új fordítási kulcs", "adj hozzá egy fordítást", "fordítsd le magyarra", "lokalizáld ezt a szöveget", "nevezd át a kulcsot", "hiányzik a fordítás", "elhasalt az i18n-check", "adjunk hozzá egy új nyelvet", "legyen német fordítás is". Not for the stable English command error messages agents read (those stay English in core).
+description: Add, rename, reword or remove user-visible text (translation keys) in Labely across every surface and every shipped locale — studio and CLI Fluent files (crates/i18n/locales/<code>/*.ftl), Android string resources (mobile/android/app/src/main/res/values{,-<code>}/strings.xml) and iOS string catalogs (mobile/ios/Labely/Labely/*.xcstrings, every `L("key")` in Localizable.xcstrings) — with translations that follow each locale's style guide in docs/i18n/, then `cargo xtask i18n-check`. Also adds a whole new language. Use this whenever a change adds a label, button, menu item, hint, error title, dialog text or plural string, when a hard-coded string should be localised, when a key is renamed or deleted, when the app should support another language, or when `cargo xtask i18n-check`, `every_locale_has_the_english_keys` or `every_menu_command_has_a_label_in_every_language` fails. Hungarian triggers too: "új fordítási kulcs", "adj hozzá egy fordítást", "fordítsd le magyarra", "lokalizáld ezt a szöveget", "nevezd át a kulcsot", "hiányzik a fordítás", "elhasalt az i18n-check", "adjunk hozzá egy új nyelvet", "legyen német fordítás is". Not for the stable English command error messages agents read (those stay English in core).
 ---
 
 # Add or change a translation key
 
 Labely ships English (the source) plus the locales listed in `docs/i18n/README.md` — today
-Hungarian — on three surfaces, each with its own native format (ADR-0009, ADR-0013,
+de, es, fr, hu, it, nl, pl, pt-BR and ru — on three surfaces, each with its own native format (ADR-0009, ADR-0013,
 ADR-0032). Don't hard-code "en and hu": list the locales first
 (`ls crates/i18n/locales`, the `values-*` folders with a `strings.xml`, the `localizations`
 keys of `Localizable.xcstrings`) and write every key in all of them. CI
@@ -23,10 +23,10 @@ the error title by code (`error-<code>` in `common.ftl`, `I18n::error_title`).
 
 | Surface | Files | Used in code as |
 |---|---|---|
-| Studio (egui) | `crates/i18n/locales/{en,hu}/studio.ftl` | `app.i18n.t("key")`, `t_args("key", &[("count", Arg::Num(n as f64))])` |
-| Studio + CLI shared | `crates/i18n/locales/{en,hu}/common.ftl` | CLI: `self.i18n.t("cli-…")`, `error_title(code)` |
+| Studio (egui) | `crates/i18n/locales/<code>/studio.ftl` | `app.i18n.t("key")`, `t_args("key", &[("count", Arg::Num(n as f64))])` |
+| Studio + CLI shared | `crates/i18n/locales/<code>/common.ftl` | CLI: `self.i18n.t("cli-…")`, `error_title(code)` |
 | Studio menu items | `cmd-<command id, . and _ as ->` in `studio.ftl` | `menu::command_label(&app.i18n, "data.find_record")` |
-| Android | `mobile/android/app/src/main/res/values/strings.xml` and `values-hu/strings.xml` | `stringResource(R.string.key)`, `pluralStringResource(…)` |
+| Android | `mobile/android/app/src/main/res/values{,-<code>}/strings.xml` (`pt-BR` → `values-pt-rBR`) | `stringResource(R.string.key)`, `pluralStringResource(…)` |
 | iOS | `mobile/ios/Labely/Labely/Localizable.xcstrings` (also `InfoPlist.xcstrings`, `AppShortcuts.xcstrings`) | `L("key")`, `L("key", arg)` |
 
 A feature on all platforms usually needs a studio key *and* the same Android/iOS key.
@@ -78,7 +78,7 @@ data-columns = { $count ->
 }
 ```
 
-**Android** — same line in both files; placeholders `%1$s`, `%1$d`:
+**Android** — same line in every `values*` file; placeholders `%1$s`, `%1$d`:
 
 ```xml
 <string name="ink_color">Ink colour</string>
@@ -90,7 +90,7 @@ data-columns = { $count ->
 
 **iOS** — one entry per key in `Localizable.xcstrings` holding every locale; placeholders
 `%1$@` (string) and `%1$lld` (integer); plurals go under `variations.plural.{one,other}`.
-Insert at the alphabetical position, 2-space JSON indent, UTF-8 literals (no `\u` escapes),
+The catalog is not sorted: insert next to the related keys (the Android neighbours), 2-space JSON indent, UTF-8 literals (no `\u` escapes),
 `"state": "translated"`, as in commit f91c153:
 
 ```json
@@ -143,6 +143,8 @@ keys, so check dynamic keys by hand.
 
 Follow the checklist in `docs/i18n/README.md`: style guide first (`docs/i18n/<code>.md`,
 modelled on `hu.md`), then the Fluent files and the `Lang` enum in `crates/i18n/src/lib.rs`,
-`values-<code>/`, the iOS `knownRegions` and catalog localisations, and the locale list in the
-xtask i18n check — all in one change. Finish with the `translation-reviewer` agent and ask
+`values-<code>/`, the iOS `knownRegions` and catalog localisations, and the native name in
+`AppLanguage` (Android `AppLanguage.kt`, iOS `Theme.swift`) for the in-app picker — all in one
+change. `i18n-check` finds the new locale from its folder. A CJK, Arabic or Indic script also
+needs a fallback font in the studio (`crates/studio/src/theme.rs`). Finish with the `translation-reviewer` agent and ask
 for a native speaker's sign-off.

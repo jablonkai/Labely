@@ -1066,7 +1066,7 @@ mod tests {
     }
 
     #[test]
-    fn every_menu_command_has_a_label_in_both_languages() {
+    fn every_menu_command_has_a_label_in_every_language() {
         for lang in Lang::ALL {
             let i18n = I18n::new(lang);
             for e in Registry::builtin()
