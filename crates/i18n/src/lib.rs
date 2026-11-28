@@ -15,16 +15,43 @@ use unic_langid::LanguageIdentifier;
 pub enum Lang {
     #[default]
     En,
+    De,
+    Es,
+    Fr,
     Hu,
+    It,
+    Nl,
+    Pl,
+    PtBr,
+    Ru,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 2] = [Lang::En, Lang::Hu];
+    pub const ALL: [Lang; 10] = [
+        Lang::En,
+        Lang::De,
+        Lang::Es,
+        Lang::Fr,
+        Lang::Hu,
+        Lang::It,
+        Lang::Nl,
+        Lang::Pl,
+        Lang::PtBr,
+        Lang::Ru,
+    ];
 
     pub fn code(self) -> &'static str {
         match self {
             Lang::En => "en",
+            Lang::De => "de",
+            Lang::Es => "es",
+            Lang::Fr => "fr",
             Lang::Hu => "hu",
+            Lang::It => "it",
+            Lang::Nl => "nl",
+            Lang::Pl => "pl",
+            Lang::PtBr => "pt-BR",
+            Lang::Ru => "ru",
         }
     }
 
@@ -32,11 +59,20 @@ impl Lang {
     pub fn native_name(self) -> &'static str {
         match self {
             Lang::En => "English",
+            Lang::De => "Deutsch",
+            Lang::Es => "Español",
+            Lang::Fr => "Français",
             Lang::Hu => "Magyar",
+            Lang::It => "Italiano",
+            Lang::Nl => "Nederlands",
+            Lang::Pl => "Polski",
+            Lang::PtBr => "Português (Brasil)",
+            Lang::Ru => "Русский",
         }
     }
 
-    /// Parse `hu`, `hu_HU.UTF-8`, `en-GB`, …; unknown languages give `None`.
+    /// Parse `hu`, `hu_HU.UTF-8`, `en-GB`, `pt_BR`, …; unknown languages give `None`. Any
+    /// Portuguese maps to `pt-BR`, the only Portuguese locale.
     pub fn parse(s: &str) -> Option<Lang> {
         let lang = s
             .split(['_', '-', '.', '@'])
@@ -45,7 +81,15 @@ impl Lang {
             .to_ascii_lowercase();
         match lang.as_str() {
             "en" => Some(Lang::En),
+            "de" => Some(Lang::De),
+            "es" => Some(Lang::Es),
+            "fr" => Some(Lang::Fr),
             "hu" => Some(Lang::Hu),
+            "it" => Some(Lang::It),
+            "nl" => Some(Lang::Nl),
+            "pl" => Some(Lang::Pl),
+            "pt" => Some(Lang::PtBr),
+            "ru" => Some(Lang::Ru),
             _ => None,
         }
     }
@@ -65,9 +109,41 @@ impl Lang {
                 include_str!("../locales/en/studio.ftl"),
                 include_str!("../locales/en/common.ftl"),
             ],
+            Lang::De => &[
+                include_str!("../locales/de/studio.ftl"),
+                include_str!("../locales/de/common.ftl"),
+            ],
+            Lang::Es => &[
+                include_str!("../locales/es/studio.ftl"),
+                include_str!("../locales/es/common.ftl"),
+            ],
+            Lang::Fr => &[
+                include_str!("../locales/fr/studio.ftl"),
+                include_str!("../locales/fr/common.ftl"),
+            ],
             Lang::Hu => &[
                 include_str!("../locales/hu/studio.ftl"),
                 include_str!("../locales/hu/common.ftl"),
+            ],
+            Lang::It => &[
+                include_str!("../locales/it/studio.ftl"),
+                include_str!("../locales/it/common.ftl"),
+            ],
+            Lang::Nl => &[
+                include_str!("../locales/nl/studio.ftl"),
+                include_str!("../locales/nl/common.ftl"),
+            ],
+            Lang::Pl => &[
+                include_str!("../locales/pl/studio.ftl"),
+                include_str!("../locales/pl/common.ftl"),
+            ],
+            Lang::PtBr => &[
+                include_str!("../locales/pt-BR/studio.ftl"),
+                include_str!("../locales/pt-BR/common.ftl"),
+            ],
+            Lang::Ru => &[
+                include_str!("../locales/ru/studio.ftl"),
+                include_str!("../locales/ru/common.ftl"),
             ],
         }
     }
@@ -198,14 +274,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn en_hu_parity() {
+    fn every_locale_has_the_english_keys() {
         let en = keys(Lang::En);
-        let hu = keys(Lang::Hu);
-        let missing: Vec<_> = en.difference(&hu).collect();
-        let extra: Vec<_> = hu.difference(&en).collect();
-        assert!(missing.is_empty(), "missing in hu: {missing:?}");
-        assert!(extra.is_empty(), "only in hu: {extra:?}");
         assert!(en.len() > 20);
+        for lang in Lang::ALL {
+            let other = keys(lang);
+            let missing: Vec<_> = en.difference(&other).collect();
+            let extra: Vec<_> = other.difference(&en).collect();
+            assert!(
+                missing.is_empty(),
+                "missing in {}: {missing:?}",
+                lang.code()
+            );
+            assert!(extra.is_empty(), "only in {}: {extra:?}", lang.code());
+        }
     }
 
     #[test]
@@ -239,6 +321,8 @@ mod tests {
         );
         assert_eq!(en.error_title("not_found"), "Not found");
         assert_eq!(Lang::parse("hu_HU.UTF-8"), Some(Lang::Hu));
-        assert_eq!(Lang::parse("de_DE"), None);
+        assert_eq!(Lang::parse("de_DE"), Some(Lang::De));
+        assert_eq!(Lang::parse("pt_BR.UTF-8"), Some(Lang::PtBr));
+        assert_eq!(Lang::parse("ja_JP"), None);
     }
 }

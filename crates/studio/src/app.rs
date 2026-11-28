@@ -493,6 +493,21 @@ impl LabelyApp {
         }
     }
 
+    /// The language picked in the preferences; `None` follows the system.
+    pub fn lang_choice(&self) -> Option<Lang> {
+        self.prefs
+            .lang
+            .as_deref()
+            .and_then(|code| Lang::ALL.into_iter().find(|l| l.code() == code))
+    }
+
+    /// Switch the UI language and save it; `None` follows the system language.
+    pub fn set_lang(&mut self, lang: Option<Lang>) {
+        self.i18n = I18n::new(lang.unwrap_or_else(Lang::detect));
+        self.prefs.lang = lang.map(|l| l.code().to_owned());
+        self.save_prefs();
+    }
+
     /// Length unit for inputs, rulers and the status line.
     pub fn units(&self) -> Units {
         self.prefs.units

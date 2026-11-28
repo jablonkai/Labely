@@ -1,6 +1,7 @@
 package org.labely.app
 
 import android.app.Application
+import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
@@ -68,6 +69,10 @@ class LabelyApplication : Application() {
 }
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val state = (application as LabelyApplication).state
         // Before the first frame, from the saved appearance and the system's mode.

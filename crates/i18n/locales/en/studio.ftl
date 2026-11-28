@@ -628,6 +628,7 @@ settings-editor = Editor
 settings-agents = Agents (MCP)
 settings-about = About
 settings-language-hint = The language of menus and panels.
+language-system = System language
 settings-grid-hint = Grid spacing on the canvas.
 settings-mcp = MCP server
 settings-mcp-on = Running

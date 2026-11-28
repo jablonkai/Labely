@@ -94,14 +94,58 @@ extension View {
     }
 }
 
-/// A localised string from `Localizable.xcstrings`. Keys follow the Android string names.
+/// A localised string from `Localizable.xcstrings`, in the language picked in Settings. Keys
+/// follow the Android string names.
 func L(_ key: String) -> String {
-    NSLocalizedString(key, comment: "")
+    NSLocalizedString(key, bundle: AppLanguage.bundle, comment: "")
 }
 
 /// A localised format string; plural variants are chosen by the arguments.
 func L(_ key: String, _ args: any CVarArg...) -> String {
-    String(format: NSLocalizedString(key, comment: ""), locale: .current, arguments: args)
+    String(format: NSLocalizedString(key, bundle: AppLanguage.bundle, comment: ""), locale: AppLanguage.locale, arguments: args)
+}
+
+/// The app's own UI language, picked in Settings; `nil` follows the system. `L` reads from the
+/// picked language's `.lproj` at once; the system texts (permission prompts, Siri phrases)
+/// follow `AppleLanguages` from the next launch.
+enum AppLanguage {
+    /// The translated languages, by code, each in its own name.
+    static let all: [(code: String, name: String)] = [
+        ("en", "English"), ("de", "Deutsch"), ("es", "Español"), ("fr", "Français"), ("hu", "Magyar"),
+        ("it", "Italiano"), ("nl", "Nederlands"), ("pl", "Polski"), ("pt-BR", "Português (Brasil)"), ("ru", "Русский"),
+    ]
+
+    /// The `UserDefaults` key of the picked code; `RootView` observes it to redraw in the new language.
+    static let key = "lang"
+
+    /// The picked code, or `nil` for the system language.
+    static var current: String? {
+        UserDefaults.standard.string(forKey: key).flatMap { code in all.contains { $0.code == code } ? code : nil }
+    }
+
+    /// Written only on the main actor, by `set`; read by `L` from anywhere.
+    nonisolated(unsafe) static var bundle: Bundle = load(current)
+
+    static var locale: Locale { current.map(Locale.init(identifier:)) ?? .current }
+
+    @MainActor static func set(_ code: String?) {
+        bundle = load(code)
+        let defaults = UserDefaults.standard
+        if let code {
+            defaults.set([code], forKey: "AppleLanguages")
+            defaults.set(code, forKey: key)
+        } else {
+            defaults.removeObject(forKey: "AppleLanguages")
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    private static func load(_ code: String?) -> Bundle {
+        guard let code, let path = Bundle.main.path(forResource: code, ofType: "lproj"), let b = Bundle(path: path) else {
+            return .main
+        }
+        return b
+    }
 }
 
 /// `50 × 30 mm` (or `1.969 × 1.181 in`), with decimals only where needed.

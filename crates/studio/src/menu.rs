@@ -306,19 +306,7 @@ fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
             ui.checkbox(&mut app.ui.show_data, app.i18n.t("panel-data"));
             ui.checkbox(&mut app.ui.show_preview, app.i18n.t("panel-preview"));
             ui.separator();
-            ui.menu_button(app.i18n.t("menu-language"), |ui| {
-                for lang in Lang::ALL {
-                    if ui
-                        .radio(app.i18n.lang() == lang, lang.native_name())
-                        .clicked()
-                    {
-                        app.i18n = I18n::new(lang);
-                        app.prefs.lang = Some(lang.code().to_owned());
-                        app.save_prefs();
-                        ui.close();
-                    }
-                }
-            });
+            ui.menu_button(app.i18n.t("menu-language"), |ui| language_items(app, ui));
             if ui.button(app.i18n.t("action-about")).clicked() {
                 app.ui.dialog = Some(Dialog::About);
                 ui.close();
@@ -346,6 +334,19 @@ fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
 }
 
 /// Run shortcuts unless a text field has focus.
+/// The language choices of a menu: the system language, then every UI language by its own name.
+pub fn language_items(app: &mut LabelyApp, ui: &mut Ui) {
+    let cur = app.lang_choice();
+    let choices = std::iter::once(None).chain(Lang::ALL.into_iter().map(Some));
+    for lang in choices {
+        let name = lang.map_or_else(|| app.i18n.t("language-system"), |l| l.native_name().into());
+        if ui.radio(cur == lang, name).clicked() {
+            app.set_lang(lang);
+            ui.close();
+        }
+    }
+}
+
 pub fn shortcuts(app: &mut LabelyApp, ctx: &Context) {
     if ctx.egui_wants_keyboard_input() || app.ui.dialog.is_some() {
         return;

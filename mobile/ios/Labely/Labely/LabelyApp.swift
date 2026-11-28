@@ -5,10 +5,14 @@ import UniformTypeIdentifiers
 @main
 struct LabelyApp: App {
     @State private var state: AppState = Shared.state
+    /// The language picked in Settings (`AppLanguage`); a change redraws every screen in it.
+    @AppStorage(AppLanguage.key) private var lang = ""
 
     var body: some Scene {
         WindowGroup {
             RootView(state: state)
+                .id(lang)
+                .environment(\.locale, AppLanguage.locale)
                 // System (nil), light or dark, from Settings.
                 .preferredColorScheme(state.prefs.appearance.colorScheme)
                 .tint(Palette.primary)

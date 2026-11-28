@@ -1,0 +1,649 @@
+## Menus
+menu-file = Archivo
+menu-edit = Edición
+menu-insert = Insertar
+menu-arrange = Organizar
+menu-label = Etiqueta
+menu-data = Datos
+menu-view = Visualización
+menu-print = Imprimir
+menu-language = Idioma
+
+## Commands (cmd-<id> with dots and underscores as dashes)
+cmd-doc-new = Nueva etiqueta…
+cmd-doc-open = Abrir…
+cmd-doc-save = Guardar
+cmd-doc-close = Cerrar
+cmd-doc-set-label = Ajustes de la etiqueta
+cmd-doc-check = Comprobar etiqueta
+cmd-element-add-text = Texto
+cmd-element-add-barcode = Código de barras
+cmd-element-add-code2d = Código QR / 2D
+cmd-element-add-image = Imagen…
+cmd-element-add-rect = Rectángulo
+cmd-element-add-ellipse = Elipse
+cmd-element-add-line = Línea
+cmd-element-delete = Eliminar
+cmd-element-duplicate = Duplicar
+cmd-element-reorder = Traer al frente
+cmd-history-undo = Deshacer
+cmd-history-redo = Rehacer
+cmd-render-preview = Vista previa de impresión
+cmd-print-submit = Imprimir…
+cmd-data-attach-csv = Adjuntar CSV…
+cmd-data-attach-xlsx = Adjuntar hoja de cálculo…
+cmd-data-detach = Quitar datos
+cmd-data-set-serial = Añadir número de serie
+cmd-device-scan = Buscar impresoras
+cmd-selection-set = Seleccionar todo
+
+## Actions
+action-select-all = Seleccionar todo
+action-zoom-in = Ampliar
+action-zoom-out = Reducir
+action-zoom-fit = Ajustar a la ventana
+action-about = Acerca de Labely
+action-allow-agent-print = Permitir que los agentes impriman
+action-run-check = Comprobar
+action-scan = Buscar
+action-status = Estado
+action-connect = Conectar
+action-disconnect = Desconectar
+action-create = Crear
+action-cancel = Cancelar
+action-print = Imprimir
+action-close = Cerrar
+
+## Panels
+panel-layers = Capas
+panel-properties = Propiedades
+panel-check = Comprobación
+panel-printers = Impresoras
+panel-preview = Vista previa de impresión
+panel-data = Datos
+action-insert-date = Fecha
+action-insert-time = Hora
+action-insert-serial = Número de serie
+action-insert-code-from-image = Código desde imagen…
+status-no-code-found = No se ha encontrado ningún código de barras ni QR en la imagen.
+props-table = Tabla
+table-row = Fila
+table-column = Columna
+table-insert-row = + Fila
+table-delete-row = − Fila
+table-insert-column = + Columna
+table-delete-column = − Columna
+table-merge-right = Combinar a la derecha
+table-merge-down = Combinar hacia abajo
+table-split = Dividir
+table-bold = Negrita
+cmd-element-add-table = Tabla
+cmd-element-add-icon = Icono
+cmd-element-add-border = Marco
+kind-table = Tabla
+kind-icon = Icono
+kind-border = Marco
+layer-toggle-visible = Mostrar u ocultar
+layer-toggle-lock = Bloquear o desbloquear
+layer-front = Traer al frente
+layer-forward = Traer adelante
+layer-backward = Enviar atrás
+layer-back = Enviar al fondo
+
+## Element kinds
+kind-text = Texto
+kind-barcode = Código de barras
+kind-code2d = Código 2D
+kind-image = Imagen
+kind-rect = Rectángulo
+kind-ellipse = Elipse
+kind-line = Línea
+
+## Properties
+props-multiple = { $count } elementos seleccionados
+props-frame = Posición y tamaño
+props-content = Contenido
+props-label = Etiqueta
+prop-name = Nombre
+prop-x-mm = X
+prop-y-mm = Y
+prop-width-mm = Anchura
+prop-height-mm = Altura
+prop-rotation-deg = Rotación (°)
+prop-locked = Bloqueado
+prop-hidden = Oculto
+prop-ink = Color de tinta
+ink-black = Negro
+ink-red = Rojo
+prop-flip-h = Voltear horizontalmente
+prop-flip-v = Voltear verticalmente
+prop-corner-radius-mm = Radio de esquina
+prop-media = Tipo de papel
+prop-density = Densidad
+prop-printer-model = Modelo de impresora
+model-none = (ninguno)
+
+## Check and printers
+check-not-run = Aún no se ha comprobado.
+check-clean = No se han encontrado problemas.
+printers-none = Aún no hay impresoras. Busca una o escribe una dirección en el cuadro de impresión.
+print-printer = Impresora
+print-copies = Copias
+print-density-default = 0 = valor por defecto del modelo
+
+## Status
+status-elements = { $count ->
+    [one] { $count } elemento
+    [many] { $count } elementos
+   *[other] { $count } elementos
+}
+status-saved = Guardado.
+status-printed = Enviado a la impresora.
+status-no-dialogs = Los cuadros de diálogo de archivos no están disponibles aquí.
+mcp-on-hint = Los agentes pueden conectarse con `labely mcp`.
+mcp-off = MCP desactivado
+mcp-failed = No se ha podido iniciar el servidor MCP: { $error }
+
+## Misc
+welcome-text = Diseña e imprime etiquetas. Sin cuenta y sin nube.
+default-text = Texto
+about-version = Versión
+about-text = Libre y de código abierto (MIT OR Apache-2.0). Funciona sin conexión.
+
+## Data
+data-none = No hay datos adjuntos. Cada fila de un archivo CSV o de una hoja de cálculo se imprime como una etiqueta.
+data-records = { $count } registros
+data-record = Registro
+action-bind = Vincular
+action-bind-hint = Vincular el texto, código de barras o código 2D seleccionado a esta columna
+data-serials = Números de serie
+serial-start = Inicio
+serial-step = Incremento
+serial-digits = Dígitos
+serial-prefix = Prefijo
+serial-suffix = Sufijo
+print-records = Registros
+print-records-hint = Por ejemplo, 1,3,5-7. Si se deja vacío, se imprimen todos los registros.
+print-count = Etiquetas
+print-offset = Desplazamiento
+print-offset-x = X
+print-offset-y = Y
+print-mirror = Espejo (soportes transparentes o termoadhesivos)
+print-rotate-180 = Girar 180° (otra dirección de salida)
+print-grayscale = Escala de grises
+print-grayscale-hint = Imprime fotos y sombreados en 16 niveles de gris en lugar de puntos
+menu-align = Alinear
+align-left = Bordes izquierdos
+align-center = Centros horizontales
+align-right = Bordes derechos
+align-top = Bordes superiores
+align-middle = Centros verticales
+align-bottom = Bordes inferiores
+distribute-horizontal = Distribuir horizontalmente
+distribute-vertical = Distribuir verticalmente
+action-snap = Ajustar a las guías
+action-show-grid = Mostrar cuadrícula
+prop-grid-mm = Cuadrícula (mm)
+menu-label-color = Color de la etiqueta
+color-white = Blanco
+color-yellow = Amarillo
+color-pink = Rosa
+color-blue = Azul
+color-green = Verde
+color-transparent = Transparente
+cmd-element-group = Agrupar
+cmd-element-ungroup = Desagrupar
+cmd-element-lock = Bloquear / desbloquear
+
+## Templates and export
+cmd-template-new = Nueva desde plantilla…
+cmd-template-save = Guardar como plantilla…
+cmd-export-png = Exportar PNG…
+cmd-export-pdf = Exportar PDF…
+cmd-data-attach-images = Adjuntar imágenes…
+action-save = Guardar
+templates-title = Plantillas
+templates-search = Buscar
+templates-starters = Plantillas predefinidas
+templates-mine = Mis plantillas
+templates-new-folder = Nueva carpeta
+templates-rename-folder = Renombrar
+templates-delete-folder = Eliminar carpeta
+templates-empty = Aún no hay plantillas aquí. Guarda una etiqueta con Archivo > Guardar como plantilla.
+templates-pick = Elige una plantilla; haz doble clic para abrirla.
+templates-open = Abrir
+templates-duplicate = Duplicar
+templates-rename = Renombrar
+templates-move-to = Mover a…
+templates-delete = Eliminar
+templates-folder = Carpeta
+templates-exists = Ya existe una plantilla con este nombre.
+templates-replace = Reemplazar
+status-template-saved = Guardada como plantilla.
+status-exported = Exportado.
+template-name-badge = Etiqueta de nombre
+template-price-tag = Etiqueta de precio
+template-asset-tag = Etiqueta de inventario
+template-address = Dirección
+template-qr-link = Enlace QR
+template-storage-box = Caja de almacenaje
+template-jar = Tarro
+template-cable-flag = Bandera para cable
+template-wifi = Wi-Fi
+template-shipping = Envío
+template-spice = Especias
+template-freezer-bag = Bolsa de congelación
+template-leftovers = Sobras
+template-meal-prep = Comida preparada
+template-pantry-bin = Cesta de despensa
+template-bake-sale = Venta de repostería
+template-allergens = Alérgenos
+template-opened-on = Abierto el
+template-recipe-qr = Receta QR
+template-file-folder = Carpeta de archivo
+template-binder-spine = Lomo de archivador
+template-shelf-label = Etiqueta de estante
+template-desk-name = Nombre de mesa
+template-inventory-bin = Caja de inventario
+template-key-tag = Etiqueta de llave
+template-return-to-owner = Devolver al propietario
+template-cable-wrap = Etiqueta envolvente para cable
+template-patch-panel = Panel de parcheo
+template-power-adapter = Adaptador de corriente
+template-network-port = Puerto de red
+template-breaker-panel = Cuadro eléctrico
+template-server-rack = Rack de servidores
+template-charger = Cargador
+template-outlet = Enchufe
+template-return-address = Remitente
+template-fragile = Frágil
+template-this-way-up = Este lado arriba
+template-keep-cold = Mantener en frío
+template-parcel-contents = Contenido del paquete
+template-box-of = Caja de
+template-moving-box = Caja de mudanza
+template-order-tracking = Seguimiento del pedido
+template-conference-badge = Acreditación de congreso
+template-table-number = Número de mesa
+template-place-card = Tarjeta de sitio
+template-gift-tag = Etiqueta de regalo
+template-party-favor = Detalle de fiesta
+template-raffle-ticket = Papeleta de rifa
+template-wedding-favor = Detalle de boda
+template-coat-check = Guardarropa
+template-category-kitchen = Cocina
+template-category-office = Oficina
+template-category-cables = Cables
+template-category-shipping = Envíos
+template-category-events = Eventos
+templates-category-all = Todas
+templates-fits = Cabe en el rollo
+
+## Print queue and history
+cmd-job-history = Historial de impresión…
+panel-jobs = Trabajos de impresión
+jobs-none = Aún no hay trabajos de impresión.
+jobs-paused = La cola está en pausa: los trabajos pendientes esperan.
+job-queued = en cola
+job-printing = imprimiendo
+job-done = terminado
+job-failed = fallido
+job-cancelled = cancelado
+action-pause = Pausar
+action-resume = Reanudar
+action-clear-finished = Borrar terminados
+action-clear-history = Borrar historial
+history-title = Historial de impresión
+history-empty = Aún no se ha impreso nada.
+history-pages = { $count ->
+    [one] { $count } página
+    [many] { $count } páginas
+   *[other] { $count } páginas
+}
+status-queued = En cola para imprimir.
+status-job-done = Impreso: { $name }
+
+## Label paper and printer settings
+cmd-paper-list = Papel de etiquetas…
+cmd-paper-detect = Detectar el papel cargado
+cmd-device-calibrate = Ajustes y calibración de la impresora…
+media-gap = Etiquetas con separación
+media-black-mark = Marca negra
+media-continuous = Rollo continuo
+media-transparent = Transparente
+papers-title = Papel de etiquetas
+papers-search = Buscar
+papers-fitting = Solo papel compatible con la impresora
+papers-none = Ningún papel coincide.
+papers-use = Usar
+papers-link = Vincular
+papers-link-button = Vincular a un papel…
+papers-link-hint = Elige el papel con RFID { $barcode } o añádelo abajo.
+papers-add = Añadir tu propio papel
+papers-add-button = Añadir papel
+paper-loaded = Cargado: { $name } (quedan { $count })
+paper-mismatch = La etiqueta tiene otro tamaño u otro tipo.
+action-auto-apply-paper = Usar automáticamente el papel detectado
+action-auto-apply-paper-hint = Cuando se reconoce un rollo, la etiqueta adopta su papel sin preguntar.
+status-paper-applied = Etiqueta ajustada al papel cargado: { $name }
+paper-unknown = Papel cargado desconocido (RFID { $barcode }, quedan { $count }).
+device-title = Ajustes de la impresora
+device-auto-off = Apagar tras
+auto-off-1 = 15 minutos
+auto-off-2 = 30 minutos
+auto-off-3 = 45 minutos
+auto-off-4 = 60 minutos
+device-sound-power = Pitido al encender
+device-sound-bluetooth = Pitido de Bluetooth
+device-unsupported = no compatible
+device-calibrate = Calibrar papel
+device-calibrate-hint = La impresora avanza etiquetas hasta encontrar el borde de una. Hazlo después de cargar un tipo de papel nuevo.
+device-calibrate-button = Calibrar
+action-printer-settings = Ajustes…
+status-paper-linked = Papel vinculado a la etiqueta RFID.
+status-settings-saved = Ajustes de la impresora guardados.
+status-calibrated = Calibración terminada.
+status-pick-printer = Conecta primero una impresora o elige una en el panel de impresoras.
+status-no-rfid = La impresora no detecta papel con RFID.
+
+## Shell (slice 3.6b)
+cmd-doc-rotate-label = Girar el papel de la etiqueta
+menu-recent = Abrir reciente
+action-clear-recent = Borrar lista
+status-recent-missing = { $path } ya no existe; se ha quitado de la lista de recientes.
+close-title = Cambios sin guardar
+close-unsaved = ¿Quieres guardar los cambios de “{ $name }” antes de cerrar?
+action-discard = No guardar
+action-copy = Copiar
+action-cut = Cortar
+action-paste = Pegar
+action-show-rulers = Reglas
+menu-units = Unidades
+units-mm = Milímetros
+units-inch = Pulgadas
+settings-theme = Aspecto
+theme-system = Sistema
+theme-light = Claro
+theme-dark = Oscuro
+
+## Text and data (3.6c)
+cmd-element-mirror = Copia reflejada (izquierda–derecha)
+action-mirror-vertical = Copia reflejada (arriba–abajo)
+props-mirror-of = Copia reflejada del elemento { $id }
+action-unlink = Desvincular
+props-style-selection = Selección
+props-style-selection-hint = Selecciona parte del texto de arriba y dale estilo
+action-clear-styles = Borrar estilos
+props-crop = Recortar
+crop-left = Izquierda
+crop-right = Derecha
+crop-top = Arriba
+crop-bottom = Abajo
+action-reset-crop = Restablecer recorte
+data-drag-hint = Arrastra una columna a un elemento para vincularla, o a un espacio vacío para crear un texto nuevo.
+action-add-from-column = Añadir un elemento vinculado a esta columna
+action-save-as = Guardar como…
+action-add-font = Añadir archivo de fuente…
+cmd-font-add = Añadir archivo de fuente
+status-font-added = Fuente añadida: { $fonts }
+prop-line-style = estilo de línea
+line-solid = Continua
+line-dashed = Discontinua
+line-dotted = Punteada
+table-clear = Borrar texto
+table-clear-hint = Vacía todas las celdas; los estilos se mantienen
+table-cell-align = Alineación de la celda
+table-align-default = Valor de la tabla
+halign-left = Izquierda
+halign-center = Centro
+halign-right = Derecha
+halign-justify = Justificar
+table-cell-size = Tamaño de fuente de la celda
+table-cell-invert = Blanco sobre negro
+table-row-height = Altura de fila
+table-column-width = Anchura de columna
+table-weight-hint = En proporción a las demás filas o columnas
+print-copies-column = Copias según columna
+print-copies-column-none = Igual para todos los registros
+print-copies-column-hint = Una columna con el número de copias de cada registro
+print-preview = Vista previa (tal como se imprime)
+data-sheet = Hoja
+data-header-row = La primera fila es el encabezado
+data-header-row-hint = Desactivado: la primera fila son datos y las columnas se llaman A, B, C…
+device-battery = Batería { $percent }%
+device-lid-open = Tapa abierta
+device-no-paper = Sin etiquetas
+device-labels-left = Quedan { $left } de { $total } etiquetas
+device-firmware = Firmware { $version }
+device-hardware = Hardware { $version }
+device-serial = N.º de serie { $serial }
+connect-failed = No se ha podido conectar con { $address }
+connect-tip-power = Comprueba que la impresora esté encendida; pulsa su botón para activarla.
+connect-tip-other-app = Cierra otras apps que puedan estar conectadas a ella (solo puede haber una a la vez).
+connect-tip-bt-permission = Permite que Labely use Bluetooth (macOS: Ajustes del Sistema → Privacidad y seguridad → Bluetooth).
+connect-tip-distance = Acerca la impresora al ordenador.
+connect-tip-rescan = Vuelve a buscar: la dirección puede cambiar tras reiniciar la impresora.
+connect-tip-cable = Usa un cable USB que transmita datos, no solo corriente.
+connect-tip-port = Prueba otro puerto USB y vuelve a buscar.
+action-retry = Reintentar
+status-jobs = { $count ->
+    [one] 1 trabajo de impresión
+    [many] { $count } trabajos de impresión
+   *[other] { $count } trabajos de impresión
+}
+panel-elements = Elementos
+palette-hint = Haz clic para añadir o arrastra a la etiqueta
+
+# Redesigned shell (design/labely-desktop.figcraft)
+tab-home = Inicio
+rail-insert = Añadir
+rail-layers = Capas
+rail-data = Datos
+rail-templates = Plantillas
+rail-settings = Ajustes
+inspector-element = Elemento
+inspector-label = Etiqueta
+toolbar-print = Imprimir
+layers-search = Buscar capas…
+layers-hint = Clic derecho para el orden · Mayús + clic para añadir a la selección
+status-selected = { $count } seleccionados
+status-agents = Los agentes pueden conectarse: { $url }
+canvas-paper = Cambiar el papel de la etiqueta
+home-greeting = ¡Hola!
+home-title = ¿Qué etiqueta hacemos hoy?
+home-search = Buscar plantillas y etiquetas…
+home-new-title = Nueva etiqueta
+home-new-hint = Una etiqueta en blanco del tamaño elegido
+home-template-title = Desde una plantilla
+home-template-hint = Plantillas predefinidas y tus propias carpetas
+home-data-title = Etiquetas desde datos
+home-data-hint = CSV o Excel: una etiqueta por fila
+home-open-title = Abrir…
+home-open-hint = Un archivo .labely de este ordenador
+home-quick-size = Tamaño rápido:
+home-custom-size = Personalizado…
+home-starters = Plantillas para empezar
+home-own = Tus plantillas
+home-all = Todas
+home-recent-empty = Aquí aparecen las etiquetas que abres o guardas.
+home-agents-title = También funciona con agentes
+home-agents-text = Claude u otro cliente MCP puede usar los mismos comandos mediante `labely mcp`; verás cada cambio en directo.
+home-printer-none = Ninguna impresora conectada
+home-printer-connected = Conectada
+home-battery = Batería
+home-paper = Papel
+home-settings = Ajustes
+home-language = Idioma
+home-history = Historial
+field-x = X
+field-y = Y
+field-width = An
+field-height = Al
+field-size = Tamaño
+field-radius = R
+action-rotate-quarter = Girar 90°
+props-text = Texto
+prop-font = Fuente
+prop-fit = Ajustar al cuadro
+fit-none = Tamaño fijo
+fit-shrink = Reducir para ajustar
+fit-fill = Llenar el cuadro
+prop-bold = Negrita
+prop-italic = Cursiva
+prop-underline = Subrayado
+layer-front-short = Al frente
+layer-forward-short = Adelante
+layer-backward-short = Atrás
+layer-back-short = Al fondo
+orientation-landscape = Horizontal
+orientation-portrait = Vertical
+props-grid-snap = Cuadrícula y ajuste
+check-count = { $count ->
+    [one] 1 incidencia
+    [many] { $count } incidencias
+   *[other] { $count } incidencias
+}
+field-rotation = Rot
+field-grid = Paso
+props-arrange = Orden
+print-1bit = 1 bit
+print-raster-caption = Tal como llega al papel: { $dpi } dpi, blanco y negro
+data-record-prev = Registro anterior
+data-record-next = Registro siguiente
+print-record-of = Registro { $record } de { $count }
+print-address = Dirección de la impresora
+print-not-connected = Sin conexión; Labely se conecta al imprimir
+print-fewer = Menos
+print-more = Más
+print-density-auto = Valor por defecto del modelo
+print-advanced = Desplazamiento, espejo y giro
+print-check-ok = Comprobación: sin problemas
+print-labels = { $count ->
+    [one] 1 etiqueta
+    [many] { $count } etiquetas
+   *[other] { $count } etiquetas
+}
+print-agents-note = Los agentes solo pueden imprimir si lo permites.
+print-agents-allowed = Los agentes ya pueden imprimir.
+action-print-n = { $count ->
+    [one] Imprimir 1 etiqueta
+    [many] Imprimir { $count } etiquetas
+   *[other] Imprimir { $count } etiquetas
+}
+data-bound = Vinculado
+data-columns = { $count ->
+    [one] 1 columna
+    [many] { $count } columnas
+   *[other] { $count } columnas
+}
+data-columns-title = Columnas
+data-records-title = Registros
+data-print-range = Imprimir:
+data-find = Buscar registro…
+data-find-hint = Escribe o escanea un valor y pulsa Intro para ir a su registro.
+data-find-print = Imprimir registro { $record }
+templates-starters-short = Predefinidas
+templates-mine-short = Mías
+props-barcode = Código de barras
+prop-symbology = Tipo
+prop-value = Valor
+barcode-valid = Válido · dígito de control: { $digit }
+barcode-invalid = Longitud o dígito de control incorrectos
+prop-readable = Texto legible
+prop-text-place = Posición del texto
+place-below = Debajo
+place-above = Encima
+prop-text-size-pt = Tamaño del texto (pt)
+prop-direction = Dirección
+prop-line-spacing = Interlineado
+prop-letter-spacing-mm = Espaciado entre letras
+prop-wrap = Ajustar líneas
+prop-invert = Invertir
+prop-valign = Alineación vertical
+prop-max-length-mm = Longitud máxima
+prop-stroke-mm = Grosor de línea
+prop-fill = Relleno
+prop-data = Contenido
+prop-keep-aspect = Mantener proporciones
+prop-brightness = Brillo
+prop-contrast = Contraste
+prop-dither = Tramado
+prop-threshold = Umbral
+prop-style = Estilo
+newdoc-size = Tamaño
+newdoc-orientation = Orientación
+newdoc-color = Color de la etiqueta
+newdoc-name-hint = Sin título
+newdoc-connected = { $name } conectada
+newdoc-loaded = La impresora tiene papel de { $width } × { $height } mm.
+newdoc-use-size = Usar este tamaño
+newdoc-read-paper = Leer el papel cargado
+newdoc-from-template = Mejor desde una plantilla…
+export-title = Exportar
+export-format = Formato
+export-resolution = Resolución
+export-records = Registros
+export-current = Registro actual
+export-all = Los { $count }
+export-path = Guardar en
+export-path-hint = Elige un archivo…
+export-browse = Elegir un archivo
+export-files = { $count } archivos: { $first } … { $last }
+export-action = Exportar
+history-subtitle = Cada impresión se guarda en este ordenador; puedes volver a imprimir cualquiera.
+history-progress = { $done } / { $total } etiquetas
+history-summary = { $count } impresiones · { $labels } etiquetas
+history-col-label = Etiqueta
+history-col-time = Hora
+history-col-printer = Impresora
+history-col-count = Cantidad
+history-col-state = Estado
+history-reprint = Volver a imprimir
+history-continue = Continuar
+templates-subtitle = Plantillas predefinidas y tus propias carpetas: haz doble clic para abrir una.
+templates-default-folder = Predeterminada
+templates-count = { $count ->
+    [one] 1 plantilla
+    [many] { $count } plantillas
+   *[other] { $count } plantillas
+}
+printers-subtitle = Impresoras de etiquetas conectadas por USB o Bluetooth.
+printers-search = Buscar impresoras
+printers-mine = Mis dispositivos
+printers-none-connected = Ninguna impresora conectada.
+printers-connected = Conectada
+printers-nearby = Cerca
+printers-rescan = Buscar…
+printers-manual = Introducir una dirección…
+printers-manual-hint = Por ejemplo, usb:/dev/cu.usbmodem1 o ble:AA:BB:CC:DD:EE:FF
+printers-tip = ¿No la encuentras? Enciende la impresora y conéctala por USB, o permite el Bluetooth.
+printers-battery = Batería
+printers-battery-note = Actualiza con Estado
+printers-paper = Papel
+printers-paper-unknown = Aún no leído
+printers-resolution = Resolución
+printers-width = Área imprimible: { $mm } mm
+printers-labels = Etiquetas restantes
+printers-labels-of = de { $total }
+printers-labels-unknown = Sin papel con RFID
+printers-agents = Los agentes pueden imprimir
+printers-agents-hint = Los clientes MCP solo pueden enviar trabajos de impresión mientras esto esté activado.
+printers-settings-hint = Apagado automático, pitidos y calibración del papel.
+settings-subtitle = Todos los ajustes se guardan en este ordenador.
+settings-general = General
+settings-appearance = Aspecto
+settings-editor = Editor
+settings-agents = Agentes (MCP)
+settings-about = Acerca de
+settings-language-hint = El idioma de los menús y paneles.
+language-system = Idioma del sistema
+settings-grid-hint = Separación de la cuadrícula en el lienzo.
+settings-mcp = Servidor MCP
+settings-mcp-on = En ejecución
+settings-address = Dirección
+settings-address-hint = Accesible solo desde este ordenador.
+settings-copy = Copiar
+settings-roots = Carpetas permitidas
+settings-roots-hint = Los agentes solo pueden leer y escribir archivos aquí.
+settings-about-more = Acerca de Labely
+settings-grid = Cuadrícula
