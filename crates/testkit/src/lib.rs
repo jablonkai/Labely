@@ -9,9 +9,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use labely_core::commands::interpolate;
 use labely_core::document::{Document, ElementKind, MediaType, TextFit};
 use labely_core::services::{
-    DecodedCode, DeviceError, DeviceHub, DeviceInfo, DeviceSettings, DeviceStatus, JobControl,
-    ModelInfo, PaperInfo, PrintReport, PrintRequest, RenderError, RenderIssue, RenderOptions,
-    RenderOutput, Renderer, Services,
+    CutMode, DecodedCode, DeviceError, DeviceHub, DeviceInfo, DeviceSettings, DeviceStatus,
+    JobControl, ModelInfo, PaperInfo, PrintReport, PrintRequest, RenderError, RenderIssue,
+    RenderOptions, RenderOutput, Renderer, Services,
 };
 use labely_core::{Bitmap1, Session};
 
@@ -312,6 +312,7 @@ pub fn fake_model() -> ModelInfo {
         media: vec![MediaType::Gap, MediaType::Continuous],
         gray: false,
         red: false,
+        cut: Vec::new(),
     }
 }
 
@@ -332,6 +333,8 @@ struct HubState {
     gray: bool,
     /// The fake model prints red.
     red: bool,
+    /// Cuts the fake model reports.
+    cut: Vec<CutMode>,
 }
 
 /// One fake printer at [`FAKE_ADDRESS`]; records every [`PrintRequest`].
@@ -355,6 +358,11 @@ impl FakeDeviceHub {
         lock(&self.state).gray = gray;
     }
 
+    /// The cuts the fake model's cutter makes (default none).
+    pub fn set_cut(&self, cut: &[CutMode]) {
+        lock(&self.state).cut = cut.to_vec();
+    }
+
     /// Whether the fake model prints red (default false).
     pub fn set_red(&self, red: bool) {
         lock(&self.state).red = red;
@@ -365,6 +373,7 @@ impl FakeDeviceHub {
         ModelInfo {
             gray: s.gray,
             red: s.red,
+            cut: s.cut.clone(),
             ..fake_model()
         }
     }
@@ -621,7 +630,7 @@ mod tests {
             density: 3,
             media: MediaType::Gap,
             planes: labely_core::services::PagePlanes::None,
-            half_cut: None,
+            cut: None,
         }
     }
 }

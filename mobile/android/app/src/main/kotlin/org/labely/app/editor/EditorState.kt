@@ -46,6 +46,8 @@ data class PrintOptions(
     val rotate180: Boolean = false,
     /** 16 gray levels; only for a model with [org.labely.app.engine.Model.gray]. */
     val grayscale: Boolean = false,
+    /** Cut after each label, from [org.labely.app.engine.Model.cut] or `none`; null leaves the printer to its default. */
+    val cut: String? = null,
     /** Labels expected, for the progress bar until the engine reports its own total. */
     val total: Int = 1,
 )
@@ -728,6 +730,7 @@ class EditorState(val app: AppState, val docId: String) {
                         "offset_x_mm" to o.offsetXMm.takeIf { it != 0.0 }, "offset_y_mm" to o.offsetYMm.takeIf { it != 0.0 },
                         "mirror" to o.mirror.takeIf { it }, "rotate_180" to o.rotate180.takeIf { it },
                         "grayscale" to o.grayscale.takeIf { it },
+                        "cut" to o.cut,
                         "wait" to false,
                     )
                     val jobId = r.getString("job_id")

@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 use labely_core::document::MediaType;
-use labely_core::services::ModelInfo;
+use labely_core::services::{CutMode, ModelInfo};
 use serde::{Deserialize, Serialize};
 
 /// Print direction: how the label maps onto the head (docs/protocol.md §7.1).
@@ -57,6 +57,10 @@ pub struct Model {
     /// Prints red and black with 0x8A rows on two-colour paper (docs/protocol.md §7.5).
     #[serde(default)]
     pub red: bool,
+    /// The cuts the cutter can make, from `partial`, `full` and `half`. Empty without a
+    /// cutter.
+    #[serde(default)]
+    pub cut: Vec<CutMode>,
 }
 
 impl Model {
@@ -73,6 +77,7 @@ impl Model {
             media: self.media.clone(),
             gray: self.gray,
             red: self.red,
+            cut: self.cut.clone(),
         }
     }
 }

@@ -1215,6 +1215,44 @@ fn print_dialog_takes_copies_from_a_column() {
 }
 
 #[test]
+fn print_dialog_offers_cuts_only_on_a_cutter_printer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = LabelyApp::new(
+        None,
+        StudioOptions {
+            history_dir: Some(dir.path().join("history")),
+            ..options()
+        },
+    );
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 20}));
+    // The B21 Pro has no cutter: no option.
+    let env = app.run("device.connect", json!({"address": "sim:niimbot.b21_pro"}));
+    assert!(env.ok, "{:?}", env.error);
+    app.ui.print.address = "sim:niimbot.b21_pro".into();
+    app.ui.dialog = Some(labely_studio::app::Dialog::Print);
+    let mut h = harness(app);
+    h.run();
+    assert!(h.query_by_label("Cut").is_none());
+
+    // The ESC/POS 80 mm printer cuts: the choice goes into the print request.
+    let env = h.state_mut().run(
+        "device.connect",
+        json!({"address": "sim:generic.escpos_80"}),
+    );
+    assert!(env.ok, "{:?}", env.error);
+    h.state_mut().ui.print.address = "sim:generic.escpos_80".into();
+    h.run();
+    h.get_by_label("Cut").click();
+    h.run();
+    h.get_by_label("Full cut").click();
+    h.run();
+    assert_eq!(
+        h.state().ui.print.cut,
+        Some(labely_core::services::CutMode::Full)
+    );
+}
+
+#[test]
 fn print_dialog_offers_grayscale_only_on_a_gray_printer() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = LabelyApp::new(

@@ -43,6 +43,10 @@
     "continuous"
    ],
    "print_direction": "top",
+   "cut": [
+    "partial",
+    "full"
+   ],
    "density": {
     "min": 1,
     "max": 1,

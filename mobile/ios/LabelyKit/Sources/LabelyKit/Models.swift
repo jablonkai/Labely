@@ -159,6 +159,13 @@ public struct Model: Sendable, Equatable, Codable {
     /// The model prints red.
     public var printsRed: Bool { red == true }
 
+    /// Cuts the cutter makes (`cut` in print.submit): `partial`, `full`, `half`. Optional so
+    /// models saved before it still decode.
+    public var cut: [String]?
+
+    /// The cuts the model offers; empty without a cutter.
+    public var cuts: [String] { cut ?? [] }
+
     /// Width the printhead covers, in millimetres; 0 when unknown.
     public var headMm: Double { dpi > 0 ? Double(headDots) * 25.4 / Double(dpi) : 0 }
 
@@ -174,7 +181,8 @@ public struct Model: Sendable, Equatable, Codable {
             headDots: m["head_dots"]?.int ?? 0,
             maxWidthMm: m["max_width_mm"]?.double ?? 0,
             gray: m["gray"]?.bool ?? false,
-            red: m["red"]?.bool ?? false
+            red: m["red"]?.bool ?? false,
+            cut: m["cut"]?.array?.compactMap(\.string)
         )
     }
 }

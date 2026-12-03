@@ -223,21 +223,29 @@ struct FeatureTests {
         await ed.print(g)?.value
         #expect(ed.progress?.done == 1 && ed.progress?.state == "done")
 
+        // It has no cutter; leaving the label uncut needs none.
+        #expect(app.printer?.model?.cuts.isEmpty == true)
+        var u = PrintOptions()
+        u.records = "1"
+        u.cut = "none"
+        await ed.print(u)?.value
+        #expect(ed.progress?.done == 1 && ed.progress?.state == "done")
+
         await app.refreshJobs()
-        #expect(app.jobs.count == 3 && app.jobs.allSatisfy(\.finished) && !app.queuePaused)
+        #expect(app.jobs.count == 4 && app.jobs.allSatisfy(\.finished) && !app.queuePaused)
         await app.pauseQueue().value
         #expect(app.queuePaused)
         await app.resumeQueue().value
         await app.clearJobs().value
         #expect(app.jobs.isEmpty && !app.queuePaused)
 
-        #expect(app.history.count == 3 && app.history.allSatisfy { $0.hasFile && $0.address == AppState.simAddress })
+        #expect(app.history.count == 4 && app.history.allSatisfy { $0.hasFile && $0.address == AppState.simAddress })
         await app.closeEditor().value
         await app.printAgain(try #require(app.history.first)).value
         #expect(app.editor != nil && app.reprint?.id == app.history.first?.id)
         await app.closeEditor().value
         await app.deleteHistory(try #require(app.history.last)).value
-        #expect(app.history.count == 2)
+        #expect(app.history.count == 3)
         await app.clearHistory().value
         #expect(app.history.isEmpty && app.message == nil)
 

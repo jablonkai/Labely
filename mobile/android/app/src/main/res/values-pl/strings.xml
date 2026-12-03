@@ -484,6 +484,12 @@
     <string name="print_rotate_180_sub">Etykiety wychodzą z drukarki w odwrotnym kierunku</string>
     <string name="print_grayscale">Skala szarości</string>
     <string name="print_grayscale_sub">Zdjęcia i cienie w 16 odcieniach szarości zamiast punktów</string>
+    <string name="print_cut">Cięcie</string>
+    <string name="print_cut_default">Domyślne drukarki</string>
+    <string name="print_cut_none">Bez cięcia</string>
+    <string name="print_cut_partial">Cięcie częściowe</string>
+    <string name="print_cut_full">Cięcie pełne</string>
+    <string name="print_cut_half">Półcięcie</string>
     <string name="printable_width">Szerokość wydruku</string>
     <string name="printer_model">Model drukarki</string>
     <string name="prop_align">Wyrównanie</string>

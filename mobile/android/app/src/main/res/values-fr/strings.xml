@@ -478,6 +478,12 @@
     <string name="print_rotate_180_sub">Les étiquettes sortent de l’imprimante dans l’autre sens</string>
     <string name="print_grayscale">Niveaux de gris</string>
     <string name="print_grayscale_sub">Photos et dégradés en 16 niveaux de gris plutôt qu’en points</string>
+    <string name="print_cut">Coupe</string>
+    <string name="print_cut_default">Réglage de l’imprimante</string>
+    <string name="print_cut_none">Sans coupe</string>
+    <string name="print_cut_partial">Coupe partielle</string>
+    <string name="print_cut_full">Coupe complète</string>
+    <string name="print_cut_half">Demi-coupe</string>
     <string name="printable_width">Largeur imprimable</string>
     <string name="printer_model">Modèle d’imprimante</string>
     <string name="prop_align">Alignement</string>

@@ -478,6 +478,12 @@
     <string name="print_rotate_180_sub">Las etiquetas salen de la impresora al revés</string>
     <string name="print_grayscale">Escala de grises</string>
     <string name="print_grayscale_sub">Fotos y sombreados en 16 niveles de gris en lugar de puntos</string>
+    <string name="print_cut">Corte</string>
+    <string name="print_cut_default">Predeterminado de la impresora</string>
+    <string name="print_cut_none">Sin corte</string>
+    <string name="print_cut_partial">Corte parcial</string>
+    <string name="print_cut_full">Corte completo</string>
+    <string name="print_cut_half">Medio corte</string>
     <string name="printable_width">Anchura imprimible</string>
     <string name="printer_model">Modelo de impresora</string>
     <string name="prop_align">Alineación</string>

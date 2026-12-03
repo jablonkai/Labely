@@ -28,6 +28,7 @@ struct PrintSheet: View {
     @State private var mirror = false
     @State private var rotate180 = false
     @State private var grayscale = false
+    @State private var cut = ""
     @State private var jobs = false
 
     var body: some View {
@@ -115,6 +116,16 @@ struct PrintSheet: View {
                 if model?.printsGray == true {
                     ListGroup {
                         SwitchRow(title: L("print_grayscale"), subtitle: L("print_grayscale_sub"), isOn: grayscale) { grayscale = $0 }
+                    }
+                }
+
+                if let cuts = model?.cuts, !cuts.isEmpty {
+                    ListGroup {
+                        PickRow(
+                            title: L("print_cut"), value: cuts.contains(cut) || cut == "none" ? cut : "",
+                            options: [("", L("print_cut_default")), ("none", L("print_cut_none"))]
+                                + cuts.compactMap { mode in cutLabel(mode).map { (mode, $0) } }
+                        ) { cut = $0 }
                     }
                 }
 
@@ -207,7 +218,19 @@ struct PrintSheet: View {
         o.mirror = mirror
         o.rotate180 = rotate180
         o.grayscale = grayscale && ed.app.printer?.model?.printsGray == true
+        let cuts = ed.app.printer?.model?.cuts ?? []
+        o.cut = cut == "none" || cuts.contains(cut) ? cut : nil
         return o
+    }
+
+    /// The text of a cut mode of a model, or nil for one this app does not know.
+    private func cutLabel(_ mode: String) -> String? {
+        switch mode {
+        case "partial": L("print_cut_partial")
+        case "full": L("print_cut_full")
+        case "half": L("print_cut_half")
+        default: nil
+        }
     }
 
     private var advancedSummary: String {

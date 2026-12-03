@@ -144,6 +144,9 @@ enum Cmd {
         /// Print 16 gray levels instead of dithered dots (B1 Pro, B2 Pro, B21 Pro).
         #[arg(long)]
         grayscale: bool,
+        /// Cut after each label, on a printer with a cutter; `labely models` lists the cuts.
+        #[arg(long, value_parser = ["none", "partial", "full", "half"])]
+        cut: Option<String>,
     },
     /// Show a printer's status (battery, lid, loaded labels).
     Status {
@@ -410,6 +413,7 @@ fn run(cli: Cli) -> Result<()> {
             mirror,
             rotate_180,
             grayscale,
+            cut,
         } => {
             ctx.open(&file)?;
             if let Some(d) = &data {
@@ -444,6 +448,9 @@ fn run(cli: Cli) -> Result<()> {
             if grayscale {
                 p["grayscale"] = json!(true);
             }
+            if let Some(cut) = cut {
+                p["cut"] = json!(cut);
+            }
             let env = ctx.exec("print.submit", p)?;
             ctx.show(&env)?;
         }
@@ -458,8 +465,14 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Models => {
             for m in labely_printers::Hub::new().registry().models() {
+                let cuts: Vec<&str> = m.cut.iter().map(|c| c.as_str()).collect();
+                let cut = if cuts.is_empty() {
+                    String::new()
+                } else {
+                    format!("  cut: {}", cuts.join(","))
+                };
                 println!(
-                    "{:<24} {:<12} {} dpi  {} dots  {}",
+                    "{:<24} {:<12} {} dpi  {} dots  {}{cut}",
                     m.id, m.name, m.dpi, m.head_dots, m.task
                 );
             }

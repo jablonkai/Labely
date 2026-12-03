@@ -119,6 +119,42 @@ fn print_offset_mirror_and_rotate() {
 }
 
 #[test]
+fn print_cut_needs_a_cutter_that_makes_it() {
+    use labely_core::services::CutMode;
+    let mut kit = test_kit();
+    let s = &mut kit.session;
+    ok(
+        s,
+        "doc.new",
+        json!({"width_mm": 40, "height_mm": 20, "printer_model": "test.fake"}),
+    );
+    ok(s, "device.connect", json!({"address": FAKE_ADDRESS}));
+    let e = err(s, "print.submit", json!({"cut": "full"}));
+    assert_eq!(e.param.as_deref(), Some("cut"));
+    assert!(kit.devices.prints().is_empty());
+
+    // No cutter is needed to leave the label uncut, or to say nothing.
+    ok(&mut kit.session, "print.submit", json!({"cut": "none"}));
+    assert_eq!(
+        kit.devices.prints().last().unwrap().1.cut,
+        Some(CutMode::None)
+    );
+    ok(&mut kit.session, "print.submit", json!({}));
+    assert_eq!(kit.devices.prints().last().unwrap().1.cut, None);
+
+    kit.devices.set_cut(&[CutMode::Partial, CutMode::Full]);
+    let r = ok(&mut kit.session, "device.list", json!({}));
+    assert_eq!(r["devices"][0]["model"]["cut"], json!(["partial", "full"]));
+    ok(&mut kit.session, "print.submit", json!({"cut": "full"}));
+    assert_eq!(
+        kit.devices.prints().last().unwrap().1.cut,
+        Some(CutMode::Full)
+    );
+    let e = err(&mut kit.session, "print.submit", json!({"cut": "half"}));
+    assert_eq!(e.param.as_deref(), Some("cut"));
+}
+
+#[test]
 fn print_grayscale_needs_a_gray_model() {
     use labely_core::services::PagePlanes;
     let mut kit = test_kit();

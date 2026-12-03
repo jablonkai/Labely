@@ -12895,6 +12895,35 @@ expression: r
                 "model": {
                   "description": "Printer model facts that commands need (subset of the registry entry).",
                   "properties": {
+                    "cut": {
+                      "description": "The cuts the model's cutter can make (`cut` in print.submit). Empty without a cutter.",
+                      "items": {
+                        "description": "What the cutter does after each label.",
+                        "oneOf": [
+                          {
+                            "const": "none",
+                            "description": "Leave the label uncut.",
+                            "type": "string"
+                          },
+                          {
+                            "const": "partial",
+                            "description": "Cut through, leaving a small bridge that tears off by hand.",
+                            "type": "string"
+                          },
+                          {
+                            "const": "full",
+                            "description": "Cut the label off.",
+                            "type": "string"
+                          },
+                          {
+                            "const": "half",
+                            "description": "Cut the label but not its backing, so the labels stay on one strip.",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "type": "array"
+                    },
                     "density_default": {
                       "format": "uint8",
                       "maximum": 255,
@@ -13055,6 +13084,35 @@ expression: r
                 "model": {
                   "description": "Printer model facts that commands need (subset of the registry entry).",
                   "properties": {
+                    "cut": {
+                      "description": "The cuts the model's cutter can make (`cut` in print.submit). Empty without a cutter.",
+                      "items": {
+                        "description": "What the cutter does after each label.",
+                        "oneOf": [
+                          {
+                            "const": "none",
+                            "description": "Leave the label uncut.",
+                            "type": "string"
+                          },
+                          {
+                            "const": "partial",
+                            "description": "Cut through, leaving a small bridge that tears off by hand.",
+                            "type": "string"
+                          },
+                          {
+                            "const": "full",
+                            "description": "Cut the label off.",
+                            "type": "string"
+                          },
+                          {
+                            "const": "half",
+                            "description": "Cut the label but not its backing, so the labels stay on one strip.",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "type": "array"
+                    },
                     "density_default": {
                       "format": "uint8",
                       "maximum": 255,
@@ -13180,6 +13238,35 @@ expression: r
             "items": {
               "description": "Printer model facts that commands need (subset of the registry entry).",
               "properties": {
+                "cut": {
+                  "description": "The cuts the model's cutter can make (`cut` in print.submit). Empty without a cutter.",
+                  "items": {
+                    "description": "What the cutter does after each label.",
+                    "oneOf": [
+                      {
+                        "const": "none",
+                        "description": "Leave the label uncut.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "partial",
+                        "description": "Cut through, leaving a small bridge that tears off by hand.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "full",
+                        "description": "Cut the label off.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "half",
+                        "description": "Cut the label but not its backing, so the labels stay on one strip.",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
                 "density_default": {
                   "format": "uint8",
                   "maximum": 255,
@@ -13305,6 +13392,35 @@ expression: r
           "model": {
             "description": "Printer model facts that commands need (subset of the registry entry).",
             "properties": {
+              "cut": {
+                "description": "The cuts the model's cutter can make (`cut` in print.submit). Empty without a cutter.",
+                "items": {
+                  "description": "What the cutter does after each label.",
+                  "oneOf": [
+                    {
+                      "const": "none",
+                      "description": "Leave the label uncut.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "partial",
+                      "description": "Cut through, leaving a small bridge that tears off by hand.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "full",
+                      "description": "Cut the label off.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "half",
+                      "description": "Cut the label but not its backing, so the labels stay on one strip.",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
               "density_default": {
                 "format": "uint8",
                 "maximum": 255,
@@ -13947,7 +14063,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Render and print at the connected model's dpi: one label per data record (`records` like `1,3,5-7`, default all) or `count` labels without data, with bindings and serials filled in. copies 1–999 (default 1) or per record from `copies_column`; density defaults to the label's, else the model's. Jobs go through the print queue; by default the command waits until the job has printed, `wait: false` returns {job_id} at once. offset_x_mm/offset_y_mm (±10) move the print, mirror flips it for transparent media, rotate_180 turns it for the other output direction. grayscale prints 16 gray levels instead of dithered dots, on models with `gray`. Elements whose color is red print red on models with `red` and black on the others. Run doc.check first.",
+      "description": "Render and print at the connected model's dpi: one label per data record (`records` like `1,3,5-7`, default all) or `count` labels without data, with bindings and serials filled in. copies 1–999 (default 1) or per record from `copies_column`; density defaults to the label's, else the model's. Jobs go through the print queue; by default the command waits until the job has printed, `wait: false` returns {job_id} at once. offset_x_mm/offset_y_mm (±10) move the print, mirror flips it for transparent media, rotate_180 turns it for the other output direction. grayscale prints 16 gray levels instead of dithered dots, on models with `gray`. cut picks the cut after each label from the model's `cut` list. Elements whose color is red print red on models with `red` and black on the others. Run doc.check first.",
       "id": "print.submit",
       "journal": false,
       "kind": "device",
@@ -14063,6 +14179,40 @@ expression: r
               "integer",
               "null"
             ]
+          },
+          "cut": {
+            "anyOf": [
+              {
+                "description": "What the cutter does after each label.",
+                "oneOf": [
+                  {
+                    "const": "none",
+                    "description": "Leave the label uncut.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "partial",
+                    "description": "Cut through, leaving a small bridge that tears off by hand.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "full",
+                    "description": "Cut the label off.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "half",
+                    "description": "Cut the label but not its backing, so the labels stay on one strip.",
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Cut after each label: `none`, `partial`, `full` or `half` (label cut, backing kept).\nDefaults to the printer's own behaviour. Only the modes in the model's `cut`\n(device.list) are accepted; `none` is always accepted."
           },
           "density": {
             "default": null,
