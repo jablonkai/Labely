@@ -185,10 +185,15 @@ data class Model(
     val gray: Boolean = false,
     /** Prints red and black: elements whose `color` is red print red. */
     val red: Boolean = false,
+    /** Cuts the cutter makes (`cut` in print.submit): `partial`, `full`, `half`. Empty without a cutter. */
+    val cut: List<String> = emptyList(),
 ) {
     /** Width the printhead covers, mm. */
     val headMm: Double get() = if (dpi > 0) headDots * 25.4 / dpi else 0.0
 }
+
+/** The `cut` list of a model object. */
+fun JSONObject.cutModes(): List<String> = optJSONArray("cut")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
 
 /** `device.connect` / `device.list` entry. */
 data class Device(
@@ -216,6 +221,7 @@ data class Device(
                     maxWidthMm = it.optDouble("max_width_mm", 0.0),
                     gray = it.optBoolean("gray"),
                     red = it.optBoolean("red"),
+                    cut = it.cutModes(),
                 )
             },
             firmware = o.optString("firmware").ifEmpty { null },

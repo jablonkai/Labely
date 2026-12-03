@@ -478,6 +478,12 @@
     <string name="print_rotate_180_sub">Le etichette escono dalla stampante nel verso opposto</string>
     <string name="print_grayscale">Scala di grigi</string>
     <string name="print_grayscale_sub">Foto e sfumature in 16 livelli di grigio invece che a punti</string>
+    <string name="print_cut">Taglio</string>
+    <string name="print_cut_default">Predefinito della stampante</string>
+    <string name="print_cut_none">Nessun taglio</string>
+    <string name="print_cut_partial">Taglio parziale</string>
+    <string name="print_cut_full">Taglio completo</string>
+    <string name="print_cut_half">Mezzo taglio</string>
     <string name="printable_width">Larghezza stampabile</string>
     <string name="printer_model">Modello di stampante</string>
     <string name="prop_align">Allineamento</string>

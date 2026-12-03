@@ -197,6 +197,35 @@ pub struct ModelInfo {
     /// Prints red and black: elements whose `color` is red print red.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub red: bool,
+    /// The cuts the model's cutter can make (`cut` in print.submit). Empty without a cutter.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut: Vec<CutMode>,
+}
+
+/// What the cutter does after each label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CutMode {
+    /// Leave the label uncut.
+    None,
+    /// Cut through, leaving a small bridge that tears off by hand.
+    Partial,
+    /// Cut the label off.
+    Full,
+    /// Cut the label but not its backing, so the labels stay on one strip.
+    Half,
+}
+
+impl CutMode {
+    /// The name used in commands and the registry.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Partial => "partial",
+            Self::Full => "full",
+            Self::Half => "half",
+        }
+    }
 }
 
 /// A known printer (discovered, connected or virtual).
@@ -279,8 +308,8 @@ pub struct PrintRequest {
     pub media: MediaType,
     /// Red or gray planes of `pages`.
     pub planes: PagePlanes,
-    /// Switch the printer's half-cut on or off for this job. `None` leaves it alone.
-    pub half_cut: Option<bool>,
+    /// The cut after each label. `None` leaves the printer to its default.
+    pub cut: Option<CutMode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -484,6 +484,12 @@
     <string name="print_rotate_180_sub">Этикетки выходят из принтера в обратном направлении</string>
     <string name="print_grayscale">Оттенки серого</string>
     <string name="print_grayscale_sub">Фотографии и полутона 16 уровнями серого вместо точек</string>
+    <string name="print_cut">Обрезка</string>
+    <string name="print_cut_default">По умолчанию для принтера</string>
+    <string name="print_cut_none">Без обрезки</string>
+    <string name="print_cut_partial">Частичная обрезка</string>
+    <string name="print_cut_full">Полная обрезка</string>
+    <string name="print_cut_half">Надрез</string>
     <string name="printable_width">Ширина печати</string>
     <string name="printer_model">Модель принтера</string>
     <string name="prop_align">Выравнивание</string>

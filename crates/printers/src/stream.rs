@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use labely_core::Bitmap1;
 use labely_core::document::MediaType;
 use labely_core::services::{
-    DeviceError, DeviceStatus, JobControl, PagePlanes, PrintReport, PrintRequest,
+    CutMode, DeviceError, DeviceStatus, JobControl, PagePlanes, PrintReport, PrintRequest,
 };
 use labely_protocol::{RasterView, escpos, marklife, phomemo, tspl, zpl};
 use labely_transport::{Transport, TransportError};
@@ -168,6 +168,12 @@ impl StreamDriver {
             let raster = view(&bitmap)?;
             match self.language {
                 Language::EscPos { cut } => {
+                    let cut = match job.cut {
+                        Some(CutMode::Partial) => Some(escpos::Cut::Partial),
+                        Some(CutMode::Full) => Some(escpos::Cut::Full),
+                        Some(CutMode::None) => None,
+                        Some(CutMode::Half) | None => cut,
+                    };
                     let settings = escpos::JobSettings {
                         cut,
                         ..escpos::JobSettings::default()

@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use labely_core::document::MediaType;
 use labely_core::services::{
-    DeviceError, DeviceSettings, DeviceStatus, JobControl, PagePlanes, PaperInfo, PrintReport,
-    PrintRequest,
+    CutMode, DeviceError, DeviceSettings, DeviceStatus, JobControl, PagePlanes, PaperInfo,
+    PrintReport, PrintRequest,
 };
 use labely_core::{Bitmap1, Gray4};
 use labely_protocol::niimbot::job::{self, JobSettings, Page, PrintTask, Retry, Step};
@@ -575,7 +575,11 @@ impl Driver for NiimbotDriver {
             density,
             label_type: label_type(job.media),
             copies: job.copies.max(1),
-            half_cut: job.half_cut,
+            half_cut: match job.cut {
+                Some(CutMode::Half) => Some(true),
+                Some(CutMode::None) => Some(false),
+                Some(CutMode::Partial | CutMode::Full) | None => None,
+            },
             ..JobSettings::default()
         };
         let steps = job::build_pages(task, &settings, &pages)

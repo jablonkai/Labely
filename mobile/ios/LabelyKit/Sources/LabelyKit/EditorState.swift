@@ -30,6 +30,9 @@ public struct PrintOptions: Sendable, Equatable {
     public var rotate180 = false
     /// 16 gray levels; only for a model whose `printsGray` is true.
     public var grayscale = false
+    /// Cut after each label, from the model's `cuts` or `none`; nil leaves the printer to
+    /// its default.
+    public var cut: String?
 
     public init() {}
 }
@@ -291,6 +294,7 @@ public final class EditorState: Identifiable {
                         "offset_y_mm": o.offsetYMm == 0 ? nil : JSON(o.offsetYMm),
                         "mirror": o.mirror ? true : nil, "rotate_180": o.rotate180 ? true : nil,
                         "grayscale": o.grayscale ? true : nil,
+                        "cut": JSON(o.cut),
                         "wait": false,
                     ])
                     guard let jobId = r["job_id"]?.idString else { return }

@@ -54,6 +54,14 @@ models have a cutter or print gray levels, and the values of the cut fields are 
   Update (#45): an element `color` of `red` now fills the red plane from `print.submit`;
   the registry marks the B21-C2B with `red`. Cutting is still open. No
   command schema changed, so `API_VERSION` stays 3.
+  Update (cut options): `print.submit` has `cut` (`none`, `partial`, `full`, `half`), which
+  replaces `half_cut` in `PrintRequest`. A registry model lists the cuts of its cutter in
+  `cut`, and a cut that is not in the list is rejected; `none` is always accepted. `half`
+  switches the NIIMBOT half-cut on and `none` switches it off. On ESC/POS, `partial` and
+  `full` replace the cut of the model's task and `none` drops it. Only `generic.escpos_80`
+  lists cuts: no source says which NIIMBOT models have a cutter, so none is marked and
+  `half` cannot be asked of a NIIMBOT printer yet. The cut height and cut type stay zero.
+  The print dialogs of the studio, Android and iOS show the choice for a model with cuts.
 - The feature-matrix rows for two-colour printing and the cutter options stay open. They need
   the document colour, the dialog and a list of cutter models.
 - A mixed row is at most 125 bytes wide (1000 dots) and a one-colour row 250 bytes, because the

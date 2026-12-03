@@ -8,8 +8,8 @@ use crate::command::{Command, CommandError, CommandMeta, Ctx, ErrorCode};
 use crate::document::MediaType;
 use crate::jobs::{JobSpec, JobState};
 use crate::services::{
-    DeviceInfo, DeviceSettings, DeviceStatus, GrayImage, ModelInfo, PagePlanes, PrintRequest,
-    RenderOutput,
+    CutMode, DeviceInfo, DeviceSettings, DeviceStatus, GrayImage, ModelInfo, PagePlanes,
+    PrintRequest, RenderOutput,
 };
 
 /// Longest allowed scan.
@@ -416,6 +416,11 @@ pub struct PrintParams {
     /// Only for models whose `gray` is true (device.list); others reject it.
     #[serde(default)]
     pub grayscale: Option<bool>,
+    /// Cut after each label: `none`, `partial`, `full` or `half` (label cut, backing kept).
+    /// Defaults to the printer's own behaviour. Only the modes in the model's `cut`
+    /// (device.list) are accepted; `none` is always accepted.
+    #[serde(default)]
+    pub cut: Option<CutMode>,
     /// Wait until the job has printed (default true). With false the job is queued and the
     /// command returns at once; follow it with job.get or job.wait.
     #[serde(default)]
@@ -628,7 +633,8 @@ impl Command for PrintSubmit {
              printed, `wait: false` returns {job_id} at once. offset_x_mm/offset_y_mm (±10) \
              move the print, mirror flips it for transparent media, rotate_180 turns it \
              for the other output direction. grayscale prints 16 gray levels instead of \
-             dithered dots, on models with `gray`. Elements whose color is red print red on \
+             dithered dots, on models with `gray`. cut picks the cut after each label from \
+             the model's `cut` list. Elements whose color is red print red on \
              models with `red` and black on the others. Run doc.check first.",
         )
     }
@@ -683,6 +689,18 @@ impl Command for PrintSubmit {
                     .with_param("grayscale")
                     .with_hint("print without grayscale; see `gray` in device.list"),
             );
+        }
+        if let Some(cut) = p.cut
+            && cut != CutMode::None
+            && !model.as_ref().is_some_and(|m| m.cut.contains(&cut))
+        {
+            let name = model.as_ref().map_or("this printer", |m| m.name.as_str());
+            return Err(CommandError::bad_params(format!(
+                "{name} cannot make a {} cut",
+                cut.as_str()
+            ))
+            .with_param("cut")
+            .with_hint("print without cut; see `cut` in device.list"));
         }
         let transform = PageTransform::from_params(&p, dpi)?;
         let labels = plan_labels(&doc, &p, copies)?;
@@ -766,7 +784,7 @@ impl Command for PrintSubmit {
             density,
             media: doc.label.media,
             planes,
-            half_cut: None,
+            cut: p.cut,
         };
         let spec = JobSpec {
             address: address.clone(),

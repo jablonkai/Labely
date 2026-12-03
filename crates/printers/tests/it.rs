@@ -1,7 +1,9 @@
 //! Driver ↔ simulator integration tests (no hardware).
 
 use labely_core::document::MediaType;
-use labely_core::services::{DeviceError, DeviceHub, JobControl, PagePlanes, PrintRequest};
+use labely_core::services::{
+    CutMode, DeviceError, DeviceHub, JobControl, PagePlanes, PrintRequest,
+};
 use labely_core::{Bitmap1, Gray4};
 use labely_printers::Hub;
 use labely_printers::driver::{Driver, prepare_for_head, prepare_gray_for_head};
@@ -44,7 +46,7 @@ fn b21_pro_job_roundtrips_through_simulator() {
         density: 4,
         media: MediaType::Gap,
         planes: PagePlanes::None,
-        half_cut: None,
+        cut: None,
     };
     let control = JobControl::new();
     let report = drv.print(&job, &control).unwrap();
@@ -77,7 +79,7 @@ fn cancelled_job_sends_no_page() {
         density: 3,
         media: MediaType::Gap,
         planes: PagePlanes::None,
-        half_cut: None,
+        cut: None,
     };
     let control = JobControl::new();
     control.cancel();
@@ -120,7 +122,7 @@ fn printer_error_is_reported() {
         density: 3,
         media: MediaType::Gap,
         planes: PagePlanes::None,
-        half_cut: None,
+        cut: None,
     };
     let err = drv.print(&job, &JobControl::new()).unwrap_err();
     assert!(err.to_string().contains("CoverOpen"), "{err}");
@@ -139,7 +141,7 @@ fn hub_fake_printer_writes_png() {
         density: 3,
         media: MediaType::Gap,
         planes: PagePlanes::None,
-        half_cut: None,
+        cut: None,
     };
     hub.print(&addr, job, &JobControl::new()).unwrap();
     let png = dir.path().join("job-0001/page-01.png");
@@ -183,7 +185,7 @@ fn hub_stays_responsive_while_printing() {
                 density: 3,
                 media: MediaType::Gap,
                 planes: PagePlanes::None,
-                half_cut: None,
+                cut: None,
             };
             hub.print(&addr, job, &control)
         })
@@ -317,7 +319,7 @@ fn native_ble_host_prints_through_simulator() {
         density: 3,
         media: MediaType::Gap,
         planes: PagePlanes::None,
-        half_cut: None,
+        cut: None,
     };
     let report = hub.print("ble:SIM-B21", job, &JobControl::new()).unwrap();
     assert_eq!(report.pages_printed, 2); // copies count
@@ -363,7 +365,7 @@ fn every_registered_model_prints_on_the_simulator() {
             density: model.density.default,
             media: MediaType::Gap,
             planes: PagePlanes::None,
-            half_cut: None,
+            cut: None,
         };
         let control = JobControl::new();
         let report = drv
@@ -420,7 +422,7 @@ fn every_registered_model_counts_the_copies_of_two_pages() {
             density: model.density.default,
             media: MediaType::Gap,
             planes: PagePlanes::None,
-            half_cut: None,
+            cut: None,
         };
         let control = JobControl::new();
         let report = drv
@@ -504,7 +506,7 @@ fn two_colour_job_reaches_a_colour_printer_as_two_planes() {
         density: 3,
         media: MediaType::Gap,
         planes: PagePlanes::Red(vec![red.clone()]),
-        half_cut: None,
+        cut: None,
     };
     let report = drv.print(&job, &JobControl::new()).unwrap();
     assert_eq!(report.pages_printed, 1);
@@ -528,7 +530,7 @@ fn red_prints_black_on_a_printer_without_a_second_colour() {
         density: 3,
         media: MediaType::Gap,
         planes: PagePlanes::Red(vec![red.clone()]),
-        half_cut: None,
+        cut: None,
     };
     drv.print(&job, &JobControl::new()).unwrap();
 
@@ -573,7 +575,7 @@ fn gray_job_reaches_the_printer_with_its_levels() {
         density: 3,
         media: MediaType::Gap,
         planes: PagePlanes::Gray(vec![gray.clone()]),
-        half_cut: None,
+        cut: None,
     };
     let report = drv.print(&job, &JobControl::new()).unwrap();
     assert_eq!(report.pages_printed, 2);
@@ -599,7 +601,7 @@ fn gray_falls_back_to_the_bitmap_when_the_task_has_no_gray_rows() {
         density: 3,
         media: MediaType::Gap,
         planes: PagePlanes::Gray(vec![Gray4::new(96, 10)]),
-        half_cut: None,
+        cut: None,
     };
     drv.print(&job, &JobControl::new()).unwrap();
     let log = sim.log();
@@ -620,7 +622,7 @@ fn half_cut_is_set_before_the_job() {
         density: 2,
         media: MediaType::Gap,
         planes: PagePlanes::None,
-        half_cut: Some(true),
+        cut: Some(CutMode::Half),
     };
     drv.print(&job, &JobControl::new()).unwrap();
     let log = sim.log();
@@ -673,7 +675,7 @@ fn stream_job(label: &Bitmap1, copies: u16, density: u8) -> PrintRequest {
         density,
         media: MediaType::Gap,
         planes: PagePlanes::None,
-        half_cut: None,
+        cut: None,
     }
 }
 
@@ -821,6 +823,25 @@ fn stream_job_bytes_follow_the_request() {
         labely_protocol::escpos::decode(&sim.bytes()).unwrap().cuts,
         2
     );
+
+    // The request's cut wins over the model's: none leaves the paper uncut.
+    let (sim, mut drv) = connect_stream("generic.escpos_80");
+    let mut job = stream_job(&Bitmap1::new(64, 8), 2, 1);
+    job.cut = Some(CutMode::None);
+    drv.print(&job, &JobControl::new()).unwrap();
+    assert_eq!(
+        labely_protocol::escpos::decode(&sim.bytes()).unwrap().cuts,
+        0
+    );
+    // A full cut is GS V 0, a partial cut GS V 1.
+    for (cut, m) in [(CutMode::Full, 0u8), (CutMode::Partial, 1)] {
+        let (sim, mut drv) = connect_stream("generic.escpos_80");
+        let mut job = stream_job(&Bitmap1::new(64, 8), 1, 1);
+        job.cut = Some(cut);
+        drv.print(&job, &JobControl::new()).unwrap();
+        let bytes = sim.bytes();
+        assert!(bytes.windows(3).any(|w| w == [0x1D, b'V', m]), "{cut:?}");
+    }
 
     // TSPL: size in mm at the model's dpi, the density clamped, the media of the job.
     let (sim, mut drv) = connect_stream("generic.tspl_203");

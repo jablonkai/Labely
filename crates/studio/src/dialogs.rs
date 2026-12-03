@@ -1,6 +1,7 @@
 //! Modal dialogs: new document, templates, print, about.
 
 use egui::{Color32, Context, CornerRadius, Margin, Modal, RichText, Sense, Stroke, Ui, vec2};
+use labely_core::services::CutMode;
 use labely_i18n::Arg;
 use serde_json::json;
 
@@ -50,6 +51,9 @@ pub struct PrintForm {
     pub rotate_180: bool,
     /// Print gray levels; sent only to a printer whose model has them.
     pub grayscale: bool,
+    /// The cut after each label; `None` leaves the printer to its default. Sent only to a
+    /// printer whose cutter makes it.
+    pub cut: Option<CutMode>,
     /// Data column holding the copies of each record; empty = `copies` for every record.
     pub copies_column: String,
     /// Address whose saved offsets are loaded into the form.
@@ -70,6 +74,7 @@ impl Default for PrintForm {
             mirror: false,
             rotate_180: false,
             grayscale: false,
+            cut: None,
             copies_column: String::new(),
             offsets_for: None,
         }
@@ -1015,6 +1020,33 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
                     ui.checkbox(&mut form.grayscale, app.i18n.t("print-grayscale"))
                         .on_hover_text(app.i18n.t("print-grayscale-hint"));
                 }
+                let cuts = device
+                    .and_then(|d| d.model.as_ref())
+                    .map(|m| m.cut.clone())
+                    .unwrap_or_default();
+                if !cuts.is_empty() {
+                    ui.horizontal(|ui| {
+                        let l = ui.label(app.i18n.t("print-cut")).id;
+                        egui::ComboBox::from_id_salt("print_cut")
+                            .selected_text(app.i18n.t(cut_key(form.cut)))
+                            .width(190.0)
+                            .show_ui(ui, |ui| {
+                                let choices = [None, Some(CutMode::None)]
+                                    .into_iter()
+                                    .chain(cuts.iter().copied().map(Some));
+                                for choice in choices {
+                                    ui.selectable_value(
+                                        &mut form.cut,
+                                        choice,
+                                        app.i18n.t(cut_key(choice)),
+                                    );
+                                }
+                            })
+                            .response
+                            .on_hover_text(app.i18n.t("print-cut-hint"))
+                            .labelled_by(l);
+                    });
+                }
                 egui::CollapsingHeader::new(app.i18n.t("print-advanced"))
                     .id_salt("print-advanced")
                     .show(ui, |ui| {
@@ -1212,6 +1244,11 @@ fn submit(
     if form.grayscale && gray_printer(app, &form.address) {
         p["grayscale"] = json!(true);
     }
+    if let Some(cut) = form.cut
+        && cut_printer(app, &form.address, cut)
+    {
+        p["cut"] = json!(cut);
+    }
     if app.run_reporting("print.submit", p).ok {
         save_offsets(app, form);
         app.set_status(app.i18n.t("status-queued"), false);
@@ -1230,6 +1267,29 @@ fn gray_printer(app: &LabelyApp, address: &str) -> bool {
         .connected()
         .iter()
         .any(|d| d.address == address && d.model.as_ref().is_some_and(|m| m.gray))
+}
+
+/// The connected printer at `address` accepts `cut`.
+fn cut_printer(app: &LabelyApp, address: &str, cut: CutMode) -> bool {
+    cut == CutMode::None
+        || app
+            .session
+            .services()
+            .devices
+            .connected()
+            .iter()
+            .any(|d| d.address == address && d.model.as_ref().is_some_and(|m| m.cut.contains(&cut)))
+}
+
+/// The text key of a cut choice in the print dialog.
+fn cut_key(cut: Option<CutMode>) -> &'static str {
+    match cut {
+        None => "print-cut-default",
+        Some(CutMode::None) => "print-cut-none",
+        Some(CutMode::Partial) => "print-cut-partial",
+        Some(CutMode::Full) => "print-cut-full",
+        Some(CutMode::Half) => "print-cut-half",
+    }
 }
 
 /// Save, discard or keep a document with unsaved changes.

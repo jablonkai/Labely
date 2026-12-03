@@ -74,7 +74,8 @@ the Phomemo sources use for the same command (§3).
 
 ### 2.4 Registry tasks
 
-`raster` (no cut), `raster_cut` (partial cut), `raster_full_cut`.
+`raster` (no cut), `raster_cut` (partial cut), `raster_full_cut`. The `cut` of a print request
+(`none`, `partial` or `full`) replaces the cut of the task for that job.
 
 ## 3. Phomemo
 

@@ -472,6 +472,12 @@
     <string name="print_rotate_180_sub">Labels komen andersom uit de printer</string>
     <string name="print_grayscale">Grijstinten</string>
     <string name="print_grayscale_sub">Foto’s en tinten in 16 grijsniveaus in plaats van punten</string>
+    <string name="print_cut">Snijden</string>
+    <string name="print_cut_default">Standaard van de printer</string>
+    <string name="print_cut_none">Niet snijden</string>
+    <string name="print_cut_partial">Gedeeltelijk snijden</string>
+    <string name="print_cut_full">Volledig snijden</string>
+    <string name="print_cut_half">Half snijden</string>
     <string name="printable_width">Afdrukbare breedte</string>
     <string name="printer_model">Printermodel</string>
     <string name="prop_align">Uitlijning</string>

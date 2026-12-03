@@ -472,6 +472,12 @@
     <string name="print_rotate_180_sub">A címkék fordítva jönnek ki a nyomtatóból</string>
     <string name="print_grayscale">Szürkeárnyalatos</string>
     <string name="print_grayscale_sub">Fotók és árnyalatok 16 szürke szinttel, pontozás helyett</string>
+    <string name="print_cut">Vágás</string>
+    <string name="print_cut_default">A nyomtató alapértéke</string>
+    <string name="print_cut_none">Nincs vágás</string>
+    <string name="print_cut_partial">Részleges vágás</string>
+    <string name="print_cut_full">Teljes vágás</string>
+    <string name="print_cut_half">Félvágás</string>
     <string name="printable_width">Nyomtatható szélesség</string>
     <string name="printer_model">Nyomtatómodell</string>
     <string name="prop_align">Igazítás</string>

@@ -87,6 +87,7 @@ fun PrintSheet(ed: EditorState, onDismiss: () -> Unit) {
     var mirror by remember { mutableStateOf(false) }
     var rotate180 by remember { mutableStateOf(false) }
     var grayscale by remember { mutableStateOf(false) }
+    var cut by remember(printer?.address) { mutableStateOf<String?>(null) }
     val picked = if (records > 0 && which == 2) parseRecords(range, records) else null
     val rangeBad = records > 0 && which == 2 && picked == null
     val perCopy = when {
@@ -178,6 +179,15 @@ fun PrintSheet(ed: EditorState, onDismiss: () -> Unit) {
             }
         }
 
+        val cuts = model?.cut.orEmpty()
+        if (cuts.isNotEmpty()) {
+            Group {
+                val options = listOf("" to stringResource(R.string.print_cut_default), "none" to stringResource(R.string.print_cut_none)) +
+                    cuts.mapNotNull { mode -> cutLabel(mode)?.let { mode to stringResource(it) } }
+                MenuRow(stringResource(R.string.print_cut), (options.firstOrNull { it.first == cut } ?: options[0]).second, options) { cut = it.ifEmpty { null } }
+            }
+        }
+
         Group {
             ListRow(
                 stringResource(R.string.print_advanced),
@@ -238,6 +248,7 @@ fun PrintSheet(ed: EditorState, onDismiss: () -> Unit) {
                             mirror = mirror,
                             rotate180 = rotate180,
                             grayscale = grayscale && model?.gray == true,
+                            cut = cut?.takeIf { it == "none" || it in cuts },
                             total = labels,
                         ),
                     )
@@ -306,3 +317,11 @@ private fun PrinterPicker(ed: EditorState) {
 
 private const val MAX_COPIES = 999
 private const val MAX_COUNT = 5000
+
+/** The text of a cut mode of a model, or null for one this app does not know. */
+private fun cutLabel(mode: String): Int? = when (mode) {
+    "partial" -> R.string.print_cut_partial
+    "full" -> R.string.print_cut_full
+    "half" -> R.string.print_cut_half
+    else -> null
+}

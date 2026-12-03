@@ -248,7 +248,7 @@ moves to "later"; the plan cells above keep the phase they were planned for.
 | Section | Row | Done | Not done: reason → target |
 |---|---|---|---|
 | 3 | Two-colour printing, text colour | The driver sends a black and a red plane to models that take them (ADR-0036) | Elements have no colour. The editor colour needs a two-colour printer to check the output → later |
-| 6 | Cutter options, cut mode in the print dialog | The job has the cut fields and the half-cut command (ADR-0036) | The print request has no cut setting and the dialog has no option. No cutter model is here to test → later |
+| 6 | Cutter options, cut mode in the print dialog | The job has the cut fields and the half-cut command (ADR-0036). `print.submit` has `cut` (none, partial, full, half), and the print dialogs offer the cuts of the model | Only the generic ESC/POS 80 mm model lists cuts: no source says which NIIMBOT models have a cutter. Half-cut depth and cut position are not done; their values are not documented. Nothing ran on a cutter → later |
 | 1, 5, 6, 7 | C1 tube editor, tube print config, tube jam handling, C1 template set | — | Needs a C1 and heat-shrink media → later |
 | 6 | Speed / quality mode, print mode | — | Needs a model that answers PrinterInfo 2 and 14 → later |
 | 3 | Curved text | — | Not started; Phase 6 was drivers and packaging → later |

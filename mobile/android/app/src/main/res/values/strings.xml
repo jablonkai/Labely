@@ -472,6 +472,12 @@
     <string name="print_rotate_180_sub">Labels leave the printer the other way round</string>
     <string name="print_grayscale">Grayscale</string>
     <string name="print_grayscale_sub">Photos and shades in 16 gray levels instead of dots</string>
+    <string name="print_cut">Cut</string>
+    <string name="print_cut_default">Printer default</string>
+    <string name="print_cut_none">No cut</string>
+    <string name="print_cut_partial">Partial cut</string>
+    <string name="print_cut_full">Full cut</string>
+    <string name="print_cut_half">Half cut</string>
     <string name="printable_width">Printable width</string>
     <string name="printer_model">Printer model</string>
     <string name="prop_align">Alignment</string>

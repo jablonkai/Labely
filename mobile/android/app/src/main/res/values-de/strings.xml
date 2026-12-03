@@ -472,6 +472,12 @@
     <string name="print_rotate_180_sub">Etiketten kommen andersherum aus dem Drucker</string>
     <string name="print_grayscale">Graustufen</string>
     <string name="print_grayscale_sub">Fotos und Schattierungen in 16 Graustufen statt mit Punkten</string>
+    <string name="print_cut">Schnitt</string>
+    <string name="print_cut_default">Druckerstandard</string>
+    <string name="print_cut_none">Kein Schnitt</string>
+    <string name="print_cut_partial">Teilschnitt</string>
+    <string name="print_cut_full">Vollschnitt</string>
+    <string name="print_cut_half">Halbschnitt</string>
     <string name="printable_width">Druckbare Breite</string>
     <string name="printer_model">Druckermodell</string>
     <string name="prop_align">Ausrichtung</string>

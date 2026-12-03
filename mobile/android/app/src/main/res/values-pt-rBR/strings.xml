@@ -478,6 +478,12 @@
     <string name="print_rotate_180_sub">As etiquetas saem da impressora no sentido inverso</string>
     <string name="print_grayscale">Tons de cinza</string>
     <string name="print_grayscale_sub">Fotos e sombreados em 16 níveis de cinza em vez de pontos</string>
+    <string name="print_cut">Corte</string>
+    <string name="print_cut_default">Padrão da impressora</string>
+    <string name="print_cut_none">Sem corte</string>
+    <string name="print_cut_partial">Corte parcial</string>
+    <string name="print_cut_full">Corte total</string>
+    <string name="print_cut_half">Meio corte</string>
     <string name="printable_width">Largura imprimível</string>
     <string name="printer_model">Modelo da impressora</string>
     <string name="prop_align">Alinhamento</string>
