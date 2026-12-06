@@ -30822,13 +30822,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Predeterminado de la impresora"
+            "value": "Valor por defecto de la impresora"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réglage de l’imprimante"
+            "value": "Valeur par défaut de l’imprimante"
           }
         },
         "hu": {
@@ -30852,7 +30852,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Domyślne drukarki"
+            "value": "Domyślne dla drukarki"
           }
         },
         "pt-BR": {

@@ -481,7 +481,7 @@
     <string name="print_grayscale">Niveaux de gris</string>
     <string name="print_grayscale_sub">Photos et dégradés en 16 niveaux de gris plutôt qu’en points</string>
     <string name="print_cut">Coupe</string>
-    <string name="print_cut_default">Réglage de l’imprimante</string>
+    <string name="print_cut_default">Valeur par défaut de l’imprimante</string>
     <string name="print_cut_none">Sans coupe</string>
     <string name="print_cut_partial">Coupe partielle</string>
     <string name="print_cut_full">Coupe complète</string>
