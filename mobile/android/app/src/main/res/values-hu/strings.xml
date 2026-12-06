@@ -339,7 +339,7 @@
     <string name="degrees">%1$s°</string>
     <string name="density_default">Alap sötétség</string>
     <string name="density_level">Szint</string>
-    <string name="density_model_default">A modell alapértéke</string>
+    <string name="density_model_default">A típus alapértéke</string>
     <string name="distribute_h">Elosztás vízszintesen</string>
     <string name="distribute_v">Elosztás függőlegesen</string>
     <string name="duplicate">Kettőzés</string>
@@ -423,7 +423,7 @@
     <string name="manual_address">Cím megadása</string>
     <string name="manual_address_sub">Hálózati nyomtató gépnévvel vagy IP-címmel, alapból a 9100-as porton</string>
     <string name="printer_model_auto">Automatikus (NIIMBOT)</string>
-    <string name="printer_model_auto_sub">A nyomtató modellje, ha nem NIIMBOT. Az USB-s és a hálózati nyomtató nem közli a modelljét.</string>
+    <string name="printer_model_auto_sub">A nyomtató típusa, ha nem NIIMBOT. Az USB-s és a hálózati nyomtató nem közli a típusát.</string>
     <string name="mirror_copy">Tükörmásolat</string>
     <string name="mirror_copy_sub">Összekapcsolt másolat a címke másik felén; követi ezt az elemet</string>
     <string name="mirror_h">Bal–jobb</string>
@@ -481,7 +481,7 @@
     <string name="print_cut_full">Teljes vágás</string>
     <string name="print_cut_half">Félvágás</string>
     <string name="printable_width">Nyomtatható szélesség</string>
-    <string name="printer_model">Nyomtatómodell</string>
+    <string name="printer_model">Nyomtatótípus</string>
     <string name="prop_align">Igazítás</string>
     <string name="prop_border_style">Stílus</string>
     <string name="prop_corner_radius">Sarokrádiusz</string>
