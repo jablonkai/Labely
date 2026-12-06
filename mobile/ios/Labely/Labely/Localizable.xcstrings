@@ -20318,7 +20318,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modell szerinti"
+            "value": "Típus szerinti"
           }
         },
         "it": {
@@ -30822,13 +30822,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Predeterminado de la impresora"
+            "value": "Valor por defecto de la impresora"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réglage de l’imprimante"
+            "value": "Valeur par défaut de l’imprimante"
           }
         },
         "hu": {
@@ -30852,7 +30852,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Domyślne drukarki"
+            "value": "Domyślne dla drukarki"
           }
         },
         "pt-BR": {
@@ -31474,7 +31474,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "A nyomtató modellje, ha nem NIIMBOT. Az USB-s és a hálózati nyomtató nem közli a modelljét."
+            "value": "A nyomtató típusa, ha nem NIIMBOT. Az USB-s és a hálózati nyomtató nem közli a típusát."
           }
         },
         "it": {
@@ -31538,7 +31538,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nyomtatómodell"
+            "value": "Nyomtatótípus"
           }
         },
         "it": {
@@ -31602,7 +31602,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Az ellenőrzés és az árnyékolt terület ezt a modellt használja. A modellek a nyomtató első csatlakoztatása után jelennek meg itt."
+            "value": "Az ellenőrzés és az árnyékolt terület ezt a típust használja. A típusok a nyomtató első csatlakoztatása után jelennek meg itt."
           }
         },
         "it": {
