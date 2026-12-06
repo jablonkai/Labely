@@ -523,6 +523,37 @@ fn template_gallery_open_save_and_manage() {
     assert!(!dir.path().join("Shop/Price tag.labely").exists());
 }
 
+/// A job that finishes before any frame saw it queued is still reported.
+#[test]
+fn job_finished_between_frames_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = LabelyApp::new(None, options());
+    assert!(
+        app.run(
+            "doc.new",
+            json!({"name": "Fast job", "width_mm": 30, "height_mm": 20})
+        )
+        .ok
+    );
+    let address = format!("fake:{}", dir.path().join("out").display());
+    assert!(app.run("device.connect", json!({"address": address})).ok);
+    let env = app.run("print.submit", json!({"address": address}));
+    assert!(env.ok, "{:?}", env.error);
+    let job = app.session.jobs().list()[0].id.clone();
+    app.session.jobs().wait(&job, None).unwrap();
+    let mut h = harness(app);
+    h.run();
+    assert!(
+        h.state()
+            .ui
+            .status
+            .as_ref()
+            .is_some_and(|s| s.text == "Printed: Fast job"),
+        "{:?}",
+        h.state().ui.status
+    );
+}
+
 #[test]
 fn print_queue_panel_and_history() {
     let dir = tempfile::tempdir().unwrap();

@@ -22,12 +22,13 @@ fn state_key(s: JobState) -> &'static str {
 }
 
 /// Report jobs that finished since the last frame in the status bar; keep repainting while
-/// the queue is busy so progress moves.
+/// the queue is busy so progress moves. A job that finished before any frame saw it is
+/// reported too: the queue starts empty, so a job seen for the first time is a new one.
 pub fn watch(app: &mut LabelyApp, ctx: &egui::Context) {
     let jobs = app.session.jobs().list();
     for j in &jobs {
         let before = app.ui.jobs_seen.insert(j.id.clone(), j.state);
-        if before.is_none_or(|b| b == j.state) || !j.state.is_finished() {
+        if before == Some(j.state) || !j.state.is_finished() {
             continue;
         }
         match j.state {
