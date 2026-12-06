@@ -260,6 +260,9 @@ struct FeatureTests {
     @Test func manualAddressesAndFailedConnects() async {
         #expect(PrinterAddress.normalise(" 192.168.1.50 ") == "tcp:192.168.1.50")
         #expect(PrinterAddress.normalise("printer.local:9100") == "tcp:printer.local:9100")
+        #expect(PrinterAddress.normalise("192.168.1.50", model: "generic.zpl_203") == "tcp:192.168.1.50?model=generic.zpl_203")
+        #expect(PrinterAddress.normalise("usb:COM3?model=a.b", model: "c.d") == "usb:COM3?model=a.b")
+        #expect(PrinterAddress.normalise("sim:niimbot.d110", model: "c.d") == "sim:niimbot.d110")
         #expect(PrinterAddress.normalise("sim:niimbot.b21_pro") == "sim:niimbot.b21_pro")
         #expect(PrinterAddress.normalise("") == nil && PrinterAddress.normalise("tcp:") == nil && PrinterAddress.normalise("a b") == nil)
 

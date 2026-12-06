@@ -174,12 +174,14 @@ private fun ConnectTips(state: AppState, address: String, name: String, message:
 
 /**
  * Connect by address: `tcp:<host>[:<port>]` for a network printer (a bare host is taken as
- * one), or any address the engine reads, with `?model=<id>` for a printer that cannot say what
- * it is.
+ * one), or any address the engine reads. A printer that cannot say what it is gets its model
+ * from the picker, which adds `?model=<id>`.
  */
 @Composable
 private fun ManualAddress(state: AppState) {
     var address by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { state.loadModels() }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.manual_address), style = Type.bodyStrong)
@@ -190,10 +192,17 @@ private fun ManualAddress(state: AppState) {
                 }
                 SecondaryButton(
                     stringResource(R.string.connect),
-                    { state.connect(org.labely.app.editor.manualAddress(address), "") },
+                    { state.connect(org.labely.app.editor.manualAddress(address, model), "") },
                     enabled = state.busy == null && address.isNotBlank(),
                 )
             }
+            val auto = stringResource(R.string.printer_model_auto)
+            org.labely.app.editor.MenuRow(
+                stringResource(R.string.printer_model),
+                state.model(model)?.name ?: auto,
+                listOf("" to auto) + state.modelIds.map { id -> id to (state.model(id)?.name ?: id) },
+            ) { model = it }
+            Text(stringResource(R.string.printer_model_auto_sub), style = Type.caption)
         }
     }
 }

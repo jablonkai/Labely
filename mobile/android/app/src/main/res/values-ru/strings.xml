@@ -434,6 +434,8 @@
     <string name="locked">заблокировано</string>
     <string name="manual_address">Ввести адрес</string>
     <string name="manual_address_sub">Сетевой принтер по имени хоста или IP, по умолчанию порт 9100</string>
+    <string name="printer_model_auto">Автоматически (NIIMBOT)</string>
+    <string name="printer_model_auto_sub">Модель принтера, если это не NIIMBOT. Принтер, подключённый по USB или по сети, не сообщает свою модель.</string>
     <string name="mirror_copy">Зеркальная копия</string>
     <string name="mirror_copy_sub">Связанная копия на другой стороне этикетки; она повторяет этот элемент</string>
     <string name="mirror_h">Слева–справа</string>

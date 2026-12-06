@@ -25,6 +25,7 @@ struct PrintersScreen: View {
     let state: AppState
     @State private var entering = false
     @State private var address = ""
+    @State private var manualModel = ""
 
     var body: some View {
         let known = knownPrinters(state)
@@ -72,9 +73,16 @@ struct PrintersScreen: View {
                     entering = true
                 }
                 Text(L("printer_manual_hint")).style(.caption)
+                ListGroup {
+                    PickRow(
+                        title: L("printer_model"), subtitle: L("printer_model_auto_sub"), value: manualModel,
+                        options: [("", L("printer_model_auto"))] + state.models.map { ($0.id, $0.name) }
+                    ) { manualModel = $0 }
+                }
             }
             .padding(16)
         }
+        .task { await state.loadModels() }
         .task(id: state.printer?.address) {
             await state.refreshStatus()
             await state.detectPaper()
@@ -84,7 +92,7 @@ struct PrintersScreen: View {
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button(L("connect")) { state.connectManual(address) }
+            Button(L("connect")) { state.connectManual(address, model: manualModel) }
             Button(L("cancel"), role: .cancel) {}
         } message: {
             Text(L("printer_manual_body"))

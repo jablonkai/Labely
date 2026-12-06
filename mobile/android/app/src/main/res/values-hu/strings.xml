@@ -422,6 +422,8 @@
     <string name="locked">zárolva</string>
     <string name="manual_address">Cím megadása</string>
     <string name="manual_address_sub">Hálózati nyomtató gépnévvel vagy IP-címmel, alapból a 9100-as porton</string>
+    <string name="printer_model_auto">Automatikus (NIIMBOT)</string>
+    <string name="printer_model_auto_sub">A nyomtató modellje, ha nem NIIMBOT. Az USB-s és a hálózati nyomtató nem közli a modelljét.</string>
     <string name="mirror_copy">Tükörmásolat</string>
     <string name="mirror_copy_sub">Összekapcsolt másolat a címke másik felén; követi ezt az elemet</string>
     <string name="mirror_h">Bal–jobb</string>

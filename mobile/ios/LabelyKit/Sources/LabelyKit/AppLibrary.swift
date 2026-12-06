@@ -19,14 +19,25 @@ public struct IconInfo: Sendable, Equatable, Identifiable {
 public enum PrinterAddress {
     /// What the user typed as a printer address: a full address (`ble:`, `tcp:`, `sim:` …) is
     /// kept; a bare host, with or without a port, is a network printer. `nil` when empty.
-    public static func normalise(_ text: String) -> String? {
+    /// A picked `model` is added as `?model=<id>` to a `ble:`, `tcp:` or `usb:` address that
+    /// does not name one: such a printer does not say what it is.
+    public static func normalise(_ text: String, model: String = "") -> String? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !t.contains(" ") else { return nil }
         let schemes = ["ble:", "tcp:", "usb:", "sim:", "fake:"]
+        var address = "tcp:" + t
         if schemes.contains(where: { t.lowercased().hasPrefix($0) }) {
-            return t.count > 4 ? t : nil
+            guard t.count > 4 else { return nil }
+            address = t
         }
-        return "tcp:" + t
+        let lower = address.lowercased()
+        guard !model.isEmpty, ["ble:", "tcp:", "usb:"].contains(where: { lower.hasPrefix($0) }) else {
+            return address
+        }
+        let query = address.split(separator: "?", omittingEmptySubsequences: false).dropFirst().last
+        guard let query else { return address + "?model=" + model }
+        if query.split(separator: "&").contains(where: { $0.hasPrefix("model=") }) { return address }
+        return address + "&model=" + model
     }
 }
 
@@ -54,10 +65,11 @@ extension AppState {
         save(models, "models")
     }
 
-    /// Connect to an address the user typed (`PrinterAddress.normalise`).
+    /// Connect to an address the user typed, with the model picked for it
+    /// (`PrinterAddress.normalise`).
     @discardableResult
-    public func connectManual(_ text: String) -> Task<Void, Never> {
-        guard let address = PrinterAddress.normalise(text) else { return Task {} }
+    public func connectManual(_ text: String, model: String = "") -> Task<Void, Never> {
+        guard let address = PrinterAddress.normalise(text, model: model) else { return Task {} }
         return connect(address, name: "")
     }
 

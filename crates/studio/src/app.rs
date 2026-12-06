@@ -215,6 +215,10 @@ pub struct UiState {
     pub printer: Option<String>,
     /// Address typed on the printers page.
     pub manual_address: String,
+    /// Model picked for the typed address; empty leaves the printer to be recognised.
+    pub manual_model: String,
+    /// Model picked for a found `usb:` port, by address.
+    pub scan_models: std::collections::BTreeMap<String, String>,
     /// Template library page.
     pub gallery: crate::templates::Gallery,
     /// Print history page, loaded when it is opened.
@@ -291,6 +295,8 @@ impl Default for UiState {
             settings_jump: None,
             printer: None,
             manual_address: String::new(),
+            manual_model: String::new(),
+            scan_models: std::collections::BTreeMap::new(),
             gallery: crate::templates::Gallery::default(),
             history: None,
             dialog_next: None,
