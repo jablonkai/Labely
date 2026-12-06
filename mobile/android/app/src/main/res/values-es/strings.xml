@@ -428,6 +428,8 @@
     <string name="locked">bloqueado</string>
     <string name="manual_address">Introducir una dirección</string>
     <string name="manual_address_sub">Una impresora de red por nombre de host o IP, puerto 9100 por defecto</string>
+    <string name="printer_model_auto">Automático (NIIMBOT)</string>
+    <string name="printer_model_auto_sub">Modelo de una impresora que no es NIIMBOT. Una impresora USB o de red no indica su modelo.</string>
     <string name="mirror_copy">Copia reflejada</string>
     <string name="mirror_copy_sub">Una copia vinculada en el otro lado de la etiqueta; sigue a este elemento</string>
     <string name="mirror_h">Izquierda–derecha</string>

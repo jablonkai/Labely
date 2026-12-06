@@ -422,6 +422,8 @@
     <string name="locked">gesperrt</string>
     <string name="manual_address">Adresse eingeben</string>
     <string name="manual_address_sub">Ein Netzwerkdrucker per Hostname oder IP, standardmäßig Port 9100</string>
+    <string name="printer_model_auto">Automatisch (NIIMBOT)</string>
+    <string name="printer_model_auto_sub">Modell eines Druckers, der kein NIIMBOT ist. Ein USB- oder Netzwerkdrucker meldet sein Modell nicht.</string>
     <string name="mirror_copy">Spiegelkopie</string>
     <string name="mirror_copy_sub">Eine verknüpfte Kopie auf der anderen Seite des Etiketts; sie folgt diesem Element</string>
     <string name="mirror_h">Links–rechts</string>

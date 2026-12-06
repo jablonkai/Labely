@@ -58,6 +58,11 @@ Labely's only test printer is a B21 Pro.
   pass a model for a printer with an unknown name.
 - No user interface names a model for a `usb:` or `tcp:` printer. The address with `?model=` works
   from the CLI and MCP.
+  Update (model picker): the printers page of the studio has a model list beside the typed
+  address and on each found `usb:` port, and the Android and iOS printer screens have one for
+  the typed address. The pick is added as `?model=<id>`; "Automatic" adds nothing, so the
+  printer is taken for a NIIMBOT as before. No command changed. The list holds every
+  registry model, not only those of the transport. Nothing ran on such a printer.
 - USB printer-class devices and Bluetooth Classic are not supported. Most generic ESC/POS, TSPL
   and ZPL printers on USB are printer-class, so for them TCP is the working route.
 - Marklife P50 and P50S are not supported. Their dialect needs a deflate encoder.

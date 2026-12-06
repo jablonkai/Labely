@@ -305,8 +305,21 @@ enum class LineStyle {
 
 private val SCHEMES = setOf("ble", "usb", "tcp", "sim", "fake")
 
-/** What the user typed as a printer address: a value without a known scheme is a network host. */
-fun manualAddress(typed: String): String {
+/** Schemes whose printer does not say what it is, so the address may name its model. */
+private val MODEL_SCHEMES = setOf("ble", "usb", "tcp")
+
+/**
+ * What the user typed as a printer address: a value without a known scheme is a network host.
+ * A picked [model] is added as `?model=<id>` unless the address already names one.
+ */
+fun manualAddress(typed: String, model: String = ""): String {
     val t = typed.trim()
-    return if (':' in t && t.substringBefore(':') in SCHEMES) t else "tcp:$t"
+    val address = if (':' in t && t.substringBefore(':') in SCHEMES) t else "tcp:$t"
+    val query = address.substringAfterLast('?', "")
+    return when {
+        model.isEmpty() || address.substringBefore(':') !in MODEL_SCHEMES -> address
+        query.split('&').any { it.startsWith("model=") } -> address
+        query.isNotEmpty() -> "$address&model=$model"
+        else -> "$address?model=$model"
+    }
 }

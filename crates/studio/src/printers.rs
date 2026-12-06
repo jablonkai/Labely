@@ -2,7 +2,8 @@
 //! printer's facts and settings on the right. Every action runs a `device.*` command.
 
 use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, Ui, vec2};
-use labely_core::services::DeviceInfo;
+use labely_core::address::with_model;
+use labely_core::services::{DeviceInfo, ModelInfo};
 use labely_i18n::Arg;
 use serde_json::{Value, json};
 
@@ -12,6 +13,33 @@ use crate::{icons, menu, panels, theme};
 /// Transport of an address, e.g. `USB` or `BLE`.
 fn transport(address: &str) -> String {
     address.split(':').next().unwrap_or_default().to_uppercase()
+}
+
+/// Model choice for a printer that does not say what it is (`usb:`, `tcp:`): the first
+/// entry leaves it to be recognised, which means a NIIMBOT.
+fn model_picker(
+    ui: &mut Ui,
+    salt: &str,
+    picked: &mut String,
+    models: &[ModelInfo],
+    auto: &str,
+    hint: &str,
+) {
+    let shown = models
+        .iter()
+        .find(|m| m.id == *picked)
+        .map_or(auto, |m| m.name.as_str());
+    egui::ComboBox::from_id_salt(salt)
+        .selected_text(shown)
+        .width(150.0)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(picked, String::new(), auto);
+            for m in models {
+                ui.selectable_value(picked, m.id.clone(), &m.name);
+            }
+        })
+        .response
+        .on_hover_text(hint);
 }
 
 fn badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) {
@@ -230,6 +258,9 @@ fn devices(app: &mut LabelyApp, ui: &mut Ui, connected: &[DeviceInfo]) {
         });
     });
     let mut connect = None;
+    let models = app.session.services().devices.models();
+    let model_auto = app.i18n.t("printers-model-auto");
+    let model_hint = app.i18n.t("printers-model-hint");
     for d in app.ui.scanned.clone() {
         let address = d["address"].as_str().unwrap_or("").to_owned();
         if connected.iter().any(|c| c.address == address) {
@@ -238,14 +269,29 @@ fn devices(app: &mut LabelyApp, ui: &mut Ui, connected: &[DeviceInfo]) {
         let name = d["name"].as_str().unwrap_or("?").to_owned();
         let sub = format!("{} · {address}", transport(&address));
         let label = app.i18n.t("action-connect");
+        // A serial port does not say which printer is on it.
+        let pick_model = address.starts_with("usb:") && d["model"].is_null();
+        let mut picked = app
+            .ui
+            .scan_models
+            .get(&address)
+            .cloned()
+            .unwrap_or_default();
         device_row(ui, &name, &sub, theme::pal().primary, false, false, |ui| {
             if ui
                 .add(egui::Button::new(label).min_size(vec2(0.0, 30.0)))
                 .clicked()
             {
-                connect = Some(address.clone());
+                connect = Some(with_model(&address, &picked));
+            }
+            if pick_model {
+                let salt = format!("scan_model_{address}");
+                model_picker(ui, &salt, &mut picked, &models, &model_auto, &model_hint);
             }
         });
+        if pick_model {
+            app.ui.scan_models.insert(address.clone(), picked);
+        }
         ui.add_space(4.0);
     }
     if let Some(a) = connect
@@ -264,7 +310,7 @@ fn devices(app: &mut LabelyApp, ui: &mut Ui, connected: &[DeviceInfo]) {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 icons::show(ui, "plus", 15.0, theme::pal().text2);
-                let w = ui.available_width() - 100.0;
+                let w = ui.available_width() - 280.0;
                 let l = ui
                     .add(
                         egui::TextEdit::singleline(&mut app.ui.manual_address)
@@ -272,16 +318,25 @@ fn devices(app: &mut LabelyApp, ui: &mut Ui, connected: &[DeviceInfo]) {
                             .desired_width(w),
                     )
                     .on_hover_text(app.i18n.t("printers-manual-hint"));
+                model_picker(
+                    ui,
+                    "manual_model",
+                    &mut app.ui.manual_model,
+                    &models,
+                    &model_auto,
+                    &model_hint,
+                );
                 let ok = !app.ui.manual_address.trim().is_empty();
                 if ui
                     .add_enabled(ok, egui::Button::new(app.i18n.t("action-connect")))
                     .clicked()
                     || (ok && l.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                 {
-                    let a = app.ui.manual_address.trim().to_owned();
+                    let a = with_model(app.ui.manual_address.trim(), &app.ui.manual_model);
                     if menu::connect(app, &a) {
                         app.ui.printer = Some(a);
                         app.ui.manual_address.clear();
+                        app.ui.manual_model.clear();
                     }
                 }
             });

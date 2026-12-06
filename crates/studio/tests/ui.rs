@@ -1418,6 +1418,49 @@ fn printers_page_connects_a_found_printer() {
 }
 
 #[test]
+fn printers_page_names_the_model_of_a_typed_address() {
+    // A network printer does not say what it is: the picker adds `?model=` to the address.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        use std::io::Read;
+        let (mut s, _) = listener.accept().unwrap();
+        let mut all = Vec::new();
+        let _ = s.read_to_end(&mut all);
+    });
+    let mut app = LabelyApp::new(None, options());
+    app.ui.home_page = labely_studio::home::Page::Printers;
+    app.ui.manual_address = format!("tcp:127.0.0.1:{port}");
+    let mut h = harness(app);
+    h.run();
+    h.get_by_value("Automatic (NIIMBOT)").click();
+    h.run();
+    // The list is longer than its popup.
+    h.get_by_label("TSPL 203 dpi").scroll_to_me();
+    h.run();
+    h.get_by_label("TSPL 203 dpi").click();
+    h.run();
+    assert_eq!(h.state().ui.manual_model, "generic.tspl_203");
+    h.get_by_label("Connect").click();
+    h.run();
+    let address = format!("tcp:127.0.0.1:{port}?model=generic.tspl_203");
+    let connected = h.state().session.services().devices.connected();
+    let device = connected.iter().find(|d| d.address == address);
+    assert_eq!(
+        device.and_then(|d| d.model.as_ref()).map(|m| m.id.as_str()),
+        Some("generic.tspl_203"),
+        "{:?}",
+        h.state().ui.status
+    );
+    assert!(h.state().ui.manual_model.is_empty());
+    let env = h
+        .state_mut()
+        .run("device.disconnect", json!({"address": address}));
+    assert!(env.ok, "{:?}", env.error);
+    server.join().unwrap();
+}
+
+#[test]
 fn templates_for_the_loaded_roll_come_first() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = LabelyApp::new(

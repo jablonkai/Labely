@@ -434,6 +434,8 @@
     <string name="locked">zablokowany</string>
     <string name="manual_address">Wpisz adres</string>
     <string name="manual_address_sub">Drukarka sieciowa według nazwy hosta lub IP, domyślnie port 9100</string>
+    <string name="printer_model_auto">Automatycznie (NIIMBOT)</string>
+    <string name="printer_model_auto_sub">Model drukarki innej niż NIIMBOT. Drukarka USB lub sieciowa nie podaje swojego modelu.</string>
     <string name="mirror_copy">Kopia lustrzana</string>
     <string name="mirror_copy_sub">Powiązana kopia po drugiej stronie etykiety; podąża za tym elementem</string>
     <string name="mirror_h">Lewo–prawo</string>

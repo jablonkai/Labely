@@ -151,7 +151,7 @@ Phase 6 lands in slices, one pull request each (ADR-0035, ADR-0036, ADR-0037, AD
 |---|---|---|
 | 6.1 Print tasks | the four missing NIIMBOT tasks (D11_V1, B21_V1, B21_L2B, H1S); every registered model prints on the simulator; shared model codes | done (ADR-0035) |
 | 6.2 NIIMBOT variants | two-colour (0x8A) and grayscale (0x8D) rows, cut fields and half-cut, the nine OSS-only models; driver side only, on the simulator | done (ADR-0036); the editor colour is in (#45); the cut options are in the print request and the print dialogs; no NIIMBOT model is marked with a cutter yet |
-| 6.3 Other vendors | Phomemo, Marklife, generic ESC/POS, TSPL and ZPL drivers; TCP transport; on the simulator | done (ADR-0037); nothing ran on hardware; the mobile BLE link for Phomemo and Marklife, a model picker for `usb:` and `tcp:`, USB printer class and the Marklife P50 are open |
+| 6.3 Other vendors | Phomemo, Marklife, generic ESC/POS, TSPL and ZPL drivers; TCP transport; on the simulator | done (ADR-0037); nothing ran on hardware; the mobile BLE link for Phomemo and Marklife, USB printer class and the Marklife P50 are open; the model picker for `usb:` and `tcp:` is in the studio and the mobile shells |
 | 6.4 Desktop packaging | cargo-dist for the CLI; signed and notarised macOS app, Windows MSI, Linux AppImage and deb | done (ADR-0038); only the macOS packages were built, unsigned; the MSI, AppImage, deb and a Developer ID signature with notarisation are open until CI and the certificates are there |
 | 6.5 Store builds and releases | Play and App Store builds; tag-driven release workflow with SHA256SUMS | done (ADR-0039); no workflow has run and nothing is signed or in a store; the certificates, the store listings, the store uploads and a public repository are open |
 | 6.6 Close-out | exit audit; the open hardware checks | exit audit done (ADR-0040); no hardware check ran: the three iPhone checks and a B21 Pro print after the Phase 6 driver changes are open |
@@ -166,8 +166,8 @@ Ideas parked until everything above is done.
     B1 Pro, B2 Pro and B21 Pro (#40).
   - Cut options are in code: `print.submit` `cut` and the print dialogs. Open: which NIIMBOT
     models have a cutter (none is marked), the half-cut depth and the cut position.
-  - Mobile BLE link for Phomemo and Marklife, a model picker for `usb:` and `tcp:`, the USB
-    printer class and the Marklife P50.
+  - Mobile BLE link for Phomemo and Marklife, the USB printer class and the Marklife P50.
+    The model picker for `usb:` and `tcp:` is in code; no such printer was here to try it.
   - C1 tube printing, speed and print mode.
 
 - **Mobile parity.** Done in code on Android and iOS (ADR-0042): data merge, the barcode

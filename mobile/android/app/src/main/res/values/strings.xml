@@ -422,6 +422,8 @@
     <string name="locked">locked</string>
     <string name="manual_address">Enter an address</string>
     <string name="manual_address_sub">A network printer by host or IP, port 9100 by default</string>
+    <string name="printer_model_auto">Automatic (NIIMBOT)</string>
+    <string name="printer_model_auto_sub">Model of a printer that is not a NIIMBOT. A USB or network printer does not say what it is.</string>
     <string name="mirror_copy">Mirror copy</string>
     <string name="mirror_copy_sub">A linked copy on the other side of the label; it follows this element</string>
     <string name="mirror_h">Left–right</string>
