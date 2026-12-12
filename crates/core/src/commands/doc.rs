@@ -130,6 +130,7 @@ impl Command for DocOpen {
              Returns {doc_id, name}.",
         )
         .undoable(false)
+        .standalone()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: OpenParams) -> Result<OpenOutput, CommandError> {
@@ -206,6 +207,7 @@ impl Command for DocSave {
             "Write the document as pretty `.labely` JSON. `path` defaults to the file it was \
              opened from or last saved to.",
         )
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: SaveParams) -> Result<SaveOutput, CommandError> {
@@ -269,6 +271,7 @@ impl Command for DocClose {
              a warning says so.",
         )
         .undoable(false)
+        .standalone()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: DocIdParams) -> Result<CloseOutput, CommandError> {

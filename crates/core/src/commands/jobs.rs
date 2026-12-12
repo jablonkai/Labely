@@ -96,6 +96,7 @@ impl Command for JobWait {
              passes; returns the job. Check `state`: it is still `queued` or `printing` after \
              a timeout.",
         )
+        .detached()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: WaitParams) -> Result<JobInfo, CommandError> {
@@ -289,6 +290,7 @@ impl Command for JobHistoryDelete {
         )
         .undoable(false)
         .journal(false)
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: HistoryDeleteParams) -> Result<HistoryDeleteOutput, CommandError> {
@@ -319,6 +321,7 @@ impl Command for JobHistoryClear {
         )
         .undoable(false)
         .journal(false)
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, _: NoParams) -> Result<HistoryDeleteOutput, CommandError> {

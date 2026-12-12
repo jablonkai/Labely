@@ -40,6 +40,19 @@ pub struct CommandMeta {
     pub menu: Option<&'static str>,
     /// Default shortcut, e.g. `Ctrl+Z` (`Ctrl` is Cmd on macOS).
     pub shortcut: Option<&'static str>,
+    /// Makes a printer feed or print, so the session policy must allow printing
+    /// (`Policy::allow_print`).
+    pub needs_print: bool,
+    /// Talks to a printer, a transport or the print queue. Set by [`CommandMeta::device`].
+    pub touches_device: bool,
+    /// Writes a file or a library on disk, which a session rollback cannot take back.
+    pub has_side_effects: bool,
+    /// Changes the open documents or the history itself, or is a batch: it never runs as a
+    /// step of an atomic batch.
+    pub standalone: bool,
+    /// Blocks on a printer or on the print queue, so `execute_shared` runs it on a detached
+    /// copy of the session, outside the session lock. It must not change session state.
+    pub detached: bool,
 }
 
 impl CommandMeta {
@@ -53,6 +66,11 @@ impl CommandMeta {
             undoable: false,
             menu: None,
             shortcut: None,
+            needs_print: false,
+            touches_device: false,
+            has_side_effects: false,
+            standalone: false,
+            detached: false,
         }
     }
 
@@ -66,10 +84,15 @@ impl CommandMeta {
             undoable: true,
             menu: None,
             shortcut: None,
+            needs_print: false,
+            touches_device: false,
+            has_side_effects: false,
+            standalone: false,
+            detached: false,
         }
     }
 
-    /// Device command: not journaled, not undoable.
+    /// Device command: not journaled, not undoable, `touches_device`.
     pub const fn device(label: &'static str, description: &'static str) -> Self {
         Self {
             label,
@@ -79,6 +102,11 @@ impl CommandMeta {
             undoable: false,
             menu: None,
             shortcut: None,
+            needs_print: false,
+            touches_device: true,
+            has_side_effects: false,
+            standalone: false,
+            detached: false,
         }
     }
 
@@ -92,6 +120,11 @@ impl CommandMeta {
             undoable: false,
             menu: None,
             shortcut: None,
+            needs_print: false,
+            touches_device: false,
+            has_side_effects: false,
+            standalone: false,
+            detached: false,
         }
     }
 
@@ -113,6 +146,37 @@ impl CommandMeta {
     pub const fn undoable(mut self, undoable: bool) -> Self {
         self.undoable = undoable;
         self
+    }
+
+    /// Gate the command behind the print permission; see [`CommandMeta::needs_print`].
+    pub const fn needs_print(mut self) -> Self {
+        self.needs_print = true;
+        self
+    }
+
+    /// The command writes a file or a library on disk; see [`CommandMeta::has_side_effects`].
+    pub const fn side_effects(mut self) -> Self {
+        self.has_side_effects = true;
+        self
+    }
+
+    /// The command never runs inside an atomic batch; see [`CommandMeta::standalone`].
+    pub const fn standalone(mut self) -> Self {
+        self.standalone = true;
+        self
+    }
+
+    /// The command blocks on a printer or the print queue; see [`CommandMeta::detached`].
+    pub const fn detached(mut self) -> Self {
+        self.detached = true;
+        self
+    }
+
+    /// Whether the command may not run inside an atomic batch: a rollback restores the
+    /// session state only, so anything that reaches a printer, a file or a library on disk
+    /// is refused, and so are `standalone` commands.
+    pub const fn refused_in_atomic(&self) -> bool {
+        self.touches_device || self.has_side_effects || self.standalone
     }
 }
 

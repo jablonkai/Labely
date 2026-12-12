@@ -59,6 +59,7 @@ impl Command for ExportPng {
             "Write one label as a 1-bit PNG: the exact print raster at `dpi` (default: the \
              model's, else 203), for `page` and data `record` (1-based, default 1).",
         )
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: PngParams) -> Result<PngOutput, CommandError> {
@@ -126,6 +127,7 @@ impl Command for ExportPdf {
              `1,3,5-7`, default all); without: `count` labels (default 1) with serials \
              advancing.",
         )
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: PdfParams) -> Result<PdfOutput, CommandError> {

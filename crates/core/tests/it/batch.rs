@@ -193,27 +193,190 @@ fn atomic_batch_writes_no_file_before_a_failing_step() {
 }
 
 /// Every command a rollback cannot take back is refused in an atomic batch. A new device
-/// command, or a new edit that pushes no undo step, must be refused or listed here as
-/// changing session state only.
+/// command, or a new edit that pushes no undo step, must declare a flag that refuses it
+/// (`side_effects`, `standalone`) or be listed here as changing session state only.
 #[test]
 fn commands_without_rollback_are_refused_in_atomic_batches() {
-    use labely_core::commands::meta::refused_in_atomic;
-    const SESSION_ONLY: [&str; 4] = [
+    use labely_core::CommandKind;
+    const SESSION_ONLY: [&str; 3] = ["doc.activate", "template.new", "job.history_open"];
+    for e in labely_core::Registry::builtin().entries() {
+        let m = e.meta;
+        let no_rollback =
+            m.kind == CommandKind::Device || (m.kind == CommandKind::Edit && !m.undoable);
+        if no_rollback && !SESSION_ONLY.contains(&e.id) {
+            assert!(m.refused_in_atomic(), "{} runs in an atomic batch", e.id);
+        }
+    }
+}
+
+/// The capability flags of every command (#114). The print gate, the atomic-batch refusal
+/// and the detached run all read these flags, so this table is the policy. A new command
+/// must be added here: to `PLAIN` when it declares no flag, else to every flag it declares.
+#[test]
+fn capability_flags_are_pinned() {
+    use std::collections::BTreeSet;
+
+    use labely_core::CommandKind;
+
+    const NEEDS_PRINT: &[&str] = &["device.calibrate", "print.submit"];
+    const TOUCHES_DEVICE: &[&str] = &[
+        "device.scan",
+        "device.list",
+        "device.models",
+        "device.connect",
+        "device.disconnect",
+        "device.status",
+        "paper.detect",
+        "device.calibrate",
+        "device.settings",
+        "device.set_settings",
+        "print.submit",
+        "job.wait",
+        "job.cancel",
+        "job.pause",
+        "job.resume",
+        "job.clear",
+    ];
+    const HAS_SIDE_EFFECTS: &[&str] = &[
+        "doc.save",
+        "template.save",
+        "export.png",
+        "export.pdf",
+        "template.delete",
+        "template.move",
+        "template.duplicate",
+        "template.folder",
+        "paper.add",
+        "paper.delete",
+        "paper.link",
+        "paper.unlink",
+        "job.history_delete",
+        "job.history_clear",
+    ];
+    const STANDALONE: &[&str] = &[
+        "command.batch",
+        "doc.open",
+        "doc.close",
+        "history.undo",
+        "history.redo",
+        "history.journal",
+    ];
+    const DETACHED: &[&str] = &["device.scan", "device.connect", "print.submit", "job.wait"];
+    /// Commands without any flag: a failed atomic batch takes them back in full.
+    const PLAIN: &[&str] = &[
+        "command.list",
+        "doc.new",
+        "doc.list",
         "doc.activate",
         "template.new",
+        "template.list",
+        "doc.get",
+        "doc.set_label",
+        "doc.rotate_label",
+        "paper.list",
+        "paper.apply",
+        "doc.check",
+        "element.add_text",
+        "element.add_barcode",
+        "element.add_code2d",
+        "element.add_image",
+        "element.add_rect",
+        "element.add_ellipse",
+        "element.add_line",
+        "element.add_table",
+        "element.add_icon",
+        "element.add_border",
+        "element.table_edit",
+        "icon.list",
+        "font.list",
+        "font.add",
+        "code.decode",
+        "element.set_props",
+        "element.move",
+        "element.resize",
+        "element.rotate",
+        "element.delete",
+        "element.duplicate",
+        "element.mirror",
+        "element.paste",
+        "element.reorder",
+        "element.align",
+        "element.distribute",
+        "element.group",
+        "element.ungroup",
+        "element.lock",
+        "selection.set",
+        "selection.get",
+        "variable.set",
+        "data.attach_csv",
+        "data.attach_xlsx",
+        "data.attach_images",
+        "data.detach",
+        "data.get",
+        "data.bind",
+        "data.preview_record",
+        "data.find_record",
+        "data.set_serial",
+        "data.remove_serial",
+        "render.preview",
+        "job.list",
+        "job.get",
+        "job.history",
         "job.history_open",
-        "command.batch",
     ];
-    let mut s = session_with_doc();
-    let list = ok(&mut s, "command.list", json!({}));
-    for c in list["commands"].as_array().unwrap() {
-        let id = c["id"].as_str().unwrap();
-        let kind: labely_core::CommandKind = serde_json::from_value(c["kind"].clone()).unwrap();
-        let no_rollback = kind == labely_core::CommandKind::Device
-            || (kind == labely_core::CommandKind::Edit && c["undoable"] == false);
-        if no_rollback && !SESSION_ONLY.contains(&id) {
-            assert!(refused_in_atomic(id, kind), "{id} runs in an atomic batch");
-        }
+
+    fn set(ids: &[&'static str]) -> BTreeSet<&'static str> {
+        ids.iter().copied().collect()
+    }
+    let entries = labely_core::Registry::builtin().entries();
+    let with = |flag: fn(&labely_core::CommandMeta) -> bool| -> BTreeSet<&'static str> {
+        entries
+            .iter()
+            .filter(|e| flag(&e.meta))
+            .map(|e| e.id)
+            .collect()
+    };
+    assert_eq!(with(|m| m.needs_print), set(NEEDS_PRINT), "needs_print");
+    assert_eq!(
+        with(|m| m.touches_device),
+        set(TOUCHES_DEVICE),
+        "touches_device"
+    );
+    assert_eq!(
+        with(|m| m.has_side_effects),
+        set(HAS_SIDE_EFFECTS),
+        "has_side_effects"
+    );
+    assert_eq!(with(|m| m.standalone), set(STANDALONE), "standalone");
+    assert_eq!(with(|m| m.detached), set(DETACHED), "detached");
+    assert_eq!(
+        with(|m| {
+            !(m.needs_print || m.touches_device || m.has_side_effects || m.standalone || m.detached)
+        }),
+        set(PLAIN),
+        "commands without a flag: add a new command to PLAIN or to its flags"
+    );
+
+    // What the frontends derive from the flags.
+    let refused: BTreeSet<_> = [TOUCHES_DEVICE, HAS_SIDE_EFFECTS, STANDALONE]
+        .concat()
+        .into_iter()
+        .collect();
+    assert_eq!(
+        with(|m| m.refused_in_atomic()),
+        refused,
+        "refused_in_atomic"
+    );
+    for e in entries {
+        let m = e.meta;
+        assert_eq!(
+            m.touches_device,
+            m.kind == CommandKind::Device,
+            "{}: touches_device follows the kind",
+            e.id
+        );
+        assert!(!m.needs_print || m.touches_device, "{}", e.id);
+        assert!(!m.detached || m.touches_device, "{}", e.id);
     }
 }
 

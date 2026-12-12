@@ -33,7 +33,8 @@ Multi-device printing (several printers at once) stays "later" in the matrix.
   one session behind a lock; `labely_core::execute_shared` runs `print.submit`, `job.wait`,
   `device.scan` and `device.connect` on a detached copy of the session with the lock
   released, so `job.cancel`, edits and renders are served meanwhile (issue #91). A print
-  prints the document as it was when it was called.
+  prints the document as it was when it was called. Update (#114): these four declare
+  `CommandMeta::detached`; `execute_shared` reads the flag.
 - **Pause and cancel.** Pausing applies to the queue: the running job finishes and no new
   job starts. Printers cannot pause mid-job reliably, so there is no per-job pause.
   `DeviceHub::print` and `Driver::print` take a `JobControl` (cancel flag in, progress out).

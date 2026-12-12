@@ -65,6 +65,7 @@ impl Command for DeviceScan {
             "Discover printers for timeout_ms milliseconds (default 5000). Returns {devices} \
              with addresses usable in device.connect.",
         )
+        .detached()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: ScanParams) -> Result<DevicesOutput, CommandError> {
@@ -159,6 +160,7 @@ impl Command for DeviceConnect {
             "Connect printer",
             "Connect to a printer by address (from device.scan). Returns the device with its model.",
         )
+        .detached()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: ConnectParams) -> Result<DeviceInfo, CommandError> {
@@ -263,6 +265,7 @@ impl Command for DeviceCalibrate {
              print out of position. media defaults to the active label's. Feeds paper, so \
              it needs print permission like print.submit.",
         )
+        .needs_print()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: CalibrateParams) -> Result<CalibrateOutput, CommandError> {
@@ -839,6 +842,8 @@ impl Command for PrintSubmit {
              the model's `cut` list. Elements whose color is red print red on \
              models with `red` and black on the others. Run doc.check first.",
         )
+        .needs_print()
+        .detached()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: PrintParams) -> Result<PrintOutput, CommandError> {

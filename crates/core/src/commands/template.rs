@@ -571,6 +571,7 @@ impl Command for TemplateSave {
         )
         .undoable(false)
         .journal(false)
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: SaveParams) -> Result<RefOutput, CommandError> {
@@ -634,6 +635,7 @@ impl Command for TemplateDelete {
         )
         .undoable(false)
         .journal(false)
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: RefParams) -> Result<DeleteOutput, CommandError> {
@@ -676,6 +678,7 @@ impl Command for TemplateMove {
         )
         .undoable(false)
         .journal(false)
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: MoveParams) -> Result<RefOutput, CommandError> {
@@ -746,6 +749,7 @@ impl Command for TemplateDuplicate {
         )
         .undoable(false)
         .journal(false)
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: DuplicateParams) -> Result<RefOutput, CommandError> {
@@ -813,6 +817,7 @@ impl Command for TemplateFolder {
         )
         .undoable(false)
         .journal(false)
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: FolderParams) -> Result<FolderOutput, CommandError> {
