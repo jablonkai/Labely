@@ -76,6 +76,10 @@ pub enum RenderIssue {
         slack_dots: u32,
         quiet_modules: u32,
     },
+    /// The text [`Renderer::decode_codes`] reads from a drawn barcode. It differs from the
+    /// element's data where the encoder completes or rewrites it (EAN/UPC check digit,
+    /// GS1-128 brackets).
+    CodeText { element_id: ElementId, text: String },
     /// A dithered image ended up almost all white or all black.
     LowContrast {
         element_id: ElementId,

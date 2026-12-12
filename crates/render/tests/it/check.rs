@@ -1,4 +1,5 @@
-//! `doc.check` rules that need the real rasteriser: quiet zone and image contrast.
+//! `doc.check` rules that need the real rasteriser: quiet zone, image contrast and the
+//! barcode round-trip.
 
 use std::sync::Arc;
 
@@ -73,6 +74,54 @@ fn blank_image_is_low_contrast() {
     );
     let r = rules(&mut s);
     assert!(r.contains(&("low_contrast".to_owned(), Some(id))), "{r:?}");
+}
+
+/// The encoder appends the EAN/UPC check digit and drops the GS1-128 brackets, so the decoded
+/// text differs from the data as written. Such codes still pass the round-trip.
+#[test]
+fn rewritten_codes_are_not_unreadable() {
+    for (symbology, data) in [
+        ("ean13", "590123412345"),
+        ("ean13", "5901234123457"),
+        ("ean8", "9638507"),
+        ("ean8", "96385074"),
+        ("upc_a", "03600029145"),
+        ("upc_a", "036000291452"),
+        ("upc_e", "0123456"),
+        ("upc_e", "01234565"),
+        ("upc_e", "0425261"),
+        ("upc_e", "0123453"),
+        ("upc_e", "0123454"),
+        ("upc_e", "1123459"),
+        ("gs1_128", "(01)09501101530003(17)250101"),
+        ("gs1_128", "(10)ABC(21)XYZ"),
+        ("gs1_128", "(01)09501101530003(10)LOT7"),
+    ] {
+        let mut s = session();
+        let id = add(
+            &mut s,
+            "element.add_barcode",
+            json!({"x_mm": 5, "y_mm": 5, "width_mm": 40, "height_mm": 15,
+                "data": data, "symbology": symbology}),
+        );
+        let r = rules(&mut s);
+        assert!(
+            !r.iter()
+                .any(|(rule, _)| rule == "code_unreadable" || rule == "encode_failed"),
+            "{symbology} {data}: {r:?}"
+        );
+        // The same code under a black bar no longer decodes, and the check says so.
+        add(
+            &mut s,
+            "element.add_rect",
+            json!({"x_mm": 0, "y_mm": 0, "width_mm": 50, "height_mm": 30, "fill": true}),
+        );
+        let r = rules(&mut s);
+        assert!(
+            r.contains(&("code_unreadable".to_owned(), Some(id))),
+            "{symbology} {data}: {r:?}"
+        );
+    }
 }
 
 /// Starters are examples: at the printer's 203 dpi they raise no warnings and every code
