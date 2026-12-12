@@ -124,6 +124,9 @@ public final class AppState {
     /// The print queue: queued, printing and recently finished jobs, oldest first.
     public internal(set) var jobs: [PrintJob] = []
     public internal(set) var queuePaused = false
+    /// Whether a job is printing or about to (#74): the app keeps the phone awake for it. A
+    /// paused queue starts no job, so its waiting jobs do not count.
+    public var printing: Bool { PrintJob.active(jobs, paused: queuePaused) }
     /// The connect that failed last, for the tips and Try again.
     public internal(set) var connectFailure: ConnectFailure?
     /// Font families the engine has (`font.list`).

@@ -1,9 +1,12 @@
 package org.labely.app
 
+import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -29,13 +32,16 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -92,6 +98,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as LabelyApplication).state.foregrounded()
+    }
+
     /** Transparent bars with light icons on [dark] and dark icons otherwise. */
     private fun edgeToEdge(dark: Boolean) {
         val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
@@ -104,6 +115,23 @@ private fun App(state: AppState) {
     val snackbar = remember { SnackbarHostState() }
     var newLabel by remember { mutableStateOf(false) }
     val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(state::openUri) }
+    // The screen stays on while a job prints, so the phone does not lock itself mid-batch (#74).
+    val printing = state.printActivity.collectAsState().value != null
+    val view = LocalView.current
+    DisposableEffect(view, printing) {
+        view.keepScreenOn = printing
+        onDispose { view.keepScreenOn = false }
+    }
+    // Android 13+ shows the progress notification of PrintService only with this permission.
+    // The job does not wait for the answer, and the system stops asking after two refusals.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(printing) {
+        if (printing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            view.context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     LaunchedEffect(state.message) {
         state.message?.let {
             snackbar.showSnackbar(it)

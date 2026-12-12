@@ -40,6 +40,10 @@ The release workflow archives the app and exports the App Store package after
 `Labely/ExportOptions.plist` ([releasing.md](../../docs/releasing.md), ADR-0039).
 `MARKETING_VERSION` must be the version of `Cargo.toml`; an xtask test checks it.
 
+While a job prints the screen does not lock itself, and the `bluetooth-central` background mode
+of `Labely/Info.plist` keeps a Bluetooth job running in the background or with the phone locked
+(`PrintAwake` in `LabelyApp.swift`, ADR-0045).
+
 The App Intents are in `Labely/Intents.swift` (ADR-0033); their logic is
 `LabelyKit/Sources/LabelyKit/Assistant.swift`. Intent strings are `intent_…` keys in
 `Localizable.xcstrings`, and the App Shortcuts phrases are in `AppShortcuts.xcstrings`. To try

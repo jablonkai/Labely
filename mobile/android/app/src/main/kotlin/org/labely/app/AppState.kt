@@ -14,6 +14,10 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -180,6 +184,14 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     var queuePaused by mutableStateOf(false)
         private set
 
+    /** The print the phone stays awake for (#74), or null: [PrintService] and the screen follow it. */
+    val printActivity: StateFlow<PrintActivity?> get() = activity
+    private val activity = MutableStateFlow<PrintActivity?>(null)
+
+    private fun jobsChanged() {
+        activity.value = PrintActivity.of(jobs, queuePaused)
+    }
+
     /** What the connected printer's RFID reader says about the loaded roll; null until read. */
     var detected by mutableStateOf<Detected?>(null)
         private set
@@ -266,7 +278,14 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     fun start() {
         org.labely.app.ui.Lengths.units = units
         scope.launch { engine.devices.collect(::onDeviceEvent) }
-        scope.launch { engine.allJobs.collect { m -> jobs = m.values.map(JobInfo::from) } }
+        scope.launch {
+            engine.allJobs.collect { m ->
+                jobs = m.values.map(JobInfo::from)
+                jobsChanged()
+            }
+        }
+        // A job that begins starts the service that keeps it running in the background.
+        scope.launch { activity.map { it != null }.distinctUntilChanged().collect { if (it) PrintService.start(context) } }
         scope.launch { loadFonts() }
         scope.launch {
             loadTemplates()
@@ -571,14 +590,29 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
             val r = engine.call("job.list")
             queuePaused = r.optBoolean("paused")
             jobs = r.optJSONArray("jobs").objects().map(JobInfo::from)
+            jobsChanged()
         }
+    }
+
+    /**
+     * The app is on screen again (#74). Without the service the system may have held the
+     * process while a job ran, so read the queue, the history and, when nothing prints, the
+     * printer again instead of trusting what was shown before.
+     */
+    fun foregrounded() = scope.launch {
+        refreshJobs()
+        refreshHistory()
+        if (activity.value == null) refreshStatus()
     }
 
     fun cancelJob(id: String) = scope.launch { report { engine.call("job.cancel", "id" to id) } }
 
     /** A paused queue finishes the running job and starts no new one. */
     fun pauseQueue(pause: Boolean) = scope.launch {
-        report { queuePaused = engine.call(if (pause) "job.pause" else "job.resume").optBoolean("paused") }
+        report {
+            queuePaused = engine.call(if (pause) "job.pause" else "job.resume").optBoolean("paused")
+            jobsChanged()
+        }
     }
 
     /** Drop the finished jobs from the queue view. */

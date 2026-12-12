@@ -276,6 +276,18 @@ extension AppState {
         queuePaused = r["paused"]?.bool ?? false
     }
 
+    /// The app is on screen again (#74). iOS may have suspended it while a job ran, so read the
+    /// queue, the history and, when nothing prints, the printer again instead of trusting what
+    /// was shown before.
+    @discardableResult
+    public func foregrounded() -> Task<Void, Never> {
+        Task {
+            await refreshJobs()
+            await refreshHistory()
+            if !printing { await refreshStatus() }
+        }
+    }
+
     private func jobCommand(_ id: String, _ params: JSON = [:]) -> Task<Void, Never> {
         Task {
             await report { try await engine.call(id, params) }

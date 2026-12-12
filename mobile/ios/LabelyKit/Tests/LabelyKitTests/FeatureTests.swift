@@ -257,6 +257,36 @@ struct FeatureTests {
         #expect(again.data?.rowCount == 2 && again.dataHeader == false && app.message == nil)
     }
 
+    @Test func onlyAJobThatCanPrintKeepsThePhoneAwake() async throws {
+        func job(_ state: String) -> PrintJob {
+            PrintJob(id: state, state: state, address: AppState.simAddress, docName: "Label", pagesDone: 0, pagesTotal: 5, error: nil)
+        }
+        #expect(!PrintJob.active([], paused: false))
+        #expect(!PrintJob.active([job("done"), job("failed"), job("cancelled")], paused: false))
+        #expect(PrintJob.active([job("done"), job("queued")], paused: false))
+        // A paused queue finishes the running job and starts no new one.
+        #expect(PrintJob.active([job("printing"), job("queued")], paused: true))
+        #expect(!PrintJob.active([job("queued")], paused: true))
+
+        // On the simulator: a job waiting in a paused queue does not count, a released one does
+        // until it is done, and coming back on screen reads the queue and the history again.
+        await app.start().value
+        await app.connect(AppState.simAddress, name: "Sim").value
+        let ed = try await editor()
+        #expect(!app.printing)
+        await app.pauseQueue().value
+        let print = try #require(ed.print(copies: 2, density: nil))
+        while !app.jobs.contains(where: { $0.state == "queued" }) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!app.printing)
+        await app.resumeQueue().value
+        await print.value
+        #expect(ed.progress?.state == "done")
+
+        await app.foregrounded().value
+        #expect(!app.printing && app.jobs.count == 1 && app.jobs.allSatisfy(\.finished))
+        #expect(app.history.count == 1 && app.printer != nil && app.message == nil)
+    }
+
     @Test func manualAddressesAndFailedConnects() async {
         #expect(PrinterAddress.normalise(" 192.168.1.50 ") == "tcp:192.168.1.50")
         #expect(PrinterAddress.normalise("printer.local:9100") == "tcp:printer.local:9100")
