@@ -289,7 +289,7 @@ private fun CheckBanner(ed: EditorState, copies: Int) {
 @Composable
 private fun PrinterPicker(ed: EditorState) {
     val app = ed.app
-    val scan = rememberBluetoothGate(app) { app.scan() }
+    val scan = rememberBluetoothGate(app, scan = true) { app.scan() }
     val known = app.known.filter { it.address != app.printer?.address } +
         if (app.debug && app.known.none { it.address == SIM_ADDRESS } && app.printer?.address != SIM_ADDRESS) {
             listOf(KnownPrinter(SIM_ADDRESS, stringResource(R.string.simulator)))

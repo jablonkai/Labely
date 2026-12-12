@@ -133,6 +133,7 @@
     <string name="transport_sim">Szimulátor</string>
     <string name="simulator">B21 Pro szimulátor</string>
     <string name="ble_denied">A nyomtatók kereséséhez a Labelynek Bluetooth-engedély kell</string>
+    <string name="ble_location_off">A Bluetooth-nyomtatók kereséséhez kapcsold be a helymeghatározást</string>
 
     <!-- Editor -->
     <string name="saved">Mentve</string>
