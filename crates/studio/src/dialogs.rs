@@ -62,9 +62,10 @@ pub struct PrintForm {
 
 impl Default for PrintForm {
     fn default() -> Self {
-        let dir = std::env::temp_dir().join("labely-fake-printer");
         Self {
-            address: format!("fake:{}", dir.display()),
+            // Empty until a printer is picked: a job must never go to a printer the user did
+            // not choose. `fake:<dir>` is only ever typed in or set by tests.
+            address: String::new(),
             copies: 1,
             density: 0,
             records: String::new(),
@@ -718,6 +719,26 @@ fn caption(ui: &mut Ui, text: &str) -> egui::Id {
     .id
 }
 
+/// Open the print dialog on a connected printer: the form's own when it is still connected,
+/// else the one selected on the printers page, else the first. With none connected the
+/// address stays as it is.
+pub fn open_print(app: &mut LabelyApp) {
+    let connected = app.session.services().devices.connected();
+    let is_connected = |a: &str| connected.iter().any(|d| d.address == a);
+    if !is_connected(&app.ui.print.address) {
+        let pick = app
+            .ui
+            .printer
+            .clone()
+            .filter(|a| is_connected(a))
+            .or_else(|| connected.first().map(|d| d.address.clone()));
+        if let Some(address) = pick {
+            app.ui.print.address = address;
+        }
+    }
+    app.ui.dialog = Some(Dialog::Print);
+}
+
 /// The print dialog (design screen 3): preview with record paging on the left, printer and
 /// options on the right, the labels count on the print button.
 fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
@@ -1142,17 +1163,21 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
             let label = app
                 .i18n
                 .t_args("action-print-n", &[("count", Arg::Num(total as f64))]);
-            if icons::text_button(
-                ui,
-                "printer",
-                &label,
-                Some(theme::pal().primary),
-                Color32::WHITE,
-                None,
-            )
-            .clicked()
-                && submit(app, &form, &connected)
-            {
+            // No printer, no print.
+            let has_printer = !form.address.trim().is_empty();
+            let print = ui
+                .add_enabled_ui(has_printer, |ui| {
+                    icons::text_button(
+                        ui,
+                        "printer",
+                        &label,
+                        Some(theme::pal().primary),
+                        Color32::WHITE,
+                        None,
+                    )
+                })
+                .inner;
+            if has_printer && print.clicked() && submit(app, &form, &connected) {
                 close = true;
             }
             if icons::text_button(
@@ -1212,6 +1237,9 @@ fn submit(
     form: &PrintForm,
     connected: &[labely_core::services::DeviceInfo],
 ) -> bool {
+    if form.address.trim().is_empty() {
+        return false;
+    }
     let connected = connected.iter().any(|d| d.address == form.address);
     if !(connected || crate::menu::connect(app, &form.address)) {
         return false;
