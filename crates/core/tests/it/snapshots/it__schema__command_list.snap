@@ -47,7 +47,7 @@ expression: r
                     },
                     {
                       "const": "device",
-                      "description": "Talks to a printer; pushes no undo step and is refused inside atomic batches.",
+                      "description": "Talks to a printer; pushes no undo step and is refused inside atomic batches unless it\nonly reads.",
                       "type": "string"
                     },
                     {
@@ -256,7 +256,7 @@ expression: r
         "properties": {
           "atomic": {
             "default": true,
-            "description": "All or nothing (default true): any failure restores the state from before the batch,\nand success is one undo step. Steps that cannot be rolled back are refused: device\ncommands (`print.*`, `device.*`, `job.*` queue control, `paper.detect`), file and\nlibrary writes (`doc.save`, `export.*`, `template.*`, `paper.*` and `job.history_*`\nwrites), `doc.open`, `doc.close`, `history.*` and nested batches.",
+            "description": "All or nothing (default true): any failure restores the state from before the batch,\nand success is one undo step. Steps that cannot be rolled back are refused: device\ncommands (`print.*`, `device.*`, `job.*` queue control) except the ones that only read\n(`device.list`, `.models`, `.status`, `.settings`, `paper.detect`), file and\nlibrary writes (`doc.save`, `export.*`, `template.*`, `paper.*` and `job.history_*`\nwrites), `doc.open`, `doc.close`, `history.*` and nested batches.",
             "type": "boolean"
           },
           "label": {

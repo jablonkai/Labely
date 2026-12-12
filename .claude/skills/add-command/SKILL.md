@@ -38,6 +38,8 @@ about schemas, rollback and pinned hashes more than about any one frontend.
     so it must not change session state.
   - `touches_device` is set by `CommandMeta::device` and refuses the command inside atomic
     batches.
+  - `.read_only()` — a device command that only reads (`device.list`, `device.status`, …);
+    allowed inside atomic batches, and its MCP tool is not destructive.
 
   Then add the id to `capability_flags_are_pinned` in `crates/core/tests/it/batch.rs`: to
   `PLAIN` when it has no flag, else to each flag's list. The test fails until you do.
@@ -124,8 +126,9 @@ Call it before any other work, as `export.png` does.
   later without leaving a half-done edit.
 - What is *not* rolled back is anything outside the session: files written, printer I/O.
   If the new command has such a side effect, declare it with `.side_effects()` in its
-  `meta()`: `CommandMeta::refused_in_atomic` is `touches_device || has_side_effects ||
-  standalone`. Every `device` command is refused through `touches_device`; file and library
+  `meta()`: `CommandMeta::refused_in_atomic` is `(touches_device && !read_only) ||
+  has_side_effects || standalone`. Every `device` command is refused through
+  `touches_device` unless it declares `.read_only()`; file and library
   writes (`doc.save`, `export.*`, `template.save`, `paper.add`, …) carry `.side_effects()`.
   The test `commands_without_rollback_are_refused_in_atomic_batches` fails for a new edit
   that pushes no undo step until it is refused or listed there as session-only.

@@ -39,6 +39,14 @@ atomic multi-step edits. See prior-art.md §3–4.
     `CommandMeta::refused_in_atomic` is their union. No id or prefix list is matched. The
     flags `needs_print` (ADR-0012) and `detached` (ADR-0019) work the same way, and the
     test `capability_flags_are_pinned` pins every command's flags.
+  - Update (#172): a device command that only reads declares `read_only` and is allowed
+    inside an atomic batch, because a rollback has nothing to take back:
+    `device.list`, `device.models`, `device.status`, `device.settings` and `paper.detect`.
+    `refused_in_atomic` is now `(touches_device && !read_only) || has_side_effects ||
+    standalone`. The three that ask the printer can fail with `device_unavailable`, which
+    rolls the batch back like any failing step. `device.scan` is `detached` and stays
+    refused. The MCP tool annotations follow the same flag: a read-only device tool has
+    `readOnlyHint: true` and `destructiveHint: false`.
 - **Journal.** Journal entries `{id, params}` give CLI scripts and replay tests.
 
 ## Consequences

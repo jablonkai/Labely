@@ -97,7 +97,7 @@ pub fn tool(spec: &ToolSpec) -> Tool {
             } else {
                 format!("{} {}", spec.summary, e.meta.description)
             };
-            (e.params_schema(), d, Some(e.meta.kind))
+            (e.params_schema(), d, Some((e.meta.kind, e.meta.read_only)))
         }
         None => (
             json!({
@@ -114,15 +114,16 @@ pub fn tool(spec: &ToolSpec) -> Tool {
         ),
     };
     let annotations = match kind {
-        Some(CommandKind::Query) => ToolAnnotations::with_title(spec.title)
+        Some((CommandKind::Query, _)) => ToolAnnotations::with_title(spec.title)
             .read_only(true)
             .destructive(false),
-        Some(CommandKind::Edit | CommandKind::Ui) => ToolAnnotations::with_title(spec.title)
+        Some((CommandKind::Edit | CommandKind::Ui, _)) => ToolAnnotations::with_title(spec.title)
             .read_only(false)
             .destructive(false),
-        Some(CommandKind::Device) => ToolAnnotations::with_title(spec.title)
-            .read_only(false)
-            .destructive(true)
+        // A device command that only reads (`CommandMeta::read_only`) changes nothing.
+        Some((CommandKind::Device, read_only)) => ToolAnnotations::with_title(spec.title)
+            .read_only(read_only)
+            .destructive(!read_only)
             .open_world(true),
         None => ToolAnnotations::with_title(spec.title)
             .read_only(false)
@@ -199,5 +200,27 @@ mod tests {
             assert_eq!(tool.input_schema.get("type"), Some(&json!("object")));
             assert!(tool.description.is_some_and(|d| !d.is_empty()));
         }
+    }
+
+    /// A device tool is destructive unless its command only reads (#172).
+    #[test]
+    fn read_only_device_tools_are_not_destructive() {
+        let hints = |name: &str| {
+            let spec = TOOLS.iter().find(|s| s.name == name);
+            let a = spec.and_then(|s| tool(s).annotations);
+            a.map(|a| (a.read_only_hint, a.destructive_hint, a.open_world_hint))
+        };
+        for name in ["device_list", "device_status"] {
+            assert_eq!(
+                hints(name),
+                Some((Some(true), Some(false), Some(true))),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            hints("print"),
+            Some((Some(false), Some(true), Some(true))),
+            "print"
+        );
     }
 }

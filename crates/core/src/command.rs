@@ -18,7 +18,8 @@ pub enum CommandKind {
     Query,
     /// Changes a document; one undo step when `undoable`.
     Edit,
-    /// Talks to a printer; pushes no undo step and is refused inside atomic batches.
+    /// Talks to a printer; pushes no undo step and is refused inside atomic batches unless it
+    /// only reads.
     Device,
     /// Changes view state only (selection, zoom, panels); never touches a document.
     Ui,
@@ -45,6 +46,10 @@ pub struct CommandMeta {
     pub needs_print: bool,
     /// Talks to a printer, a transport or the print queue. Set by [`CommandMeta::device`].
     pub touches_device: bool,
+    /// A device command that only reads: it changes nothing on a printer, a transport or the
+    /// print queue, so a rollback has nothing to take back and it may run inside an atomic
+    /// batch. Meaningful with `touches_device` only; see [`CommandMeta::read_only`].
+    pub read_only: bool,
     /// Writes a file or a library on disk, which a session rollback cannot take back.
     pub has_side_effects: bool,
     /// Changes the open documents or the history itself, or is a batch: it never runs as a
@@ -68,6 +73,7 @@ impl CommandMeta {
             shortcut: None,
             needs_print: false,
             touches_device: false,
+            read_only: false,
             has_side_effects: false,
             standalone: false,
             detached: false,
@@ -86,13 +92,15 @@ impl CommandMeta {
             shortcut: None,
             needs_print: false,
             touches_device: false,
+            read_only: false,
             has_side_effects: false,
             standalone: false,
             detached: false,
         }
     }
 
-    /// Device command: not journaled, not undoable, `touches_device`.
+    /// Device command: not journaled, not undoable, `touches_device`. Add
+    /// [`CommandMeta::read_only`] when it only reads.
     pub const fn device(label: &'static str, description: &'static str) -> Self {
         Self {
             label,
@@ -104,6 +112,7 @@ impl CommandMeta {
             shortcut: None,
             needs_print: false,
             touches_device: true,
+            read_only: false,
             has_side_effects: false,
             standalone: false,
             detached: false,
@@ -122,6 +131,7 @@ impl CommandMeta {
             shortcut: None,
             needs_print: false,
             touches_device: false,
+            read_only: false,
             has_side_effects: false,
             standalone: false,
             detached: false,
@@ -154,6 +164,12 @@ impl CommandMeta {
         self
     }
 
+    /// The device command only reads; see [`CommandMeta::read_only`].
+    pub const fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self
+    }
+
     /// The command writes a file or a library on disk; see [`CommandMeta::has_side_effects`].
     pub const fn side_effects(mut self) -> Self {
         self.has_side_effects = true;
@@ -173,10 +189,11 @@ impl CommandMeta {
     }
 
     /// Whether the command may not run inside an atomic batch: a rollback restores the
-    /// session state only, so anything that reaches a printer, a file or a library on disk
-    /// is refused, and so are `standalone` commands.
+    /// session state only, so anything that changes a printer, the print queue, a file or a
+    /// library on disk is refused, and so are `standalone` commands. A `read_only` device
+    /// command is allowed.
     pub const fn refused_in_atomic(&self) -> bool {
-        self.touches_device || self.has_side_effects || self.standalone
+        (self.touches_device && !self.read_only) || self.has_side_effects || self.standalone
     }
 }
 

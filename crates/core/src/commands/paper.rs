@@ -474,6 +474,7 @@ impl Command for PaperDetect {
              found and matches_label is false, paper.apply {id} sets the label to it. An \
              unknown barcode can be linked with paper.link.",
         )
+        .read_only()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: DetectParams) -> Result<DetectOutput, CommandError> {
