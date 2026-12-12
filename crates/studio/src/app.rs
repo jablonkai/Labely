@@ -384,6 +384,8 @@ pub struct LabelyApp {
     /// Template thumbnails by reference (`None`: could not render).
     pub(crate) thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     pending: VecDeque<McpCall>,
+    /// Printer I/O running off the UI thread.
+    pub devices: crate::devices::DeviceWork,
     pub(crate) agent_roots: Vec<PathBuf>,
     /// Remembered between runs; saved on change.
     pub prefs: Prefs,
@@ -441,6 +443,7 @@ impl LabelyApp {
             mcp: None,
             thumbs: Default::default(),
             pending: VecDeque::new(),
+            devices: Default::default(),
             agent_roots,
             opts,
             themed: false,
@@ -787,6 +790,7 @@ impl LabelyApp {
         }
         self.serve_agents(&ctx);
         crate::jobs::watch(self, &ctx);
+        crate::devices::poll(self, &ctx);
         self.quit_step(&ctx);
         menu::shortcuts(self, &ctx);
         let line = |side: bool| {

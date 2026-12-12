@@ -49,6 +49,20 @@ fn tap(h: &mut Harness<'static, LabelyApp>, label: &str) {
     h.get_by_label(label).click();
 }
 
+/// Handle the click just made, then let the printer I/O it started finish: it runs off the
+/// UI thread, and its result is applied here instead of in a later frame.
+fn settle_devices(h: &mut Harness<'static, LabelyApp>) {
+    h.step();
+    wait_devices(h.state_mut());
+}
+
+fn wait_devices(app: &mut LabelyApp) {
+    assert!(
+        labely_studio::devices::wait(app, std::time::Duration::from_secs(20)),
+        "printer I/O did not finish"
+    );
+}
+
 fn element_count(h: &Harness<'_, LabelyApp>) -> usize {
     h.state()
         .session
@@ -577,6 +591,8 @@ fn print_queue_panel_and_history() {
     h.run();
     // The dialog's Print button queues the job and opens the printers panel.
     h.get_by_label("Print 1 label").click();
+    // The printer is connected first, off the UI thread.
+    settle_devices(&mut h);
     // Fixed steps: the UI keeps repainting while the job is busy.
     h.run_steps(3);
     assert!(h.state().ui.dialog.is_none());
@@ -717,12 +733,14 @@ fn detected_paper_is_applied_only_when_the_setting_is_on() {
 
     // Off (the default): the paper is offered, the label stays.
     labely_studio::paper::detect_and_apply(&mut app, None);
+    wait_devices(&mut app);
     assert_eq!(app.ui.detected.as_ref().unwrap()["matches_label"], false);
     assert_eq!(width(&app), 40.0);
 
     // On: applied, as one undo step.
     app.prefs.auto_apply_paper = true;
     labely_studio::paper::detect_and_apply(&mut app, None);
+    wait_devices(&mut app);
     assert_eq!(width(&app), 25.0);
     assert_eq!(app.ui.detected.as_ref().unwrap()["matches_label"], true);
     assert!(app.run("history.undo", json!({})).ok);
@@ -1389,6 +1407,7 @@ fn print_dialog_takes_copies_from_a_column() {
     assert_eq!(h.state().ui.print.copies_column, "n");
     // The button counts the labels: 2 + 3 copies.
     h.get_by_label("Print 5 labels").click();
+    settle_devices(&mut h);
     h.run_steps(3);
     let job = h.state().session.jobs().list()[0].clone();
     h.state().session.jobs().wait(&job.id, None).unwrap();
@@ -1454,7 +1473,9 @@ fn print_dialog_offers_grayscale_only_on_a_gray_printer() {
         "fake:{}?model=niimbot.d110",
         dir.path().join("out").display()
     );
-    assert!(labely_studio::menu::connect(&mut app, &fake));
+    labely_studio::menu::connect(&mut app, &fake, Default::default());
+    wait_devices(&mut app);
+    assert!(app.ui.connect_failed.is_none(), "{:?}", app.ui.status);
     app.ui.print.address = fake;
     app.ui.dialog = Some(labely_studio::app::Dialog::Print);
     let mut h = harness(app);
@@ -1482,10 +1503,8 @@ fn print_dialog_offers_grayscale_only_on_a_gray_printer() {
 fn failed_connect_shows_troubleshooting_tips() {
     let mut app = LabelyApp::new(None, options());
     app.run("doc.new", json!({"width_mm": 50, "height_mm": 30}));
-    assert!(!labely_studio::menu::connect(
-        &mut app,
-        "usb:/dev/does-not-exist"
-    ));
+    labely_studio::menu::connect(&mut app, "usb:/dev/does-not-exist", Default::default());
+    wait_devices(&mut app);
     let mut h = harness(app);
     h.run();
     assert!(h.query_by_label_contains("Could not connect").is_some());
@@ -1590,7 +1609,9 @@ fn printers_page_connects_a_found_printer() {
     h.run();
     // The found printer's button, not the manual address row's.
     h.get_all_by_label("Connect").next().unwrap().click();
+    settle_devices(&mut h);
     h.run();
+    assert_eq!(h.state().ui.printer.as_deref(), Some(address.as_str()));
     let connected = h.state().session.services().devices.connected();
     assert!(
         connected.iter().any(|d| d.address == address),
@@ -1624,6 +1645,7 @@ fn printers_page_names_the_model_of_a_typed_address() {
     h.run();
     assert_eq!(h.state().ui.manual_model, "generic.tspl_203");
     h.get_by_label("Connect").click();
+    settle_devices(&mut h);
     h.run();
     let address = format!("tcp:127.0.0.1:{port}?model=generic.tspl_203");
     let connected = h.state().session.services().devices.connected();
@@ -1661,6 +1683,7 @@ fn templates_for_the_loaded_roll_come_first() {
             .ok
     );
     labely_studio::paper::detect(&mut app, None);
+    wait_devices(&mut app);
     let mut h = harness(app);
     h.run();
     // Home: the starters that fit the 50×15 roll lead, marked as fitting.
@@ -1888,4 +1911,220 @@ fn status_message_schedules_its_expiry() {
         delay > std::time::Duration::ZERO && delay <= labely_studio::shell::STATUS_SHOWN,
         "{delay:?}"
     );
+}
+
+/// A hub whose scan and connect block until the test lets them through, like a printer that
+/// is slow to answer or out of range.
+struct GatedHub {
+    inner: labely_printers::Hub,
+    open: std::sync::Mutex<bool>,
+    changed: std::sync::Condvar,
+    found: Vec<labely_core::services::DeviceInfo>,
+}
+
+impl GatedHub {
+    fn new(found: &[&str]) -> std::sync::Arc<Self> {
+        let found = found
+            .iter()
+            .map(|a| labely_core::services::DeviceInfo {
+                address: (*a).to_owned(),
+                name: "Slow printer".to_owned(),
+                connected: false,
+                model: None,
+                firmware: None,
+                hardware: None,
+                serial: None,
+            })
+            .collect();
+        std::sync::Arc::new(Self {
+            inner: labely_printers::Hub::new(),
+            open: std::sync::Mutex::new(false),
+            changed: std::sync::Condvar::new(),
+            found,
+        })
+    }
+
+    fn set_open(&self, open: bool) {
+        *self.open.lock().unwrap() = open;
+        self.changed.notify_all();
+    }
+
+    fn pass(&self) {
+        let mut open = self.open.lock().unwrap();
+        while !*open {
+            open = self.changed.wait(open).unwrap();
+        }
+    }
+
+    fn app(self: &std::sync::Arc<Self>, opts: StudioOptions) -> LabelyApp {
+        let services = labely_core::Services {
+            renderer: labely_printers::desktop_services().renderer,
+            devices: self.clone(),
+        };
+        LabelyApp::with_session(None, labely_core::Session::new(services), opts)
+    }
+}
+
+impl labely_core::DeviceHub for GatedHub {
+    fn models(&self) -> Vec<labely_core::services::ModelInfo> {
+        self.inner.models()
+    }
+    fn scan(
+        &self,
+        _timeout_ms: u64,
+    ) -> Result<Vec<labely_core::services::DeviceInfo>, labely_core::services::DeviceError> {
+        self.pass();
+        Ok(self.found.clone())
+    }
+    fn connected(&self) -> Vec<labely_core::services::DeviceInfo> {
+        self.inner.connected()
+    }
+    fn connect(
+        &self,
+        address: &str,
+    ) -> Result<labely_core::services::DeviceInfo, labely_core::services::DeviceError> {
+        self.pass();
+        self.inner.connect(address)
+    }
+    fn disconnect(&self, address: &str) -> Result<(), labely_core::services::DeviceError> {
+        self.inner.disconnect(address)
+    }
+    fn evict(&self, address: &str) {
+        self.inner.evict(address);
+    }
+    fn status(
+        &self,
+        address: &str,
+    ) -> Result<labely_core::services::DeviceStatus, labely_core::services::DeviceError> {
+        self.inner.status(address)
+    }
+    fn print(
+        &self,
+        address: &str,
+        job: labely_core::services::PrintRequest,
+        control: &labely_core::services::JobControl,
+    ) -> Result<labely_core::services::PrintReport, labely_core::services::DeviceError> {
+        self.inner.print(address, job, control)
+    }
+}
+
+/// Step frames, as the window does, until the printer I/O in flight has come back.
+fn frames_until_idle(h: &mut Harness<'static, LabelyApp>) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while h.state().devices.busy() {
+        assert!(
+            std::time::Instant::now() < until,
+            "printer I/O did not finish"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        h.step();
+    }
+}
+
+#[test]
+fn slow_scan_and_connect_do_not_freeze_the_window() {
+    use labely_core::DeviceHub;
+    let dir = tempfile::tempdir().unwrap();
+    let address = format!("fake:{}", dir.path().join("out").display());
+    let hub = GatedHub::new(&[&address]);
+    let mut app = hub.app(options());
+    app.ui.home_page = labely_studio::home::Page::Printers;
+    let mut h = harness(app);
+    h.run();
+
+    // The scan does not come back: frames go on, with a busy mark and no second scan.
+    h.get_by_label("Search for printers").click();
+    h.run_steps(3);
+    assert!(h.state().devices.scanning());
+    assert!(h.query_by_label("Searching for printers…").is_some());
+    assert!(
+        h.get_by_label("Search for printers")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(h.state().ui.scanned.is_empty());
+    // The window still answers the user.
+    h.get_by_label("Settings").click();
+    h.run_steps(2);
+    assert_eq!(h.state().ui.home_page, labely_studio::home::Page::Settings);
+    h.get_by_label("Printers").click();
+    h.run_steps(2);
+
+    // The result arrives in a frame, without anybody waiting for it.
+    hub.set_open(true);
+    frames_until_idle(&mut h);
+    h.run();
+    assert_eq!(h.state().ui.scanned.len(), 1);
+    assert!(h.query_by_label("Searching for printers…").is_none());
+    assert!(h.query_by_label_contains("Slow printer").is_some());
+
+    // The same for a printer that is slow to connect.
+    hub.set_open(false);
+    h.get_all_by_label("Connect").next().unwrap().click();
+    h.run_steps(3);
+    assert_eq!(h.state().devices.connecting(), Some(address.as_str()));
+    assert!(h.query_by_label_contains("Connecting to fake:").is_some());
+    assert!(hub.connected().is_empty());
+    hub.set_open(true);
+    frames_until_idle(&mut h);
+    h.run();
+    assert!(hub.connected().iter().any(|d| d.address == address));
+    assert_eq!(h.state().ui.printer.as_deref(), Some(address.as_str()));
+    assert!(h.state().ui.connect_failed.is_none());
+    assert!(h.query_by_label_contains("Connecting to").is_none());
+}
+
+#[test]
+fn print_waits_for_a_slow_connect_without_freezing() {
+    use labely_core::DeviceHub;
+    let dir = tempfile::tempdir().unwrap();
+    let address = format!("fake:{}", dir.path().join("out").display());
+    let hub = GatedHub::new(&[]);
+    let mut app = hub.app(StudioOptions {
+        history_dir: Some(dir.path().join("history")),
+        ..options()
+    });
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 20}));
+    app.ui.print.address = address.clone();
+    app.ui.dialog = Some(labely_studio::app::Dialog::Print);
+    let mut h = harness(app);
+    h.run();
+
+    // Print on a printer that is not connected: the dialog stays, busy, and cannot print twice.
+    h.get_by_label("Print 1 label").click();
+    h.run_steps(3);
+    assert!(h.state().devices.connecting_to_print());
+    assert_eq!(h.state().ui.dialog, Some(labely_studio::app::Dialog::Print));
+    assert!(
+        h.get_by_label("Print 1 label")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(h.state().session.jobs().list().is_empty());
+    // Once the printer answers, the job is queued and the dialog closes.
+    hub.set_open(true);
+    frames_until_idle(&mut h);
+    assert!(h.state().ui.dialog.is_none());
+    let job = h.state().session.jobs().list()[0].id.clone();
+    let done = h.state().session.jobs().wait(&job, None).unwrap();
+    assert!(done.error.is_none(), "{:?}", done.error);
+    h.run_steps(3);
+
+    // A dialog closed while the printer connects prints nothing.
+    let env = h
+        .state_mut()
+        .run("device.disconnect", json!({"address": address}));
+    assert!(env.ok, "{:?}", env.error);
+    hub.set_open(false);
+    h.state_mut().ui.dialog = Some(labely_studio::app::Dialog::Print);
+    h.run_steps(2);
+    h.get_by_label("Print 1 label").click();
+    h.run_steps(2);
+    assert!(h.state().devices.connecting_to_print());
+    h.state_mut().ui.dialog = None;
+    hub.set_open(true);
+    frames_until_idle(&mut h);
+    h.run_steps(2);
+    assert!(hub.connected().iter().any(|d| d.address == address));
+    assert_eq!(h.state().session.jobs().list().len(), 1);
 }

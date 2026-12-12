@@ -344,6 +344,9 @@ status-settings-saved = A nyomtatóbeállítások mentve.
 status-calibrated = A kalibrálás kész.
 status-pick-printer = Előbb csatlakoztass egy nyomtatót, vagy válassz egyet a nyomtatók panelen.
 status-no-rfid = A nyomtató nem jelez RFID-s papírt.
+status-scanning = Nyomtatók keresése…
+status-connecting = Csatlakozás: { $address }…
+status-reading-printer = A nyomtató lekérdezése…
 
 ## Shell (slice 3.6b)
 cmd-doc-rotate-label = Címkepapír elforgatása

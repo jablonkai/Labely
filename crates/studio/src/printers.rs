@@ -8,6 +8,7 @@ use labely_i18n::Arg;
 use serde_json::{Value, json};
 
 use crate::app::LabelyApp;
+use crate::devices::AfterConnect;
 use crate::{icons, menu, panels, theme};
 
 /// Transport of an address, e.g. `USB` or `BLE`.
@@ -144,16 +145,19 @@ pub fn page(app: &mut LabelyApp, ui: &mut Ui) {
             ui.label(RichText::new(app.i18n.t("printers-subtitle")).color(theme::pal().muted));
         });
         theme::trailing(ui, |ui| {
-            if icons::text_button(
-                ui,
-                "search",
-                &app.i18n.t("printers-search"),
-                Some(theme::pal().primary),
-                Color32::WHITE,
-                None,
-            )
-            .clicked()
-            {
+            let search = ui
+                .add_enabled_ui(!app.devices.scanning(), |ui| {
+                    icons::text_button(
+                        ui,
+                        "search",
+                        &app.i18n.t("printers-search"),
+                        Some(theme::pal().primary),
+                        Color32::WHITE,
+                        None,
+                    )
+                })
+                .inner;
+            if search.clicked() {
                 menu::scan(app);
             }
         });
@@ -294,11 +298,13 @@ fn devices(app: &mut LabelyApp, ui: &mut Ui, connected: &[DeviceInfo]) {
         }
         ui.add_space(4.0);
     }
-    if let Some(a) = connect
-        && menu::connect(app, &a)
-    {
-        app.ui.printer = Some(a.clone());
-        crate::paper::detect_and_apply(app, Some(&a));
+    if let Some(a) = connect {
+        let then = AfterConnect {
+            select: true,
+            detect: true,
+            ..AfterConnect::default()
+        };
+        menu::connect(app, &a, then);
     }
     ui.add_space(6.0);
     // Manual address: a dashed row with a field and Connect.
@@ -333,11 +339,12 @@ fn devices(app: &mut LabelyApp, ui: &mut Ui, connected: &[DeviceInfo]) {
                     || (ok && l.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                 {
                     let a = with_model(app.ui.manual_address.trim(), &app.ui.manual_model);
-                    if menu::connect(app, &a) {
-                        app.ui.printer = Some(a);
-                        app.ui.manual_address.clear();
-                        app.ui.manual_model.clear();
-                    }
+                    let then = AfterConnect {
+                        select: true,
+                        clear_manual: true,
+                        ..AfterConnect::default()
+                    };
+                    menu::connect(app, &a, then);
                 }
             });
         });

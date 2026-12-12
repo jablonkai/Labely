@@ -1114,6 +1114,10 @@ pub fn status_bar(app: &mut LabelyApp, ui: &mut Ui) {
                     .t_args("status-jobs", &[("count", Arg::Num(n as f64))]),
             ));
         }
+        if app.devices.busy() {
+            ui.label(small("·".into()));
+            crate::devices::busy_mark(app, ui);
+        }
         if let Some(s) = &app.ui.status
             && let Some(left) = STATUS_SHOWN.checked_sub(s.at.elapsed())
         {

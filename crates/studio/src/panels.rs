@@ -7,6 +7,7 @@ use labely_i18n::Arg;
 use serde_json::{Map, Value, json};
 
 use crate::app::LabelyApp;
+use crate::devices::AfterConnect;
 use crate::prefs::Units;
 use crate::{menu, theme};
 
@@ -1011,7 +1012,11 @@ pub(crate) fn check_panel(app: &mut LabelyApp, ui: &mut Ui) {
 pub(crate) fn printers_panel(app: &mut LabelyApp, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.heading(app.i18n.t("panel-printers"));
-        if ui.button(app.i18n.t("action-scan")).clicked() {
+        let idle = !app.devices.scanning();
+        if ui
+            .add_enabled(idle, egui::Button::new(app.i18n.t("action-scan")))
+            .clicked()
+        {
             menu::scan(app);
         }
     });
@@ -1059,10 +1064,12 @@ pub(crate) fn printers_panel(app: &mut LabelyApp, ui: &mut Ui) {
                     continue;
                 }
                 crate::theme::trailing(ui, |ui| {
-                    if ui.small_button(app.i18n.t("action-connect")).clicked()
-                        && menu::connect(app, &address)
-                    {
-                        crate::paper::detect_and_apply(app, Some(&address));
+                    if ui.small_button(app.i18n.t("action-connect")).clicked() {
+                        let then = AfterConnect {
+                            detect: true,
+                            ..AfterConnect::default()
+                        };
+                        menu::connect(app, &address, then);
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.add(
@@ -1173,7 +1180,7 @@ pub(crate) fn connect_help(app: &mut LabelyApp, ui: &mut Ui, address: &str) {
         }
         ui.horizontal(|ui| {
             if ui.button(app.i18n.t("action-retry")).clicked() {
-                menu::connect(app, address);
+                menu::connect(app, address, AfterConnect::default());
             }
             if ui.button(app.i18n.t("action-scan")).clicked() {
                 menu::scan(app);

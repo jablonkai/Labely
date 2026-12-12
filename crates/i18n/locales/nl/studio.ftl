@@ -350,6 +350,9 @@ status-settings-saved = Printerinstellingen opgeslagen.
 status-calibrated = Kalibratie voltooid.
 status-pick-printer = Verbind eerst een printer of kies er een in het printerpaneel.
 status-no-rfid = De printer meldt geen RFID-papier.
+status-scanning = Printers zoeken…
+status-connecting = Verbinding maken met { $address }…
+status-reading-printer = Printer uitlezen…
 
 ## Shell (slice 3.6b)
 cmd-doc-rotate-label = Labelpapier draaien

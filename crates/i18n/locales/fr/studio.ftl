@@ -352,6 +352,9 @@ status-settings-saved = Réglages de l’imprimante enregistrés.
 status-calibrated = Calibrage terminé.
 status-pick-printer = Connectez d’abord une imprimante, ou choisissez-en une dans le panneau Imprimantes.
 status-no-rfid = L’imprimante ne signale aucun papier RFID.
+status-scanning = Recherche d’imprimantes…
+status-connecting = Connexion à { $address }…
+status-reading-printer = Lecture de l’imprimante…
 
 ## Shell (slice 3.6b)
 cmd-doc-rotate-label = Faire pivoter le papier
