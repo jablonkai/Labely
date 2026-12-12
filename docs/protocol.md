@@ -229,6 +229,8 @@ Two-colour pages can be sent by the B1 and D110M_V4 tasks, and grayscale pages b
 ### 5.4 Completion and status polling
 
 - Poll A3 about every 300 ms. Byte layout: page (u16), print % (u8), feed % (u8). The job is done when page equals the declared total. Time out after about 5 s with no progress [E: O:nbl AbstractPrintTask.ts:50-61; protocol.ts:154-170]. Polling A3: **Confirmed** [E: V:jc `getPrinterPageStatus`].
+- **In-page progress (Labely inference, not checked on hardware):** the bullet above names bytes 2 and 3 as print and feed progress in percent, and its time-out rule does not say what counts as progress; Labely first counted the page counter alone. Labely now takes a change in the page counter or in either percentage as progress and restarts the stall timer (10 s in Labely) on it, so that a single long label which takes longer than the timer to print is not reported as stalled. How these bytes move during a page on real firmware is UNCERTAIN; if they stay constant the behaviour equals the page-counter rule.
+- **Cancel while waiting (Labely behaviour):** a host-side cancel is checked at every A3 poll and before every re-send of a request that was answered `00` (PageStart, PageEnd, PrintEnd). The driver then stops waiting and runs the cleanup of section 5.1. Pages already sent may still come out: Labely's cleanup does not send DA.
 - Then send F3 and repeat while the reply is `00` [E: O:npa printer.py print_image; O:nbl protocol.ts:189-203].
 - Errors arrive as 0xDB at any time. Abort on them.
 

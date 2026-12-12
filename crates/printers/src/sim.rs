@@ -53,6 +53,12 @@ pub struct SimConfig {
     pub rfid: Option<(String, u16, u16, u8)>,
     /// Report this error code on PageEnd (simulate e.g. cover open = 1).
     pub fail_page_end: Option<u8>,
+    /// Answer this many PrintEnds with false, "still printing" (protocol.md §5.4).
+    pub print_end_busy: u16,
+    /// PrintStatus polls a page takes to print. Until then the status keeps the page out of
+    /// its counter and reports the share of polls as print and feed progress: a made-up
+    /// ramp that models the inference in protocol.md §5.4. 0 prints at once.
+    pub page_polls: u16,
     /// Send an unsolicited PageIndex (0xE0) for every printed page (old D11).
     pub page_index_events: bool,
     /// Page width when SetPageSize carries no columns (old D11).
@@ -73,6 +79,8 @@ impl SimConfig {
             quirk_drop_after_end: true,
             rfid: Some(("6972842743589".into(), 230, 12, 1)),
             fail_page_end: None,
+            print_end_busy: 0,
+            page_polls: 0,
             page_index_events: false,
             head_dots: 591,
             color: false,
@@ -91,6 +99,8 @@ impl SimConfig {
             quirk_drop_after_end: v4,
             rfid: None,
             fail_page_end: None,
+            print_end_busy: 0,
+            page_polls: 0,
             page_index_events: model.task == "d11_v1",
             head_dots: u16::try_from(model.head_dots).unwrap_or(u16::MAX),
             color: false,
@@ -170,6 +180,10 @@ fn run(
     let mut total: u16 = 0;
     let mut skip_next_reply = false;
     let mut drop_next = false;
+    let mut print_end_busy = cfg.print_end_busy;
+    // Copies of the page being printed, and the PrintStatus polls since its PageEnd.
+    let mut pending: u16 = 0;
+    let mut polls: u16 = 0;
     let mut auto_off: u8 = 2;
     // [bluetooth, power]
     let mut sound = [true, true];
@@ -363,6 +377,8 @@ fn run(
                         let before = printed;
                         if let Some(pg) = page.take() {
                             printed = printed.saturating_add(pg.copies);
+                            pending = pg.copies;
+                            polls = 0;
                             l.pages.push((pg.bitmap, pg.copies));
                             match color_mode {
                                 1 => l.red_pages.push(pg.red),
@@ -380,9 +396,25 @@ fn run(
                     }
                 }
                 cmd::PRINT_STATUS => {
-                    let page_no = printed.min(total.max(printed));
+                    polls = polls.saturating_add(1);
+                    let printing = polls < cfg.page_polls;
+                    let done = if printing {
+                        printed.saturating_sub(pending)
+                    } else {
+                        printed
+                    };
+                    let percent = if printing {
+                        (u32::from(polls) * 100 / u32::from(cfg.page_polls)) as u8
+                    } else {
+                        100
+                    };
+                    let page_no = done.min(total.max(done));
                     let [hi, lo] = page_no.to_be_bytes();
-                    reply(&peer, cmd::PRINT_STATUS_RESP, &[hi, lo, 100, 100])
+                    reply(&peer, cmd::PRINT_STATUS_RESP, &[hi, lo, percent, percent])
+                }
+                cmd::PRINT_END if print_end_busy > 0 => {
+                    print_end_busy -= 1;
+                    reply(&peer, cmd::PRINT_END_RESP, &[0])
                 }
                 cmd::PRINT_END => {
                     drop_next = cfg.quirk_drop_after_end;
