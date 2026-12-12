@@ -316,6 +316,43 @@ struct FeatureTests {
         b.prefs.unit = .mm
     }
 
+    /// The app's container path changes on an app update or a device restore: recents are stored
+    /// by file name and found again in the new `labelsDir` (#75).
+    @Test func recentsSurviveAMovedContainer() async throws {
+        let defaults = try #require(UserDefaults(suiteName: "labelykit-\(UUID().uuidString)"))
+        let oldLabels = dir.appendingPathComponent("old-container/labels")
+        let a = AppState(engine: app.engine, labelsDir: oldLabels, defaults: defaults, debug: true)
+        await a.newLabel(widthMm: 50, heightMm: 30).value
+        let ed = try #require(a.editor)
+        await ed.setLabelProps(["name": "Shelf"]).value
+        await a.closeEditor().value
+        let saved = try #require(a.recents.first)
+        #expect(saved.name == "Shelf")
+        let file = URL(fileURLWithPath: saved.path).lastPathComponent
+        let stored = try JSONDecoder().decode([Recent].self, from: try #require(defaults.data(forKey: "recents")))
+        #expect(stored.map(\.path) == [file])
+
+        let newLabels = dir.appendingPathComponent("new-container/labels")
+        try FileManager.default.createDirectory(at: newLabels.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: oldLabels, to: newLabels)
+        let b = AppState(engine: app.engine, labelsDir: newLabels, defaults: defaults, debug: true)
+        #expect(b.recents.map(\.name) == ["Shelf"])
+        #expect(b.recents.first?.path == newLabels.appendingPathComponent(file).path)
+        await b.openRecent(try #require(b.recents.first)).value
+        #expect(b.editor?.doc?.name == "Shelf" && b.message == nil)
+        await b.closeEditor().value
+
+        // Entries stored with the old container's absolute path migrate by their file name.
+        let legacy = [Recent(path: oldLabels.appendingPathComponent(file).path, name: "Shelf", widthMm: 50, heightMm: 30)]
+        defaults.set(try JSONEncoder().encode(legacy), forKey: "recents")
+        let c = AppState(engine: app.engine, labelsDir: newLabels, defaults: defaults, debug: true)
+        #expect(c.recents.map(\.path) == [newLabels.appendingPathComponent(file).path])
+        // A recent whose file is gone is still dropped.
+        try FileManager.default.removeItem(at: newLabels.appendingPathComponent(file))
+        let d = AppState(engine: app.engine, labelsDir: newLabels, defaults: defaults, debug: true)
+        #expect(d.recents.isEmpty)
+    }
+
     @Test func appearancePersists() throws {
         let defaults = try #require(UserDefaults(suiteName: "labelykit-\(UUID().uuidString)"))
         let a = AppState(engine: app.engine, labelsDir: dir.appendingPathComponent("labels"), defaults: defaults, debug: true)
