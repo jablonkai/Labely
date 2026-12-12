@@ -27,7 +27,9 @@ in a notice. Check the notices before you announce a release. The shell and Powe
 installers download from the release, so they fail while the repository is private.
 
 The Android version code is the version with two more digits: `1.2.3` is `100200399` and
-`1.2.3-rc.4` is `100200304` (ADR-0040).
+`1.2.3-rc.4` is `100200304` (ADR-0040). The version must be `X.Y.Z` or `X.Y.Z-rc.N`: any
+other suffix, such as `-beta.1`, fails the Android build, because it would share a version
+code with a release candidate.
 
 Check a download with `sha256sum --check --ignore-missing SHA256SUMS`.
 
