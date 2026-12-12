@@ -438,6 +438,12 @@ fn capability_flags_are_pinned() {
         );
         assert!(!m.needs_print || m.touches_device, "{}", e.id);
         assert!(!m.detached || m.touches_device, "{}", e.id);
+        // A query only reads: a command that writes a file or a library is not one (#173).
+        assert!(
+            !(m.kind == CommandKind::Query && m.has_side_effects),
+            "{}: a query has side effects",
+            e.id
+        );
         // Only a device command is read-only by flag, and never one that feeds paper or
         // runs detached.
         assert!(!m.read_only || m.touches_device, "{}", e.id);

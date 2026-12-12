@@ -90,14 +90,14 @@ fn object(v: Value) -> Arc<Map<String, Value>> {
 
 /// The rmcp tool definition.
 pub fn tool(spec: &ToolSpec) -> Tool {
-    let (schema, description, kind) = match spec.command.and_then(entry) {
+    let (schema, description, meta) = match spec.command.and_then(entry) {
         Some(e) => {
             let d = if spec.summary.is_empty() {
                 e.meta.description.to_owned()
             } else {
                 format!("{} {}", spec.summary, e.meta.description)
             };
-            (e.params_schema(), d, Some((e.meta.kind, e.meta.read_only)))
+            (e.params_schema(), d, Some(e.meta))
         }
         None => (
             json!({
@@ -113,7 +113,16 @@ pub fn tool(spec: &ToolSpec) -> Tool {
             None,
         ),
     };
-    let annotations = match kind {
+    let annotations = match meta.map(|m| (m.kind, m)) {
+        // A command that writes a file or a library on disk can overwrite what is there,
+        // whatever its kind (#173).
+        Some((CommandKind::Query | CommandKind::Edit | CommandKind::Ui, m))
+            if m.has_side_effects =>
+        {
+            ToolAnnotations::with_title(spec.title)
+                .read_only(false)
+                .destructive(true)
+        }
         Some((CommandKind::Query, _)) => ToolAnnotations::with_title(spec.title)
             .read_only(true)
             .destructive(false),
@@ -121,9 +130,9 @@ pub fn tool(spec: &ToolSpec) -> Tool {
             .read_only(false)
             .destructive(false),
         // A device command that only reads (`CommandMeta::read_only`) changes nothing.
-        Some((CommandKind::Device, read_only)) => ToolAnnotations::with_title(spec.title)
-            .read_only(read_only)
-            .destructive(!read_only)
+        Some((CommandKind::Device, m)) => ToolAnnotations::with_title(spec.title)
+            .read_only(m.read_only)
+            .destructive(!m.read_only)
             .open_world(true),
         None => ToolAnnotations::with_title(spec.title)
             .read_only(false)
@@ -222,5 +231,40 @@ mod tests {
             Some((Some(false), Some(true), Some(true))),
             "print"
         );
+    }
+
+    /// A tool whose command writes a file is neither read-only nor non-destructive, and
+    /// only a query or a read-only device command is announced as read-only (#173).
+    #[test]
+    fn file_writing_tools_are_not_read_only() {
+        for spec in TOOLS {
+            let a = tool(spec).annotations;
+            let hints = a.map(|a| (a.read_only_hint, a.destructive_hint));
+            let Some(e) = spec.command.and_then(entry) else {
+                continue;
+            };
+            if e.meta.has_side_effects {
+                assert_eq!(hints, Some((Some(false), Some(true))), "{}", spec.name);
+            }
+            let reads = e.meta.kind == CommandKind::Query || e.meta.read_only;
+            if !reads {
+                let read_only = hints.and_then(|h| h.0);
+                assert_eq!(read_only, Some(false), "{}", spec.name);
+            }
+        }
+        let save = TOOLS.iter().find(|s| s.name == "document_save");
+        let a = save.and_then(|s| tool(s).annotations);
+        assert_eq!(
+            a.map(|a| (a.read_only_hint, a.destructive_hint)),
+            Some((Some(false), Some(true)))
+        );
+        // Every command with side effects, curated tool or not.
+        for e in Registry::builtin().entries() {
+            assert!(
+                !(e.meta.kind == CommandKind::Query && e.meta.has_side_effects),
+                "{}",
+                e.id
+            );
+        }
     }
 }

@@ -43,7 +43,7 @@ fn command_list_prefix() {
 /// this release cycle) and paste the new hash here.
 const PINNED: (u32, &str) = (
     3,
-    "4a6cdbb13d6c7a9fe138e5a0d20a15c193e0d51db5eb8ea2d0b7f5409121c7f3",
+    "a1bcf915637d30f7e807c2dabba45472d9affd26766147345a4971be56ab1f1f",
 );
 
 #[test]
