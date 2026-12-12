@@ -302,3 +302,100 @@ fn scan_and_connect_do_not_hold_the_shared_session() {
         3
     );
 }
+
+/// Issue #92: a panic in the driver fails the job instead of killing the worker.
+#[test]
+fn a_driver_panic_fails_the_job_and_the_queue_goes_on() {
+    let mut kit = kit_with_label();
+    kit.devices.panic_next_print("index out of bounds");
+
+    // The waited print returns with the failure instead of hanging.
+    let e = err(&mut kit.session, "print.submit", json!({}));
+    assert_eq!(e.code, ErrorCode::DeviceError);
+    assert_eq!(
+        e.message,
+        "the printer driver panicked: index out of bounds"
+    );
+    let j = ok(
+        &mut kit.session,
+        "job.wait",
+        json!({"id": "job-1", "timeout_ms": 1000}),
+    );
+    assert_eq!(state(&j), "failed");
+    assert!(j["finished_at"].is_string());
+    assert!(!kit.session.jobs().is_busy());
+
+    // The queue serves the next jobs, waited or not.
+    let done = ok(&mut kit.session, "print.submit", json!({}));
+    assert_eq!(state(&done), "done");
+    assert_eq!(done["job_id"], "job-2");
+    ok(&mut kit.session, "print.submit", json!({"wait": false}));
+    let j = ok(&mut kit.session, "job.wait", json!({"id": "job-3"}));
+    assert_eq!(state(&j), "done");
+    assert_eq!(kit.devices.prints().len(), 2);
+}
+
+/// A driver panic with jobs queued behind it, on a shared session (issue #91): the waiter
+/// gets its failed job and the jobs behind it print.
+#[test]
+fn a_driver_panic_does_not_strand_queued_jobs_or_waiters() {
+    let TestKit {
+        session, devices, ..
+    } = kit_with_label();
+    session.jobs().set_paused(true);
+    let session = std::sync::Mutex::new(session);
+    devices.panic_next_print("boom");
+    assert!(shared(&session, "print.submit", json!({"wait": false})).ok);
+    assert!(shared(&session, "print.submit", json!({"wait": false})).ok);
+    std::thread::scope(|scope| {
+        let waiter = scope.spawn(|| {
+            shared(
+                &session,
+                "job.wait",
+                json!({"id": "job-1", "timeout_ms": 5000}),
+            )
+        });
+        assert!(shared(&session, "job.resume", json!({})).ok);
+        let j = waiter.join().unwrap().result.unwrap();
+        assert_eq!(state(&j), "failed");
+        assert_eq!(j["error"]["code"], "device_error");
+    });
+    let j = shared(&session, "job.wait", json!({"id": "job-2"}));
+    assert_eq!(state(&j.result.unwrap()), "done");
+    assert_eq!(devices.prints().len(), 1);
+}
+
+/// A panic on the worker outside the driver call (here: the observer) fails the job it was
+/// printing and a new worker takes the rest of the queue.
+#[test]
+fn a_worker_panic_fails_the_running_job_and_restarts_the_worker() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use labely_core::jobs::{JobInfo, JobState};
+
+    let mut kit = kit_with_label();
+    let jobs = kit.session.jobs().clone();
+    jobs.set_paused(true);
+    let fired = Arc::new(AtomicBool::new(false));
+    let once = Arc::clone(&fired);
+    jobs.set_observer(Some(Arc::new(move |j: &JobInfo| {
+        if j.state == JobState::Printing && !once.swap(true, Ordering::SeqCst) {
+            panic!("observer bug");
+        }
+    })));
+    ok(&mut kit.session, "print.submit", json!({"wait": false}));
+    ok(&mut kit.session, "print.submit", json!({"wait": false}));
+    ok(&mut kit.session, "job.resume", json!({}));
+
+    let j = ok(&mut kit.session, "job.wait", json!({"id": "job-1"}));
+    assert_eq!(state(&j), "failed");
+    assert_eq!(j["error"]["code"], "internal");
+    let j = ok(&mut kit.session, "job.wait", json!({"id": "job-2"}));
+    assert_eq!(state(&j), "done");
+    assert!(fired.load(Ordering::SeqCst));
+
+    // A later submit finds a working queue.
+    let done = ok(&mut kit.session, "print.submit", json!({}));
+    assert_eq!(state(&done), "done");
+}

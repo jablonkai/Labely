@@ -6,10 +6,14 @@
 //! job stops it at the next page boundary. Jobs that reached a printer are recorded in the
 //! history directory, with a snapshot of the document, when the frontend set one.
 //!
+//! A panic in a driver fails its job and the worker carries on (issue #92). A worker that
+//! dies of any other panic fails the job it was printing and hands the queue to a new worker.
+//!
 //! A frontend can set a [`JobObserver`] to be told about every change instead of polling
 //! `job.get` (ADR-0031).
 
 use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -216,17 +220,13 @@ impl PrintQueue {
             doc: spec.doc,
         });
         if !st.worker {
-            let queue = self.clone();
-            std::thread::Builder::new()
-                .name("labely-print".into())
-                .spawn(move || queue.work())
-                .map_err(|e| {
-                    st.jobs.pop_back();
-                    CommandError::new(
-                        ErrorCode::Internal,
-                        format!("cannot start the print worker: {e}"),
-                    )
-                })?;
+            self.spawn_worker().map_err(|e| {
+                st.jobs.pop_back();
+                CommandError::new(
+                    ErrorCode::Internal,
+                    format!("cannot start the print worker: {e}"),
+                )
+            })?;
             st.worker = true;
         }
         if let Some(job) = st.jobs.back() {
@@ -345,7 +345,16 @@ impl PrintQueue {
         }
     }
 
+    fn spawn_worker(&self) -> std::io::Result<()> {
+        let queue = self.clone();
+        std::thread::Builder::new()
+            .name("labely-print".into())
+            .spawn(move || queue.work())
+            .map(drop)
+    }
+
     fn work(&self) {
+        let _guard = WorkerGuard(self);
         loop {
             let (address, request, control) = {
                 let mut st = lock(&self.shared.state);
@@ -378,7 +387,12 @@ impl PrintQueue {
             };
             let started = Instant::now();
             let result = match request {
-                Some(r) => self.devices.print(&address, r, &control),
+                // The hub answers for its own state after a panic; the queue only reads
+                // the result.
+                Some(r) => catch_unwind(AssertUnwindSafe(|| {
+                    self.devices.print(&address, r, &control)
+                }))
+                .unwrap_or_else(|payload| Err(DeviceError::from_panic(payload.as_ref()))),
                 None => Err(DeviceError::Other("job has no pages".into())),
             };
             let finished = {
@@ -485,6 +499,41 @@ impl PrintQueue {
         self.history_dir().ok_or_else(|| {
             CommandError::new(ErrorCode::Disabled, "this session keeps no print history")
         })
+    }
+}
+
+/// Cleans up after a worker that panicked outside the driver call (a job observer, say):
+/// without it `worker` would stay set, the job would stay `printing` and its waiters and
+/// every later job would hang.
+struct WorkerGuard<'a>(&'a PrintQueue);
+
+impl Drop for WorkerGuard<'_> {
+    fn drop(&mut self) {
+        // A worker that returns has cleared `worker` itself, under the lock.
+        if !std::thread::panicking() {
+            return;
+        }
+        let queue = self.0;
+        let mut st = lock(&queue.shared.state);
+        st.worker = false;
+        for job in &mut st.jobs {
+            if job.info.state != JobState::Printing {
+                continue;
+            }
+            job.info.state = JobState::Failed;
+            job.info.pages_done = job.control.progress().0;
+            job.info.finished_at = Some(now());
+            job.info.error = Some(CommandError::new(
+                ErrorCode::Internal,
+                "the print worker stopped unexpectedly",
+            ));
+            // A second panic here would abort the process.
+            let _ = catch_unwind(AssertUnwindSafe(|| queue.shared.emit(job)));
+        }
+        if st.jobs.iter().any(|j| j.info.state == JobState::Queued) {
+            st.worker = queue.spawn_worker().is_ok();
+        }
+        queue.shared.changed.notify_all();
     }
 }
 

@@ -321,6 +321,8 @@ struct HubState {
     connected: bool,
     prints: Vec<(String, PrintRequest)>,
     fail_next_print: Option<DeviceError>,
+    /// The next `print` panics with this message.
+    panic_next_print: Option<String>,
     paper: Option<PaperInfo>,
     /// While set, `print` blocks (until released or cancelled).
     hold: bool,
@@ -393,6 +395,11 @@ impl FakeDeviceHub {
     /// Make the next `print` fail with `err`.
     pub fn fail_next_print(&self, err: DeviceError) {
         lock(&self.state).fail_next_print = Some(err);
+    }
+
+    /// Make the next `print` panic with `message`, as a driver bug would.
+    pub fn panic_next_print(&self, message: &str) {
+        lock(&self.state).panic_next_print = Some(message.to_owned());
     }
 
     /// While `hold` is true, prints block after reporting their first page, so tests can
@@ -518,6 +525,13 @@ impl DeviceHub for FakeDeviceHub {
             lock(&self.state).held -= 1;
             if control.is_cancelled() {
                 return Err(DeviceError::Cancelled);
+            }
+        }
+        let panic = lock(&self.state).panic_next_print.take();
+        if let Some(message) = panic {
+            #[expect(clippy::panic, reason = "the fake stands in for a driver bug")]
+            {
+                panic!("{message}");
             }
         }
         let mut st = lock(&self.state);

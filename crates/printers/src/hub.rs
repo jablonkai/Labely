@@ -9,6 +9,7 @@
 //! ADR-0025) instead of btleplug.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -59,6 +60,12 @@ fn driver_for(
 }
 
 type Shared = Arc<Mutex<Connection>>;
+
+/// Close a driver that may be broken: a panic in `close` must not poison the connection
+/// lock or take the caller down.
+fn close_quietly(driver: &mut dyn Driver) {
+    let _ = catch_unwind(AssertUnwindSafe(|| driver.close()));
+}
 
 /// The default device hub.
 #[derive(Default)]
@@ -391,7 +398,9 @@ impl Hub {
 
     /// Run `f` on the driver of `address`. `wait` waits for a running print instead of
     /// reporting the printer busy. A connection whose link turns out to have dropped is
-    /// closed and forgotten, so the next `connect` opens a new link.
+    /// closed and forgotten, so the next `connect` opens a new link. So is one whose driver
+    /// panicked: the panic becomes an error, the connection lock is not poisoned and the
+    /// driver, whose state is unknown, is not used again.
     fn with_driver<T>(
         &self,
         address: &str,
@@ -404,9 +413,12 @@ impl Hub {
         } else {
             try_locked(&c, address)?
         };
-        let result = f(conn.driver.as_mut());
-        if matches!(result, Err(DeviceError::Disconnected)) {
-            conn.driver.close();
+        let (result, panicked) = match catch_unwind(AssertUnwindSafe(|| f(conn.driver.as_mut()))) {
+            Ok(result) => (result, false),
+            Err(payload) => (Err(DeviceError::from_panic(payload.as_ref())), true),
+        };
+        if panicked || matches!(result, Err(DeviceError::Disconnected)) {
+            close_quietly(conn.driver.as_mut());
             drop(conn);
             // Not a newer connection that took the address in the meantime.
             if let Ok(mut conns) = self.conns.lock()
@@ -508,7 +520,7 @@ impl DeviceHub for Hub {
     fn disconnect(&self, address: &str) -> Result<(), DeviceError> {
         let c = self.conn(address)?;
         let mut conn = try_locked(&c, address)?;
-        conn.driver.close();
+        close_quietly(conn.driver.as_mut());
         locked(&self.conns)?.remove(address);
         Ok(())
     }
@@ -522,7 +534,7 @@ impl DeviceHub for Hub {
         if let Some((_, c)) = removed
             && let Ok(mut conn) = c.try_lock()
         {
-            conn.driver.close();
+            close_quietly(conn.driver.as_mut());
         }
     }
 
@@ -556,5 +568,112 @@ impl DeviceHub for Hub {
             d.set_settings(patch)?;
             d.settings()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::driver::Identity;
+
+    const ADDRESS: &str = "test:broken";
+
+    /// A driver with a bug: `print` and `status` panic, and so does `close` when asked to.
+    struct Broken {
+        close_panics: bool,
+    }
+
+    impl Driver for Broken {
+        fn connect(&mut self) -> Result<Identity, DeviceError> {
+            Err(DeviceError::Other("not used".into()))
+        }
+
+        fn status(&mut self) -> Result<DeviceStatus, DeviceError> {
+            panic!("status bug")
+        }
+
+        fn print(&mut self, _: &PrintRequest, _: &JobControl) -> Result<PrintReport, DeviceError> {
+            panic!("index out of bounds")
+        }
+
+        fn close(&mut self) {
+            assert!(!self.close_panics, "close bug");
+        }
+    }
+
+    fn hub_with_broken(close_panics: bool) -> Hub {
+        let hub = Hub::new();
+        let info = DeviceInfo {
+            address: ADDRESS.to_owned(),
+            name: "Broken".to_owned(),
+            connected: true,
+            model: None,
+            firmware: None,
+            hardware: None,
+            serial: None,
+        };
+        let conn = Connection {
+            driver: Box::new(Broken { close_panics }),
+            info: info.clone(),
+            _sim: None,
+        };
+        hub.conns
+            .lock()
+            .unwrap()
+            .insert(ADDRESS.to_owned(), (info, Arc::new(Mutex::new(conn))));
+        hub
+    }
+
+    fn request() -> PrintRequest {
+        PrintRequest {
+            pages: vec![labely_core::Bitmap1::new(96, 96)],
+            copies: 1,
+            density: 3,
+            media: MediaType::Gap,
+            planes: labely_core::services::PagePlanes::None,
+            cut: None,
+        }
+    }
+
+    #[test]
+    fn a_driver_panic_is_an_error_and_the_connection_is_forgotten() {
+        for close_panics in [false, true] {
+            let hub = hub_with_broken(close_panics);
+            let e = hub
+                .print(ADDRESS, request(), &JobControl::new())
+                .unwrap_err();
+            assert_eq!(
+                e,
+                DeviceError::Other("the printer driver panicked: index out of bounds".into())
+            );
+            // The broken driver is gone and no lock is poisoned: the hub says "not
+            // connected" and still connects and prints elsewhere.
+            assert!(hub.connected().is_empty());
+            assert!(matches!(
+                hub.status(ADDRESS),
+                Err(DeviceError::Unavailable(_))
+            ));
+            let dir = tempfile::tempdir().unwrap();
+            let fake = format!("fake:{}", dir.path().display());
+            hub.connect(&fake).unwrap();
+            let report = hub.print(&fake, request(), &JobControl::new()).unwrap();
+            assert_eq!(report.pages_printed, 1);
+        }
+    }
+
+    #[test]
+    fn a_panic_outside_print_is_caught_too() {
+        let hub = hub_with_broken(false);
+        let e = hub.status(ADDRESS).unwrap_err();
+        assert_eq!(
+            e,
+            DeviceError::Other("the printer driver panicked: status bug".into())
+        );
+        assert!(hub.connected().is_empty());
+
+        // A `close` that panics does not stop a disconnect or poison the hub.
+        let hub = hub_with_broken(true);
+        hub.disconnect(ADDRESS).unwrap();
+        assert!(hub.connected().is_empty());
     }
 }

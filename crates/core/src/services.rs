@@ -344,6 +344,18 @@ pub enum DeviceError {
     Other(String),
 }
 
+impl DeviceError {
+    /// The error for a driver call that panicked, from the payload `catch_unwind` returned.
+    pub fn from_panic(payload: &(dyn std::any::Any + Send)) -> Self {
+        let what = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("no message");
+        Self::Other(format!("the printer driver panicked: {what}"))
+    }
+}
+
 /// Called with `(pages_done, pages_total)` when a driver reports new progress.
 pub type ProgressHook = Box<dyn Fn(u32, u32) + Send + Sync>;
 
