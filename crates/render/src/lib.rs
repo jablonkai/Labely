@@ -4,6 +4,7 @@
 //! Pipeline: label mm → dots; each visible element is drawn (frame + rotation about its
 //! centre) into its own 8-bit RGBA layer with tiny-skia, converted to 1-bit (threshold for
 //! text/shapes/codes, the element's [`Dither`] for images) and composed in z-order.
+//! A code turned by a multiple of 90° is remapped dot for dot, so it keeps its module widths.
 //! Shapes and codes use hard edges; text uses only the bundled Noto Sans faces by default, so
 //! output is deterministic.
 
@@ -435,8 +436,64 @@ fn render_element(
         quality: FilterQuality::Nearest,
         ..PixmapPaint::default()
     };
+    // A code keeps every module through a quarter turn: its dots are remapped by index and
+    // the turned frame is snapped to whole dots. Resampling about the frame centre would put
+    // dot centres on dot edges when `w - h` is odd, and drop or double a column.
+    let is_code = matches!(el.kind, ElementKind::Barcode(_) | ElementKind::Code2d(_));
+    if let Some(turns) = quarter_turns(el.rotation_deg).filter(|_| is_code) {
+        let turned = turn_quarters(&local, turns, el.flip_h, el.flip_v)?;
+        let dx = x0 + (i64::from(w) - i64::from(turned.width())).div_euclid(2);
+        let dy = y0 + (i64::from(h) - i64::from(turned.height())).div_euclid(2);
+        if let (Ok(dx), Ok(dy)) = (i32::try_from(dx), i32::try_from(dy)) {
+            let id = Transform::identity();
+            layer.draw_pixmap(dx, dy, turned.as_ref(), &paint, id, None);
+        }
+        return Ok(Some((layer, conv)));
+    }
     layer.draw_pixmap(0, 0, local.as_ref(), &paint, frame_ts, None);
     Ok(Some((layer, conv)))
+}
+
+/// The number of clockwise quarter turns in `deg`, when it is a multiple of 90°.
+fn quarter_turns(deg: f64) -> Option<u8> {
+    if !deg.is_finite() {
+        return Some(0);
+    }
+    let q = deg.rem_euclid(360.0) / 90.0;
+    ((q - q.round()).abs() < 1e-9).then(|| (q.round() as u8) % 4)
+}
+
+/// `src` flipped and then turned clockwise by `turns` quarter turns, dot for dot.
+fn turn_quarters(
+    src: &Pixmap,
+    turns: u8,
+    flip_h: bool,
+    flip_v: bool,
+) -> Result<Pixmap, RenderError> {
+    let (w, h) = (src.width(), src.height());
+    let odd = turns % 2 == 1;
+    let (tw, th) = if odd { (h, w) } else { (w, h) };
+    let mut out = pixmap(tw, th)?;
+    let (from, to) = (src.pixels(), out.pixels_mut());
+    for y in 0..h {
+        for x in 0..w {
+            let fx = if flip_h { w - 1 - x } else { x };
+            let fy = if flip_v { h - 1 - y } else { y };
+            let (tx, ty) = match turns % 4 {
+                0 => (fx, fy),
+                1 => (h - 1 - fy, fx),
+                2 => (w - 1 - fx, h - 1 - fy),
+                _ => (fy, w - 1 - fx),
+            };
+            if let (Some(s), Some(d)) = (
+                from.get((y * w + x) as usize),
+                to.get_mut((ty * tw + tx) as usize),
+            ) {
+                *d = *s;
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn text_style(engine: &TextEngine, ctx: &mut Ctx<'_>, el: &Element, p: &TextProps) -> TextStyle {

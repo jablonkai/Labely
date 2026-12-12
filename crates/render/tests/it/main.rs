@@ -899,6 +899,133 @@ fn rotated_elements() {
     golden("rotated_300", &out.bitmap);
 }
 
+/// The inked area of `b`, cropped to its bounding box.
+fn ink_crop(b: &Bitmap1) -> Bitmap1 {
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for y in 0..b.height() {
+        for x in 0..b.width() {
+            if b.get(x, y) {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            }
+        }
+    }
+    assert!(x0 <= x1, "nothing drawn");
+    let mut out = Bitmap1::new(x1 - x0 + 1, y1 - y0 + 1);
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            out.set(x - x0, y - y0, b.get(x, y));
+        }
+    }
+    out
+}
+
+/// A code turned by a multiple of 90° has the same dots as the unturned one, also when the
+/// frame's width minus height is an odd number of dots.
+#[test]
+fn quarter_turned_codes_keep_every_module() {
+    let kinds: Vec<(ElementKind, &str, &str)> = vec![
+        (
+            barcode("Labely-1", Symbology1d::Code128),
+            "code128",
+            "Labely-1",
+        ),
+        (barcode("LABELY", Symbology1d::Code39), "code39", "LABELY"),
+        (
+            barcode("590123412345", Symbology1d::Ean13),
+            "ean13",
+            "5901234123457",
+        ),
+        (barcode("123456", Symbology1d::Itf), "itf", "123456"),
+        (
+            code2d("Labely 2D", Symbology2d::Pdf417),
+            "pdf417",
+            "Labely 2D",
+        ),
+        (
+            code2d("Labely 2D", Symbology2d::DataMatrix),
+            "data_matrix",
+            "Labely 2D",
+        ),
+    ];
+    // (width, height) in mm: module widths from 1 to 4 dots, even and odd `w - h`.
+    let sizes = [
+        (40.2, 8.0),
+        (40.0, 8.0),
+        (30.1, 9.0),
+        (56.0, 12.3),
+        (25.0, 10.0),
+    ];
+    let (mut odd, mut modules) = (0, std::collections::BTreeSet::new());
+    for dpi in [203, 300] {
+        for (kind, fmt, text) in &kinds {
+            for (w, h) in sizes {
+                let (x, y) = (35.0 - w / 2.0, 35.0 - h / 2.0);
+                let dots = |a: f64, b: f64| {
+                    labely_render::mm_to_dots(a + b, dpi) - labely_render::mm_to_dots(a, dpi)
+                };
+                let is_odd = (dots(x, w) - dots(y, h)) % 2 != 0;
+                let what = format!("{fmt} {w}x{h} mm at {dpi} dpi");
+                let mut base = None;
+                for turns in 0..4u8 {
+                    let mut d = Doc::new(70.0, 70.0);
+                    d.add(x, y, w, h, f64::from(turns) * 90.0, kind.clone());
+                    let out = render(&d.doc, dpi);
+                    let Some(module) = out.issues.iter().find_map(|i| match i {
+                        RenderIssue::CodeLayout { module_dots, .. } => Some(*module_dots),
+                        _ => None,
+                    }) else {
+                        // The frame is too small for this code at this dpi.
+                        assert_eq!(turns, 0, "{what}: {:?}", out.issues);
+                        break;
+                    };
+                    if turns == 0 {
+                        odd += u32::from(is_odd);
+                        modules.insert(module);
+                    }
+                    let mut back = ink_crop(&out.bitmap);
+                    for _ in 0..(4 - turns) % 4 {
+                        back = back.rotate_cw();
+                    }
+                    let base = base.get_or_insert_with(|| back.clone());
+                    assert!(back == *base, "{what}: dots differ at {} deg", turns * 90);
+                    let codes = decoded(&out.bitmap);
+                    assert!(
+                        codes.iter().any(|(f, t)| f == fmt && t == text),
+                        "{what} at {} deg: {codes:?}",
+                        u32::from(turns) * 90
+                    );
+                }
+            }
+        }
+    }
+    assert!(odd >= 10, "only {odd} frames with an odd w - h");
+    assert!(modules.len() >= 3, "module widths {modules:?}");
+}
+
+/// A flipped code is mirrored before it is turned, like every other element.
+#[test]
+fn flipped_codes_turn_dot_for_dot() {
+    let shot = |rot: f64, flip_h: bool, flip_v: bool| {
+        let mut d = Doc::new(70.0, 70.0);
+        let id = d.add(
+            14.9,
+            31.0,
+            40.2,
+            8.0,
+            rot,
+            barcode("Labely-1", Symbology1d::Code128),
+        );
+        let el = d.doc.element_mut(id).expect("el");
+        (el.flip_h, el.flip_v) = (flip_h, flip_v);
+        ink_crop(&render(&d.doc, 203).bitmap)
+    };
+    let base = shot(0.0, false, false);
+    assert!(shot(0.0, true, false) == base.mirror_h());
+    assert!(shot(0.0, false, true) == base.mirror_h().rotate_180());
+    assert!(shot(90.0, true, false) == base.mirror_h().rotate_cw());
+    assert!(shot(270.0, false, true) == base.mirror_h().rotate_cw());
+}
+
 #[test]
 fn b21_pro_label() {
     let mut d = Doc::new(50.0, 30.0);
