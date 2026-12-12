@@ -302,3 +302,307 @@ async fn a_waited_print_can_be_cancelled_by_another_call() {
     let printed = print.await.unwrap();
     assert_eq!(printed["error"]["code"], "cancelled", "{printed}");
 }
+
+/// A studio-side MCP server behind a TCP relay, so that `kill` ends it like a dead process:
+/// the port and every open connection close at once, also in the middle of a call.
+struct Studio {
+    info: labely_mcp::connection::ConnectionInfo,
+    http: labely_mcp::http::HttpServer,
+    relay: tokio::task::JoinHandle<()>,
+}
+
+impl Studio {
+    async fn start(exec: Arc<dyn labely_mcp::Executor>, pid: u32) -> Self {
+        let token = labely_mcp::connection::new_token().unwrap();
+        let http = labely_mcp::http::serve(LabelyMcp::new(exec), 0, token.clone())
+            .await
+            .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let server = http.addr;
+        let relay = tokio::spawn(async move {
+            // Dropped with this task, which aborts every connection.
+            let mut connections = tokio::task::JoinSet::new();
+            while let Ok((mut agent, _)) = listener.accept().await {
+                connections.spawn(async move {
+                    if let Ok(mut studio) = tokio::net::TcpStream::connect(server).await {
+                        tokio::io::copy_bidirectional(&mut agent, &mut studio)
+                            .await
+                            .ok();
+                    }
+                });
+            }
+        });
+        let info = labely_mcp::connection::ConnectionInfo { url, token, pid };
+        Self { info, http, relay }
+    }
+
+    async fn kill(self) {
+        self.relay.abort();
+        (&mut { self.relay }).await.ok();
+        self.http.shutdown();
+    }
+}
+
+/// A headless session that counts the commands it runs.
+struct Counting {
+    inner: LocalExecutor,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+impl Counting {
+    fn new() -> Arc<Self> {
+        let session = Session::with_policy(
+            labely_printers::default_services(),
+            Policy::restricted(Vec::new()),
+        );
+        Arc::new(Self {
+            inner: LocalExecutor::new(session),
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        })
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl labely_mcp::Executor for Counting {
+    fn execute(&self, id: &str, params: Value) -> labely_core::Envelope {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.execute(id, params)
+    }
+}
+
+type BridgeClient = rmcp::service::RunningService<rmcp::RoleClient, ()>;
+
+/// An agent connected through a bridge that follows the connection file at `path`.
+async fn bridged(studio: &Studio, path: &std::path::Path) -> BridgeClient {
+    labely_mcp::connection::write(path, &studio.info).unwrap();
+    let bridge = labely_mcp::bridge::connect(&studio.info)
+        .await
+        .unwrap()
+        .follow(path.to_path_buf());
+    let (a, b) = tokio::io::duplex(1 << 20);
+    tokio::spawn(async move {
+        let s = bridge.serve(a).await.unwrap();
+        s.waiting().await.ok();
+    });
+    ().serve(b).await.unwrap()
+}
+
+/// A call that must answer, whatever happened to the studio.
+async fn call_soon(client: &BridgeClient, name: &str, a: Value) -> CallToolResult {
+    tokio::time::timeout(std::time::Duration::from_secs(8), call(client, name, a))
+        .await
+        .expect("the bridge answers instead of hanging")
+}
+
+/// The text block is the envelope, and neither holds a bearer token.
+fn assert_clean(r: &CallToolResult, tokens: &[&str]) {
+    let env = envelope(r);
+    let text = match r.content.first() {
+        Some(ContentBlock::Text(t)) => t.text.clone(),
+        other => panic!("no text block: {other:?}"),
+    };
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), env);
+    for token in tokens {
+        assert!(!text.contains(token), "a token leaked: {text}");
+    }
+}
+
+const LABEL: fn() -> Value = || json!({"width_mm": 40, "height_mm": 20});
+
+/// The studio restarts on another port with a new token: the next call goes to the new one.
+#[tokio::test(flavor = "multi_thread")]
+async fn bridge_follows_a_restarted_studio() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mcp-connection.json");
+    let first = Studio::start(Counting::new(), 1001).await;
+    let client = bridged(&first, &path).await;
+    let r = call_soon(&client, "document_new", LABEL()).await;
+    assert_eq!(envelope(&r)["ok"], true, "{:?}", envelope(&r));
+    assert_eq!(envelope(&r)["warnings"], json!([]));
+
+    let old = first.info.clone();
+    first.kill().await;
+    let exec = Counting::new();
+    let second = Studio::start(exec.clone(), 1002).await;
+    assert_ne!(second.info.url, old.url);
+    assert_ne!(second.info.token, old.token);
+    labely_mcp::connection::write(&path, &second.info).unwrap();
+
+    let r = call_soon(
+        &client,
+        "document_new",
+        json!({"width_mm": 50, "height_mm": 30}),
+    )
+    .await;
+    let env = envelope(&r);
+    assert_eq!(env["ok"], true, "{env}");
+    let warning = env["warnings"][0].as_str().unwrap();
+    assert!(warning.contains("studio restarted"), "{warning}");
+    assert_clean(&r, &[&old.token, &second.info.token]);
+    assert_eq!(exec.calls(), 1);
+
+    // The note comes once.
+    let r = call_soon(&client, "document_get", json!({})).await;
+    let env = envelope(&r);
+    assert_eq!(env["result"]["document"]["label"]["width_mm"], 50.0);
+    assert_eq!(env["warnings"], json!([]));
+    client.cancel().await.ok();
+}
+
+/// What the old studio held is gone after a restart, and the error says why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_that_lost_the_document_is_explained() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mcp-connection.json");
+    let first = Studio::start(Counting::new(), 1001).await;
+    let client = bridged(&first, &path).await;
+    let r = call_soon(&client, "document_new", LABEL()).await;
+    assert_eq!(envelope(&r)["ok"], true, "{:?}", envelope(&r));
+
+    let old = first.info.clone();
+    first.kill().await;
+    let second = Studio::start(Counting::new(), 1002).await;
+    labely_mcp::connection::write(&path, &second.info).unwrap();
+
+    let r = call_soon(&client, "document_get", json!({})).await;
+    assert_eq!(r.is_error, Some(true));
+    let env = envelope(&r);
+    assert_eq!(env["error"]["code"], "no_document", "{env}");
+    let hint = env["error"]["hint"].as_str().unwrap();
+    assert!(hint.contains("studio restarted"), "{hint}");
+    assert!(
+        hint.contains("doc.new"),
+        "the studio's own hint stays: {hint}"
+    );
+    assert_clean(&r, &[&old.token, &second.info.token]);
+    client.cancel().await.ok();
+}
+
+/// A "studio" whose commands never finish until the test ends.
+struct Stuck {
+    calls: std::sync::atomic::AtomicUsize,
+    entered: std::sync::mpsc::Sender<()>,
+    release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl labely_mcp::Executor for Stuck {
+    fn execute(&self, _id: &str, _params: Value) -> labely_core::Envelope {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.entered.send(()).ok();
+        self.release.lock().unwrap().recv().ok();
+        labely_core::Envelope::failure(labely_core::CommandError::internal("released"))
+    }
+}
+
+/// The studio dies while it runs a call: the call fails with an envelope and is not sent
+/// again, neither to the old studio nor to the next one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_in_flight_fails_once_and_is_not_replayed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mcp-connection.json");
+    let (entered, entered_rx) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel::<()>();
+    let stuck = Arc::new(Stuck {
+        calls: std::sync::atomic::AtomicUsize::new(0),
+        entered,
+        release: std::sync::Mutex::new(release_rx),
+    });
+    let first = Studio::start(stuck.clone(), 1001).await;
+    let client = Arc::new(bridged(&first, &path).await);
+
+    let pending = tokio::spawn({
+        let client = client.clone();
+        async move { call_soon(&client, "document_new", LABEL()).await }
+    });
+    let reached = tokio::task::spawn_blocking(move || {
+        entered_rx.recv_timeout(std::time::Duration::from_secs(5))
+    });
+    reached.await.unwrap().expect("the call reached the studio");
+    let old = first.info.clone();
+    first.kill().await;
+
+    let r = pending.await.unwrap();
+    assert_eq!(r.is_error, Some(true));
+    let env = envelope(&r);
+    assert_eq!(env["error"]["code"], "cancelled", "{env}");
+    let message = env["error"]["message"].as_str().unwrap();
+    assert!(message.contains("may or may not"), "{message}");
+    assert!(
+        env["error"]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("document_get")
+    );
+    assert_clean(&r, &[&old.token]);
+
+    let exec = Counting::new();
+    let second = Studio::start(exec.clone(), 1002).await;
+    labely_mcp::connection::write(&path, &second.info).unwrap();
+    let r = call_soon(&client, "document_get", json!({})).await;
+    assert_eq!(envelope(&r)["error"]["code"], "no_document");
+    assert_eq!(exec.calls(), 1, "only document_get reached the new studio");
+    assert_eq!(stuck.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    drop(release);
+}
+
+/// The studio is gone and stays gone: every call answers with a hint, with the stale
+/// connection file and without one. When a studio comes back, calls work again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_studio_that_is_gone_gives_an_envelope_with_a_hint() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mcp-connection.json");
+    let first = Studio::start(Counting::new(), 1001).await;
+    let client = bridged(&first, &path).await;
+    let old = first.info.clone();
+    first.kill().await;
+
+    // The first call finds the port closed, the second a stale file, the third no file.
+    for round in 0..3 {
+        if round == 2 {
+            std::fs::remove_file(&path).unwrap();
+        }
+        let r = call_soon(&client, "document_new", LABEL()).await;
+        assert_eq!(r.is_error, Some(true));
+        let env = envelope(&r);
+        assert_eq!(env["ok"], false);
+        assert_eq!(env["error"]["code"], "disabled", "round {round}: {env}");
+        let hint = env["error"]["hint"].as_str().unwrap();
+        assert!(hint.contains("--headless"), "{hint}");
+        assert_clean(&r, &[&old.token]);
+    }
+
+    let second = Studio::start(Counting::new(), 1002).await;
+    labely_mcp::connection::write(&path, &second.info).unwrap();
+    let r = call_soon(&client, "document_new", LABEL()).await;
+    assert_eq!(envelope(&r)["ok"], true, "{:?}", envelope(&r));
+    client.cancel().await.ok();
+}
+
+/// A second studio rewrites the connection file while the first still runs: the session
+/// stays with the first.
+#[tokio::test(flavor = "multi_thread")]
+async fn bridge_stays_with_a_studio_that_still_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mcp-connection.json");
+    let first = Studio::start(Counting::new(), 1001).await;
+    let client = bridged(&first, &path).await;
+    let r = call_soon(&client, "document_new", LABEL()).await;
+    assert_eq!(envelope(&r)["ok"], true, "{:?}", envelope(&r));
+
+    let exec = Counting::new();
+    let second = Studio::start(exec.clone(), 1002).await;
+    labely_mcp::connection::write(&path, &second.info).unwrap();
+    let r = call_soon(&client, "document_get", json!({})).await;
+    let env = envelope(&r);
+    assert_eq!(
+        env["result"]["document"]["label"]["width_mm"], 40.0,
+        "{env}"
+    );
+    assert_eq!(env["warnings"], json!([]));
+    assert_eq!(exec.calls(), 0);
+    client.cancel().await.ok();
+}

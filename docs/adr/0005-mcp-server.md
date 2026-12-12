@@ -12,6 +12,9 @@
   - The user can turn it off.
 - **`labely mcp` (stdio).** Bridges to the running studio. Without one it runs a headless
   in-process Session (`--headless` / `--connect` force either mode).
+  - The mode is chosen at start. A bridge reads the connection file before every call and
+    reconnects once per call when its studio is gone. It never falls back to headless
+    mid-session and never sends a call twice: failures are `{ok: false}` envelopes with a hint.
 - **Tools.**
   - Generic: `command_list`, `command_run`, `command_batch`.
   - Curated: `document_get`, `document_new`, `document_open`, `document_save`, `render_preview`

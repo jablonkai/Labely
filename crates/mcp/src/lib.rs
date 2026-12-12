@@ -5,7 +5,8 @@
 //! passes an executor that forwards to its UI thread. Transports:
 //! - [`serve_stdio`]: stdio, for `labely mcp`;
 //! - [`http::serve`]: Streamable HTTP on loopback with a bearer token, for the studio;
-//! - [`bridge::run`]: stdio that forwards to a running studio.
+//! - [`bridge::connect`]: stdio that forwards to a running studio, and finds it again after
+//!   it restarts.
 //!
 //! Safety (file roots, print gating) is the session [`Policy`](labely_core::Policy), so it
 //! also holds inside batches.

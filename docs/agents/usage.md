@@ -72,6 +72,16 @@ user sees.
 - **Selection.** `selection.get` returns what the user selected. Use it for requests like
   "make the selected text bold".
 - **Undo.** The user can undo agent edits. A batch is one step.
+- **Restart.** `labely mcp` reads the connection file before every call. When the studio
+  restarted, also on another port or with a new token, the next call goes to the new studio.
+  Its first result says so, in `warnings` or in the error `hint`, because the earlier
+  document, selection and undo history may be gone. Call `document_get` before you continue.
+- **Studio gone.** While no studio is reachable, calls return `disabled` with a hint and
+  nothing is run. The bridge does not switch to headless mid-session. It connects again by
+  itself once a studio runs.
+- **Call cut off.** A call that was running when the studio stopped returns `cancelled`. The
+  studio may or may not have applied it, and the bridge never sends a call twice. Check the
+  state before you repeat it.
 
 ## Journal and scripts
 
