@@ -151,3 +151,30 @@ fn paste_elements_across_documents() {
     let e = err(&mut s, "element.paste", json!({"elements": []}));
     assert_eq!(e.param.as_deref(), Some("elements"));
 }
+
+/// An image bound to a data column (`data.attach_images`) has no asset key to look up (#85).
+#[test]
+fn paste_accepts_an_image_bound_to_a_data_column() {
+    let mut s = session_with_doc();
+    let png = [0x89u8, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', 0, 0];
+    let b64 = base64::engine::general_purpose::STANDARD.encode(png);
+    ok(
+        &mut s,
+        "element.add_image",
+        json!({"x_mm": 0, "y_mm": 0, "width_mm": 5, "height_mm": 5, "data_base64": b64}),
+    );
+    let mut copied = serde_json::to_value(&s.doc(None).unwrap().pages[0].elements).unwrap();
+    copied[0]["asset"] = json!("{{image}}");
+
+    ok(&mut s, "doc.new", json!({"width_mm": 40, "height_mm": 30}));
+    let r = ok(&mut s, "element.paste", json!({"elements": copied}));
+    assert_eq!(r["ids"].as_array().unwrap().len(), 1);
+    assert_eq!(elements(&s)[0]["asset"], "{{image}}");
+    assert!(s.doc(None).unwrap().assets.is_empty());
+
+    // A plain key that is missing is still refused.
+    copied[0]["asset"] = json!("0".repeat(64));
+    let e = err(&mut s, "element.paste", json!({"elements": copied}));
+    assert_eq!(e.code, labely_core::ErrorCode::NotFound);
+    assert_eq!(e.param.as_deref(), Some("assets"));
+}
