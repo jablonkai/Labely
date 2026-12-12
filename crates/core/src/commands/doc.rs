@@ -439,6 +439,26 @@ pub struct OpenDocInfo {
     pub active: bool,
 }
 
+/// The open documents in the order they were opened: what `doc.list` returns, read straight
+/// from the session. A frontend that draws its tabs every frame uses this instead of
+/// executing the command.
+pub fn open_docs(session: &crate::session::Session) -> Vec<OpenDocInfo> {
+    let state = &session.state;
+    let mut docs: Vec<OpenDocInfo> = state
+        .docs
+        .iter()
+        .map(|(id, open)| OpenDocInfo {
+            doc_id: id.clone(),
+            name: open.doc.name.clone(),
+            path: open.path.as_ref().map(|p| p.display().to_string()),
+            dirty: open.dirty(),
+            active: state.active.as_deref() == Some(id.as_str()),
+        })
+        .collect();
+    docs.sort_by_key(|d| doc_number(&d.doc_id));
+    docs
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListOutput {
     /// Open documents in the order they were opened.
@@ -463,20 +483,9 @@ impl Command for DocList {
     }
 
     fn run(ctx: &mut Ctx<'_>, _p: ListParams) -> Result<ListOutput, CommandError> {
-        let state = &ctx.session().state;
-        let mut docs: Vec<OpenDocInfo> = state
-            .docs
-            .iter()
-            .map(|(id, open)| OpenDocInfo {
-                doc_id: id.clone(),
-                name: open.doc.name.clone(),
-                path: open.path.as_ref().map(|p| p.display().to_string()),
-                dirty: open.dirty(),
-                active: state.active.as_deref() == Some(id.as_str()),
-            })
-            .collect();
-        docs.sort_by_key(|d| doc_number(&d.doc_id));
-        Ok(ListOutput { docs })
+        Ok(ListOutput {
+            docs: open_docs(ctx.session()),
+        })
     }
 }
 

@@ -108,12 +108,8 @@ fn tab(
 
 /// Window title row: home tab, document tabs, +, then the printer and MCP pills.
 pub fn title_bar(app: &mut LabelyApp, ui: &mut Ui) {
-    let docs = app
-        .run("doc.list", json!({}))
-        .result
-        .and_then(|r| r.get("docs").cloned())
-        .and_then(|d| d.as_array().cloned())
-        .unwrap_or_default();
+    // Read directly: executing `doc.list` every frame would clone the whole session state.
+    let docs = labely_core::commands::doc::open_docs(&app.session);
     let editing = app.editing();
     let mut activate = None;
     let mut close = None;
@@ -130,20 +126,16 @@ pub fn title_bar(app: &mut LabelyApp, ui: &mut Ui) {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     for d in &docs {
-                        let id = d["doc_id"].as_str().unwrap_or_default().to_owned();
-                        let name = d["name"].as_str().unwrap_or_default();
-                        let dirty = if d["dirty"].as_bool() == Some(true) {
-                            " •"
-                        } else {
-                            ""
-                        };
-                        let active = editing && d["active"].as_bool() == Some(true);
+                        let id = d.doc_id.clone();
+                        let name = d.name.as_str();
+                        let dirty = if d.dirty { " •" } else { "" };
+                        let active = editing && d.active;
                         let close_tip = app.i18n.t("cmd-doc-close");
                         let (r, closed) = tab(
                             ui,
                             "file",
                             &format!("{name}{dirty}"),
-                            d["path"].as_str().unwrap_or(name),
+                            d.path.as_deref().unwrap_or(name),
                             active,
                             Some(&close_tip),
                         );
@@ -1093,6 +1085,9 @@ pub fn canvas_overlays(app: &mut LabelyApp, ui: &mut Ui, area: egui::Rect) {
 
 // ---------- status bar ----------
 
+/// How long a status message stays in the status bar.
+pub const STATUS_SHOWN: std::time::Duration = std::time::Duration::from_secs(8);
+
 pub fn status_bar(app: &mut LabelyApp, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.set_min_height(22.0);
@@ -1120,8 +1115,10 @@ pub fn status_bar(app: &mut LabelyApp, ui: &mut Ui) {
             ));
         }
         if let Some(s) = &app.ui.status
-            && s.at.elapsed().as_secs() < 8
+            && let Some(left) = STATUS_SHOWN.checked_sub(s.at.elapsed())
         {
+            // Nothing else repaints an idle window: come back when the message expires.
+            ui.ctx().request_repaint_after(left);
             ui.label(small("·".into()));
             let color = if s.error {
                 theme::pal().red

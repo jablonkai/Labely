@@ -390,6 +390,8 @@ pub struct LabelyApp {
     prefs_path: PathBuf,
     /// Fonts and style are installed (once per context).
     themed: bool,
+    /// Window title last sent to the viewport; it is sent again only when it changes.
+    sent_title: Option<String>,
 }
 
 impl std::fmt::Debug for LabelyApp {
@@ -442,6 +444,7 @@ impl LabelyApp {
             agent_roots,
             opts,
             themed: false,
+            sent_title: None,
         };
         let templates = app
             .opts
@@ -746,6 +749,19 @@ impl LabelyApp {
         self.session.active_doc_id().is_some() && !self.ui.home
     }
 
+    /// One frame of the window: its title, then [`Self::show`]. The title is sent only when
+    /// it changed, because a viewport command asks for a repaint and sending it every frame
+    /// would keep the idle window repainting.
+    pub fn frame(&mut self, ui: &mut Ui) {
+        let title = self.title();
+        if self.sent_title.as_deref() != Some(title.as_str()) {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.sent_title = Some(title);
+        }
+        self.show(ui);
+    }
+
     /// Lay out the whole window.
     pub fn show(&mut self, ui: &mut Ui) {
         use crate::{home, shell, theme};
@@ -864,9 +880,6 @@ impl LabelyApp {
 
 impl eframe::App for LabelyApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let title = self.title();
-        ui.ctx()
-            .send_viewport_cmd(egui::ViewportCommand::Title(title));
-        self.show(ui);
+        self.frame(ui);
     }
 }
