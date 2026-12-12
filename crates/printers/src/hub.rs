@@ -245,8 +245,14 @@ impl Hub {
                         Some(Box::new(sim)),
                     ),
                     None => {
-                        let mut cfg = SimConfig::b21_pro();
-                        cfg.model_code = model.model_codes.first().copied().unwrap_or(0);
+                        // The model's own firmware and quirks, not the B21 Pro's (issue #88).
+                        // The B21 Pro keeps its captured config, which carries the RFID
+                        // label and serial `sim:niimbot.b21_pro` reports.
+                        let cfg = if model.id == "niimbot.b21_pro" {
+                            SimConfig::b21_pro()
+                        } else {
+                            SimConfig::for_model(&model)
+                        };
                         let (sim, transport) = Simulator::start(cfg);
                         (
                             Box::new(NiimbotDriver::new(Box::new(transport))),
