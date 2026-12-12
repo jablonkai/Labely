@@ -1194,6 +1194,7 @@ pub(crate) fn connect_help(app: &mut LabelyApp, ui: &mut Ui, address: &str) {
 /// The print raster at one screen point per dot.
 pub fn preview_window(app: &mut LabelyApp, ctx: &Context) {
     let mut open = app.ui.show_preview;
+    crate::canvas::sync_raster(app, ctx);
     egui::Window::new(app.i18n.t("panel-preview"))
         .open(&mut open)
         .resizable(true)

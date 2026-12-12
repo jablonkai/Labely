@@ -720,6 +720,7 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
     let connected = app.session.services().devices.connected();
     let mut form = app.ui.print.clone();
     load_offsets(app, &mut form);
+    crate::canvas::sync_raster(app, ui.ctx());
     let mut close = false;
     ui.set_width(820.0);
     ui.horizontal(|ui| {

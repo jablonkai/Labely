@@ -399,13 +399,19 @@ pub fn records_table(app: &mut LabelyApp, ui: &mut Ui) {
             );
         }
     };
+    // Only the rows in view are laid out: a data source can have many thousand records.
+    // Row 0 is the header, so it scrolls with the records.
+    ui.spacing_mut().item_spacing.y = 0.0;
     egui::ScrollArea::both()
         .id_salt("records")
         .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            header(ui);
-            for (i, row) in d.rows.iter().enumerate() {
+        .show_rows(ui, row_h, n + 1, |ui, visible| {
+            if visible.start == 0 {
+                header(ui);
+            }
+            let first = visible.start.max(1);
+            let rows = d.rows.iter().enumerate();
+            for (i, row) in rows.take(visible.end.saturating_sub(1)).skip(first - 1) {
                 let r = i + 1;
                 let (rect, resp) = ui
                     .allocate_exact_size(vec2(num_w + col_w * cols as f32, row_h), Sense::click());
@@ -413,9 +419,6 @@ pub fn records_table(app: &mut LabelyApp, ui: &mut Ui) {
                 resp.widget_info(|| {
                     egui::WidgetInfo::selected(egui::Role::Row, true, r == record, &label)
                 });
-                if !ui.is_rect_visible(rect) {
-                    continue;
-                }
                 let selected = r == record;
                 let p = ui.painter();
                 if selected {

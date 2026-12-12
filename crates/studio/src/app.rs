@@ -940,6 +940,11 @@ impl LabelyApp {
         dialogs::show(self, &ctx);
     }
 
+    /// The cached 1-bit raster; present only while a view shows it.
+    pub fn raster(&self) -> Option<&Raster> {
+        self.raster.as_ref()
+    }
+
     /// Title for the window: document name and dirty mark.
     pub fn title(&self) -> String {
         match self.session.doc(None) {

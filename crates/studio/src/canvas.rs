@@ -165,6 +165,21 @@ pub fn record_values(doc: &Document, record: usize) -> std::collections::BTreeMa
     labely_core::commands::binding_values(doc, row, (record - 1) as u64)
 }
 
+/// Keep the cached 1-bit raster in step with the active document. Only the views that show
+/// the print raster call this (the preview window and the print dialog), so an edit does not
+/// pay for a render at printer resolution while neither is open.
+pub(crate) fn sync_raster(app: &mut LabelyApp, ctx: &egui::Context) {
+    match app.session.doc_arc(None) {
+        Some(doc) => ensure_raster(app, ctx, &doc),
+        None => app.raster = None,
+    }
+}
+
+/// Whether a view that shows the 1-bit raster is open.
+pub(crate) fn raster_shown(app: &LabelyApp) -> bool {
+    app.ui.show_preview || app.ui.dialog == Some(crate::app::Dialog::Print)
+}
+
 /// Keep the cached raster in step with the document.
 fn ensure_raster(app: &mut LabelyApp, ctx: &egui::Context, doc: &Arc<Document>) {
     let values = record_values(doc, app.ui.record);
@@ -554,8 +569,13 @@ pub fn canvas(app: &mut LabelyApp, ui: &mut Ui) {
             i += every;
         }
     }
-    ensure_raster(app, ui.ctx(), &doc);
     ensure_smooth(app, ui.ctx(), &doc, zoom * ui.ctx().pixels_per_point());
+    if app.smooth.is_none() {
+        // No gray stage: the canvas falls back to the 1-bit raster.
+        ensure_raster(app, ui.ctx(), &doc);
+    } else if !raster_shown(app) {
+        app.raster = None;
+    }
     let texture = app
         .smooth
         .as_ref()

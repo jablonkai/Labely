@@ -623,6 +623,113 @@ fn records_find_box_jumps_and_offers_print() {
     assert!(h.state().ui.dialog.is_some(), "print dialog opens");
 }
 
+/// The data rows in the accessibility tree: the ones the records table laid out.
+fn record_rows(h: &Harness<'_, LabelyApp>) -> Vec<String> {
+    h.query_all_by_role(egui::accesskit::Role::Row)
+        .filter_map(|n| n.accesskit_node().label())
+        .collect()
+}
+
+#[test]
+fn records_table_lays_out_only_the_visible_rows() {
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 50, "height_mm": 30}));
+    let mut csv = String::from("name,sku\n");
+    // The most rows a data source takes (`MAX_ROWS`).
+    for i in 1..=10_000 {
+        csv.push_str(&format!("Item {i},S{i}\n"));
+    }
+    assert!(app.run("data.attach_csv", json!({"text": csv})).ok);
+    app.ui.show_layers = true;
+    app.ui.left_tab = labely_studio::app::LeftTab::Data;
+    let mut h = harness(app);
+    h.run();
+    let rows = record_rows(&h);
+    assert!(
+        (1..100).contains(&rows.len()),
+        "only the rows in view are built, got {}",
+        rows.len()
+    );
+    assert!(rows.iter().any(|l| l == "Record 1: Item 1, S1"), "{rows:?}");
+
+    // Clicking a visible row still selects that record.
+    h.get_by_label("Record 2: Item 2, S2").click();
+    h.run();
+    assert_eq!(h.state().ui.record, 2);
+
+    // Scrolled down, the table shows the rows there, and they select too.
+    h.get_by_label("Record 2: Item 2, S2").hover();
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -28.0 * 5_000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    // The scroll animates over a few frames.
+    h.run_steps(12);
+    let rows = record_rows(&h);
+    assert!((1..100).contains(&rows.len()), "got {}", rows.len());
+    assert!(
+        !rows.iter().any(|l| l == "Record 1: Item 1, S1"),
+        "{rows:?}"
+    );
+    let label = rows[rows.len() / 2].clone();
+    let r: usize = label
+        .trim_start_matches("Record ")
+        .split(':')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(r > 1_000, "scrolled far down, at record {r}");
+    h.get_by_label(&label).click();
+    h.run();
+    assert_eq!(h.state().ui.record, r);
+}
+
+#[test]
+fn print_raster_is_rendered_only_while_a_view_shows_it() {
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 50, "height_mm": 30}));
+    let mut h = harness(app);
+    h.run();
+    assert!(h.state().raster().is_none(), "the canvas needs no raster");
+    h.state_mut().run(
+        "element.add_rect",
+        json!({"x_mm": 5, "y_mm": 5, "width_mm": 10, "height_mm": 8}),
+    );
+    h.run();
+    assert!(h.state().raster().is_none(), "an edit does not render it");
+
+    // The preview window renders it, and keeps it in step with the document.
+    h.state_mut().ui.show_preview = true;
+    h.run();
+    let current = |h: &Harness<'_, LabelyApp>| {
+        let doc = h.state().session.doc_arc(None).unwrap();
+        h.state()
+            .raster()
+            .is_some_and(|r| std::sync::Arc::ptr_eq(&r.doc, &doc))
+    };
+    assert!(current(&h), "rendered once the preview is open");
+    h.state_mut().run(
+        "element.add_rect",
+        json!({"x_mm": 20, "y_mm": 5, "width_mm": 10, "height_mm": 8}),
+    );
+    h.run();
+    assert!(current(&h), "follows the document while shown");
+
+    h.state_mut().ui.show_preview = false;
+    h.run();
+    assert!(h.state().raster().is_none(), "dropped when the view closes");
+
+    // The print dialog shows it in its first frame.
+    labely_studio::dialogs::open_print(h.state_mut());
+    assert_eq!(h.state().ui.dialog, Some(labely_studio::app::Dialog::Print));
+    h.step();
+    assert!(current(&h), "rendered for the print dialog");
+}
+
 #[test]
 fn table_editing_and_code_from_image() {
     let mut app = LabelyApp::new(None, options());
