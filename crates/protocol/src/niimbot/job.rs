@@ -393,11 +393,22 @@ pub fn build_pages(
     } else {
         Step::exchange_until_true(request::print_end())
     });
-    if task == PrintTask::D110mV4 {
-        // Firmware quirk: the first packet after PrintEnd is dropped (§11).
-        steps.push(Step::Send(request::heartbeat(HeartbeatType::Advanced1)));
-    }
+    steps.extend(after_print_end(task));
     Ok(steps)
+}
+
+/// The packets that follow a PrintEnd of `task`.
+fn after_print_end(task: PrintTask) -> Option<Step> {
+    // Firmware quirk: the first packet after PrintEnd is dropped (§11).
+    (task == PrintTask::D110mV4).then(|| Step::Send(request::heartbeat(HeartbeatType::Advanced1)))
+}
+
+/// The step program that leaves the printer idle after a failed or cancelled job of `task`
+/// (§5.1): one PrintEnd, then whatever follows PrintEnd in a finished job (§11).
+pub fn cleanup(task: PrintTask) -> Vec<Step> {
+    let mut steps = vec![Step::exchange(request::print_end())];
+    steps.extend(after_print_end(task));
+    steps
 }
 
 /// Convenience: the request/expect sequence of a job as `(tx cmd, expected rx)` pairs.
@@ -701,6 +712,29 @@ mod tests {
         // A task without cut fields sends the same size as before.
         let steps = build(PrintTask::B1, &settings, &[r]).unwrap();
         assert_eq!(payload_of(&steps, 0x13).len(), 6);
+    }
+
+    #[test]
+    fn cleanup_ends_like_a_finished_job() {
+        // D110M_V4: the packet after PrintEnd is dropped, so a one-way heartbeat follows it.
+        assert_eq!(
+            command_trace(&cleanup(PrintTask::D110mV4)),
+            vec![(0xF3, Some(0xF4)), (0xDC, None)]
+        );
+        for task in [
+            PrintTask::D11V1,
+            PrintTask::B21V1,
+            PrintTask::B21L2b,
+            PrintTask::D110,
+            PrintTask::B1,
+            PrintTask::H1s,
+        ] {
+            assert_eq!(
+                command_trace(&cleanup(task)),
+                vec![(0xF3, Some(0xF4))],
+                "{task:?}"
+            );
+        }
     }
 
     #[test]

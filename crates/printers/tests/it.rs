@@ -128,6 +128,64 @@ fn printer_error_is_reported() {
     assert!(err.to_string().contains("CoverOpen"), "{err}");
 }
 
+fn small_job() -> PrintRequest {
+    PrintRequest {
+        pages: vec![Bitmap1::new(64, 8)],
+        copies: 1,
+        density: 3,
+        media: MediaType::Gap,
+        planes: PagePlanes::None,
+        cut: None,
+    }
+}
+
+/// The two commands the simulator received after the first PrintEnd.
+fn after_first_print_end(commands: &[u8]) -> Vec<u8> {
+    let after = commands.iter().skip_while(|c| **c != 0xF3).skip(1);
+    after.take(2).copied().collect()
+}
+
+// The B21 Pro drops the first packet after PrintEnd (protocol.md §11). The cleanup after a
+// failed or cancelled job ends with PrintEnd too, so it must absorb that drop itself.
+
+#[test]
+fn print_after_a_failed_job_gets_its_first_reply() {
+    let mut cfg = SimConfig::b21_pro();
+    cfg.fail_page_end = Some(1);
+    let (sim, transport) = Simulator::start(cfg);
+    let mut drv = NiimbotDriver::new(Box::new(transport));
+    drv.connect().unwrap();
+    let err = drv.print(&small_job(), &JobControl::new()).unwrap_err();
+    assert!(err.to_string().contains("CoverOpen"), "{err}");
+
+    sim.set_fail_page_end(None);
+    let report = drv.print(&small_job(), &JobControl::new()).unwrap();
+    assert_eq!(report.pages_printed, 1);
+    let log = sim.log();
+    assert_eq!(log.pages.len(), 1);
+    // Cleanup is PrintEnd and the one-way heartbeat; the next job starts with SetLabelType.
+    assert_eq!(after_first_print_end(&log.commands), [0xDC, 0x23]);
+}
+
+#[test]
+fn print_after_a_cancelled_job_gets_its_first_reply() {
+    let (sim, transport) = Simulator::start(SimConfig::b21_pro());
+    let mut drv = NiimbotDriver::new(Box::new(transport));
+    drv.connect().unwrap();
+    let control = JobControl::new();
+    control.cancel();
+    let err = drv.print(&small_job(), &control).unwrap_err();
+    assert_eq!(err, DeviceError::Cancelled);
+
+    // The status request is the first command after the cleanup.
+    assert_eq!(drv.status().unwrap().battery_percent, Some(100));
+    // Cleanup is PrintEnd and the one-way heartbeat; the status heartbeat comes after it.
+    assert_eq!(after_first_print_end(&sim.log().commands), [0xDC, 0xDC]);
+    let report = drv.print(&small_job(), &JobControl::new()).unwrap();
+    assert_eq!(report.pages_printed, 1);
+    assert_eq!(sim.log().pages.len(), 1);
+}
+
 #[test]
 fn hub_fake_printer_writes_png() {
     let dir = tempfile::tempdir().unwrap();
