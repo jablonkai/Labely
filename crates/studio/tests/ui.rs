@@ -789,6 +789,157 @@ fn tabs_switch_and_close_with_confirmation() {
     assert_eq!(h.state().session.doc_ids().count(), 0);
 }
 
+/// Ask the window to close, as the close button does, and run that one frame. Returns
+/// whether the app refused with `CancelClose`.
+fn close_window(h: &mut Harness<'_, LabelyApp>) -> bool {
+    h.input_mut()
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(egui::ViewportEvent::Close);
+    h.step();
+    let refused = h
+        .output()
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .is_some_and(|v| v.commands.contains(&egui::ViewportCommand::CancelClose));
+    h.run();
+    refused
+}
+
+fn add_rect(h: &mut Harness<'_, LabelyApp>) {
+    let env = h.state_mut().run(
+        "element.add_rect",
+        json!({"x_mm": 1, "y_mm": 1, "width_mm": 5, "height_mm": 5}),
+    );
+    assert!(env.ok, "{:?}", env.error);
+    h.run();
+}
+
+#[test]
+fn window_close_asks_about_each_unsaved_document() {
+    use labely_studio::app::Dialog;
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = harness(LabelyApp::new(None, options()));
+    h.run();
+    // Alpha is saved, Beta and Gamma have changes and no file.
+    new_doc(&mut h, "Alpha");
+    add_rect(&mut h);
+    let alpha_file = dir.path().join("alpha.labely");
+    assert!(
+        h.state_mut()
+            .run("doc.save", json!({"path": alpha_file}))
+            .ok
+    );
+    new_doc(&mut h, "Beta");
+    add_rect(&mut h);
+    let beta = h.state().session.active_doc_id().unwrap().to_owned();
+    new_doc(&mut h, "Gamma");
+    add_rect(&mut h);
+    let gamma = h.state().session.active_doc_id().unwrap().to_owned();
+
+    // The close is refused and the first unsaved document is asked about, in front.
+    assert!(close_window(&mut h));
+    assert_eq!(
+        h.state().ui.dialog,
+        Some(Dialog::ConfirmClose(beta.clone()))
+    );
+    assert_eq!(h.state().session.active_doc_id(), Some(beta.as_str()));
+    // "Cancel" keeps the window and every document.
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert_eq!(h.state().ui.quit, None);
+    assert_eq!(h.state().ui.dialog, None);
+    assert_eq!(h.state().session.doc_ids().count(), 3);
+
+    // "Don’t save" moves on to the next document. A save that does not happen (no file
+    // dialogs in tests) keeps the window; nothing was closed or lost on the way.
+    assert!(close_window(&mut h));
+    h.get_by_label("Don’t save").click();
+    h.run();
+    assert_eq!(
+        h.state().ui.dialog,
+        Some(Dialog::ConfirmClose(gamma.clone()))
+    );
+    h.get_by_label("Save").click();
+    h.run();
+    assert_eq!(h.state().ui.quit, None);
+    assert_eq!(h.state().ui.dialog, None);
+    assert!(h.state().session.is_dirty(Some(&beta)));
+    assert!(h.state().session.is_dirty(Some(&gamma)));
+
+    // With a file, "Save" writes Gamma; with Beta skipped the window may close.
+    let gamma_file = dir.path().join("gamma.labely");
+    assert!(
+        h.state_mut()
+            .run("doc.save", json!({"path": gamma_file}))
+            .ok
+    );
+    add_rect(&mut h);
+    assert!(close_window(&mut h));
+    h.get_by_label("Don’t save").click();
+    h.run();
+    h.get_by_label("Save").click();
+    h.run();
+    assert!(!h.state().session.is_dirty(Some(&gamma)));
+    assert!(h.state().ui.quit.as_ref().is_some_and(|q| q.confirmed));
+    assert_eq!(h.state().ui.dialog, None);
+    // The close the app then asks for goes through.
+    assert!(!close_window(&mut h));
+}
+
+#[test]
+fn window_close_without_unsaved_work_is_not_held_up() {
+    let mut h = harness(LabelyApp::new(None, options()));
+    h.run();
+    // An empty new document is not worth asking about.
+    new_doc(&mut h, "Empty");
+    close_window(&mut h);
+    assert_eq!(h.state().ui.dialog, None);
+    assert!(h.state().ui.quit.as_ref().is_some_and(|q| q.confirmed));
+    assert!(!close_window(&mut h));
+}
+
+#[test]
+fn window_close_asks_before_stopping_print_jobs() {
+    use labely_studio::app::Dialog;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = LabelyApp::new(None, options());
+    assert!(
+        app.run(
+            "doc.new",
+            json!({"name": "Queued", "width_mm": 30, "height_mm": 20})
+        )
+        .ok
+    );
+    let file = dir.path().join("queued.labely");
+    assert!(app.run("doc.save", json!({"path": file})).ok);
+    let address = format!("fake:{}", dir.path().join("out").display());
+    assert!(app.run("device.connect", json!({"address": address})).ok);
+    // A paused queue keeps the job waiting.
+    app.session.jobs().set_paused(true);
+    let env = app.run("print.submit", json!({"address": address, "wait": false}));
+    assert!(env.ok, "{:?}", env.error);
+    let job = app.session.jobs().list()[0].id.clone();
+    let mut h = harness(app);
+    h.run();
+
+    assert!(close_window(&mut h));
+    assert_eq!(h.state().ui.dialog, Some(Dialog::ConfirmQuit));
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert_eq!(h.state().ui.quit, None);
+    assert_eq!(h.state().ui.dialog, None);
+
+    assert!(close_window(&mut h));
+    h.get_by_label("Quit anyway").click();
+    h.run();
+    assert!(h.state().ui.quit.as_ref().is_some_and(|q| q.confirmed));
+    assert!(!close_window(&mut h));
+    h.state().session.jobs().cancel(&job).unwrap();
+}
+
 #[test]
 fn recent_files_are_remembered() {
     let dir = tempfile::tempdir().unwrap();

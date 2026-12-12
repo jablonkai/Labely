@@ -68,6 +68,7 @@ const RESTRICTED: &[(&str, &[&str])] = &[
     ("egui", &["labely-studio"]),
     ("eframe", &["labely-studio"]),
     ("winit", &["labely-studio"]),
+    ("muda", &["labely-studio"]),
     ("rfd", &["labely-studio"]),
     ("rmcp", &["labely-mcp"]),
     ("uniffi", &["labely-ffi"]),

@@ -156,6 +156,7 @@ pub fn show(app: &mut LabelyApp, ctx: &Context) {
             Dialog::Export(f) => export(app, ui, f),
             Dialog::About => about(app, ui),
             Dialog::ConfirmClose(doc_id) => confirm_close(app, ui, doc_id),
+            Dialog::ConfirmQuit => confirm_quit(app, ui),
         };
     });
     app.ui.dialog = if close {
@@ -1292,7 +1293,9 @@ fn cut_key(cut: Option<CutMode>) -> &'static str {
     }
 }
 
-/// Save, discard or keep a document with unsaved changes.
+/// Save, discard or keep a document with unsaved changes. While the window is closing
+/// (`UiState::quit`), the document stays open: "Don’t save" only skips it, and "Cancel" or a
+/// save that did not happen keeps the window.
 fn confirm_close(app: &mut LabelyApp, ui: &mut Ui, doc_id: &str) -> bool {
     let name = app
         .session
@@ -1304,21 +1307,55 @@ fn confirm_close(app: &mut LabelyApp, ui: &mut Ui, doc_id: &str) -> bool {
             .t_args("close-unsaved", &[("name", Arg::Str(&name))]),
     );
     ui.add_space(8.0);
+    let quitting = app.ui.quit.is_some();
     let mut done = false;
     ui.horizontal(|ui| {
         if ui.button(app.i18n.t("action-save")).clicked() {
             app.activate(doc_id);
             crate::menu::save(app);
-            if !app.session.is_dirty(Some(doc_id)) {
+            let saved = !app.session.is_dirty(Some(doc_id));
+            if quitting {
+                if !saved {
+                    app.ui.quit = None;
+                }
+            } else if saved {
                 app.close_doc(doc_id);
             }
             done = true;
         }
         if ui.button(app.i18n.t("action-discard")).clicked() {
-            app.close_doc(doc_id);
+            match &mut app.ui.quit {
+                Some(quit) => quit.discard.push(doc_id.to_owned()),
+                None => app.close_doc(doc_id),
+            }
             done = true;
         }
         if ui.button(app.i18n.t("action-cancel")).clicked() {
+            app.ui.quit = None;
+            done = true;
+        }
+    });
+    done
+}
+
+/// Quit although print jobs are queued or printing? Goes away when they finish.
+fn confirm_quit(app: &mut LabelyApp, ui: &mut Ui) -> bool {
+    if !app.session.jobs().is_busy() {
+        return true;
+    }
+    ui.heading(app.i18n.t("quit-jobs-title"));
+    ui.label(app.i18n.t("quit-jobs-text"));
+    ui.add_space(8.0);
+    let mut done = false;
+    ui.horizontal(|ui| {
+        if ui.button(app.i18n.t("action-quit")).clicked() {
+            if let Some(quit) = &mut app.ui.quit {
+                quit.stop_jobs = true;
+            }
+            done = true;
+        }
+        if ui.button(app.i18n.t("action-cancel")).clicked() {
+            app.ui.quit = None;
             done = true;
         }
     });

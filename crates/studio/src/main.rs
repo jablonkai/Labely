@@ -44,6 +44,9 @@ fn parse_args() -> Result<StudioOptions, String> {
     Ok(o)
 }
 
+#[cfg(target_os = "macos")]
+mod mac_menu;
+
 fn main() -> Result<(), String> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_env("LABELY_LOG"))
@@ -64,14 +67,31 @@ fn main() -> Result<(), String> {
     {
         viewport = viewport.with_icon(icon);
     }
-    let native = eframe::NativeOptions {
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut native = eframe::NativeOptions {
         viewport,
         ..Default::default()
     };
+    // winit's default menu quits on Cmd+Q without a close request, so unsaved documents
+    // would be lost. `mac_menu` replaces it with one whose Quit item asks first.
+    #[cfg(target_os = "macos")]
+    {
+        native.event_loop_builder = Some(Box::new(|builder| {
+            use winit::platform::macos::EventLoopBuilderExtMacOS as _;
+            builder.with_default_menu(false);
+        }));
+    }
     eframe::run_native(
         "Labely",
         native,
-        Box::new(move |cc| Ok(Box::new(LabelyApp::new(Some(&cc.egui_ctx), opts)))),
+        Box::new(move |cc| {
+            let app = LabelyApp::new(Some(&cc.egui_ctx), opts);
+            #[cfg(target_os = "macos")]
+            if let Err(e) = mac_menu::install(&app.i18n, &cc.egui_ctx) {
+                tracing::warn!("no application menu: {e}");
+            }
+            Ok(Box::new(app))
+        }),
     )
     .map_err(|e| e.to_string())
 }
