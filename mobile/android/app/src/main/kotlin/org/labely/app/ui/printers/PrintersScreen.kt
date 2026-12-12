@@ -39,6 +39,7 @@ import org.labely.app.R
 import org.labely.app.SIM_ADDRESS
 import org.labely.app.ble.BlePermissions
 import org.labely.app.editor.Sheet
+import org.labely.app.engine.ErrorText
 import org.labely.app.ui.Banner
 import org.labely.app.ui.Card
 import org.labely.app.ui.Group
@@ -104,8 +105,8 @@ fun PrintersScreen(state: AppState) {
             }
         }
         item { ConnectedCard(state) }
-        state.connectError?.let { (address, name, message) ->
-            item { ConnectTips(state, address, name, message) }
+        state.connectError?.let { (address, name, error) ->
+            item { ConnectTips(state, address, name, error) }
         }
 
         if (known.isNotEmpty() || extra.isNotEmpty()) {
@@ -143,14 +144,14 @@ fun PrintersScreen(state: AppState) {
 
 /** Why a connection can fail, with "Try again", as the studio's connection help. */
 @Composable
-private fun ConnectTips(state: AppState, address: String, name: String, message: String) {
+private fun ConnectTips(state: AppState, address: String, name: String, error: ErrorText) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 IconTile(Ic.Warn, Palette.amber, Palette.amberTint)
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.connect_failed, name.ifEmpty { address }), style = Type.bodyStrong)
-                    if (message.isNotEmpty()) Text(message, style = Type.caption)
+                    Text(error.text(), style = Type.caption)
                 }
                 IconButton(Ic.Close, stringResource(R.string.close), { state.connectError = null }, size = 36.dp)
             }

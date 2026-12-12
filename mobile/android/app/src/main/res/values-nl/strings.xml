@@ -606,4 +606,19 @@
         <item quantity="one">%1$d element geselecteerd</item>
         <item quantity="other">%1$d elementen geselecteerd</item>
     </plurals>
+
+    <!-- Errors, by the engine's stable error code (#101) -->
+    <string name="error_unknown_command">Onbekende opdracht</string>
+    <string name="error_bad_params">Ongeldige parameters</string>
+    <string name="error_disabled">Nu niet beschikbaar</string>
+    <string name="error_no_document">Geen document geopend</string>
+    <string name="error_not_found">Niet gevonden</string>
+    <string name="error_device_unavailable">Printer niet beschikbaar</string>
+    <string name="error_device_error">Printerfout</string>
+    <string name="error_cancelled">Geannuleerd</string>
+    <string name="error_forbidden">Niet toegestaan</string>
+    <string name="error_internal">Interne fout</string>
+    <string name="error_unknown">Er is iets misgegaan</string>
+    <string name="error_bluetooth_off">Bluetooth staat uit</string>
+    <string name="error_detail">%1$s: %2$s</string>
 </resources>

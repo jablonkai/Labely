@@ -346,7 +346,7 @@ data class JobInfo(
     val pagesDone: Int,
     val pagesTotal: Int,
     val submittedAt: String,
-    val error: String?,
+    val error: ErrorText?,
 ) {
     val finished: Boolean get() = state == "done" || state == "failed" || state == "cancelled"
 
@@ -359,7 +359,7 @@ data class JobInfo(
             pagesDone = o.optInt("pages_done"),
             pagesTotal = o.optInt("pages_total"),
             submittedAt = o.optString("submitted_at"),
-            error = o.optJSONObject("error")?.optString("message")?.ifEmpty { null },
+            error = ErrorText.of(o.optJSONObject("error")),
         )
     }
 }

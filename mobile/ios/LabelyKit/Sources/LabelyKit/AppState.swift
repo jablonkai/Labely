@@ -39,6 +39,8 @@ public struct KnownPrinter: Sendable, Equatable, Codable, Identifiable {
 /// A one-line message for the toast. The shell localises the fixed ones.
 public enum Notice: Sendable, Equatable {
     case text(String)
+    /// A failure, worded by its error code (#101).
+    case failure(ErrorText)
     case printerLost
     case calibrated
 }
@@ -58,6 +60,8 @@ public final class AppState {
     public static let scanning = "scan"
     public static let thumbDpi = 203
 
+    /// The prefix of a Bluetooth printer address.
+    private static let ble = "ble:"
     private static let scanMs = 5000
     /// Label thumbnails kept in memory; the Home rows load theirs as they come on screen.
     private static let maxLabelThumbs = 64
@@ -104,6 +108,9 @@ public final class AppState {
     public internal(set) var scanResults: [Device]?
 
     public var message: Notice?
+    /// Why Bluetooth cannot be used now, or nil when it can. The app sets it from `CoreBle`;
+    /// it explains a `device_unavailable` of a Bluetooth printer (#101).
+    @ObservationIgnored public var bluetoothProblem: @MainActor () -> BluetoothProblem? = { nil }
 
     public internal(set) var editor: EditorState?
 
@@ -438,7 +445,7 @@ public final class AppState {
         busy = Self.scanning
         return Task {
             defer { busy = nil }
-            await report {
+            await report(address: Self.ble) {
                 let r = try await engine.call("device.scan", ["timeout_ms": JSON(Self.scanMs)])
                 scanResults = (r["devices"]?.objects ?? []).compactMap(Device.from).filter { $0.address.hasPrefix("ble:") }
             }
@@ -451,11 +458,11 @@ public final class AppState {
         connectFailure = nil
         return Task {
             defer { busy = nil }
-            await report {
+            await report(address: address) {
                 do {
                     _ = try await connectNow(address, name: name)
                 } catch {
-                    connectFailure = ConnectFailure(address: address, name: name, message: error.localizedDescription)
+                    connectFailure = ConnectFailure(address: address, name: name, error: errorText(error, address: address))
                     throw error
                 }
             }
@@ -551,14 +558,22 @@ public final class AppState {
 
     // MARK: - Errors and storage
 
-    /// Run `body`; a failure becomes the toast message instead of a crash.
-    func report(_ body: () async throws -> Void) async {
+    /// Run `body`; a failure becomes the toast message instead of a crash. `address` is the
+    /// printer the body talks to (the connected one when left out), for `errorText`.
+    func report(address: String? = nil, _ body: () async throws -> Void) async {
         do {
             try await body()
         } catch is CancellationError {
         } catch {
-            message = .text(error.localizedDescription)
+            message = .failure(errorText(error, address: address ?? printer?.address))
         }
+    }
+
+    /// What failure `error` shows, by its stable error code (#101). When the call used
+    /// Bluetooth (`address` is a `ble:` one), a missing permission or a switched-off radio is
+    /// named.
+    public func errorText(_ error: any Error, address: String?) -> ErrorText {
+        ErrorText(error, bluetooth: address?.hasPrefix(Self.ble) == true ? bluetoothProblem() : nil)
     }
 
     func save<T: Encodable>(_ value: T, _ key: String) {

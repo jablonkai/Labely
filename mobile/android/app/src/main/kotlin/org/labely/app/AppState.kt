@@ -27,6 +27,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.labely.app.editor.EditorState
 import org.labely.app.editor.Units
+import org.labely.app.ble.bluetoothProblem
 import org.labely.app.ui.theme.Appearance
 import org.labely.app.engine.Detected
 import org.labely.app.engine.JobInfo
@@ -35,6 +36,7 @@ import org.labely.app.engine.Device
 import org.labely.app.engine.DeviceStatus
 import org.labely.app.engine.Doc
 import org.labely.app.engine.Engine
+import org.labely.app.engine.ErrorText
 import org.labely.app.engine.HistoryEntry
 import org.labely.app.engine.PrinterSettings
 import org.labely.app.engine.cutModes
@@ -210,8 +212,8 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     var detected by mutableStateOf<Detected?>(null)
         private set
 
-    /** The last connection that failed: address, name and the engine's message. */
-    var connectError by mutableStateOf<Triple<String, String, String>?>(null)
+    /** The last connection that failed: address, name and what went wrong. */
+    var connectError by mutableStateOf<Triple<String, String, ErrorText>?>(null)
     var templates by mutableStateOf<List<Template>>(emptyList())
         private set
     val thumbs = mutableStateMapOf<String, ImageBitmap>()
@@ -727,7 +729,7 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     fun scan() = scope.launch {
         busy = SCANNING
         try {
-            report {
+            report(BLE) {
                 val found = engine.call("device.scan", "timeout_ms" to SCAN_MS).optJSONArray("devices").objects().map(Device::from)
                 scanResults = found.filter { it.address.startsWith("ble:") }
             }
@@ -741,13 +743,11 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         connectError = null
         try {
             connectNow(address, name)
-        } catch (e: CommandFailure) {
-            // Shown with tips and "Try again" on the printers screen.
-            connectError = Triple(address, name, listOfNotNull(e.message?.ifEmpty { e.code } ?: e.code, e.hint).joinToString(" · "))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            connectError = Triple(address, name, e.message ?: e.toString())
+            // Shown with tips and "Try again" on the printers screen.
+            connectError = Triple(address, name, errorText(e, address))
         } finally {
             busy = null
         }
@@ -859,21 +859,31 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
 
     // ---- errors ----
 
-    /** Run [block]; a failure becomes the snackbar message instead of a crash. */
-    suspend fun report(block: suspend () -> Unit) {
+    /**
+     * Run [block]; a failure becomes the snackbar message instead of a crash. [address] is the
+     * printer the block talks to, for [errorText].
+     */
+    suspend fun report(address: String? = printer?.address, block: suspend () -> Unit) {
         try {
             block()
-        } catch (e: CommandFailure) {
-            message = e.message?.ifEmpty { e.code } ?: e.code
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            message = e.message ?: e.toString()
+            message = errorText(e, address).text(context)
         }
     }
 
+    /**
+     * What failure [e] shows, by its stable error code (#101). When the call used Bluetooth
+     * ([address] is a `ble:` one), a missing permission or a switched-off radio is named.
+     */
+    fun errorText(e: Throwable, address: String? = printer?.address): ErrorText =
+        ErrorText.of(e, if (address?.startsWith(BLE) == true) bluetoothProblem(context) else null)
+
     companion object {
         const val SCANNING = "scan"
+        /** The prefix of a Bluetooth printer address. */
+        private const val BLE = "ble:"
         const val THUMB_DPI = 203
         private const val SCAN_MS = 5000
         /** Label thumbnails kept in memory; the Home rows load theirs as they come on screen. */

@@ -606,4 +606,19 @@
         <item quantity="one">%1$d element selected</item>
         <item quantity="other">%1$d elements selected</item>
     </plurals>
+
+    <!-- Errors, by the engine's stable error code (#101) -->
+    <string name="error_unknown_command">Unknown command</string>
+    <string name="error_bad_params">Invalid parameters</string>
+    <string name="error_disabled">Not available now</string>
+    <string name="error_no_document">No document open</string>
+    <string name="error_not_found">Not found</string>
+    <string name="error_device_unavailable">Printer unavailable</string>
+    <string name="error_device_error">Printer error</string>
+    <string name="error_cancelled">Cancelled</string>
+    <string name="error_forbidden">Not allowed</string>
+    <string name="error_internal">Internal error</string>
+    <string name="error_unknown">Something went wrong</string>
+    <string name="error_bluetooth_off">Bluetooth is off</string>
+    <string name="error_detail">%1$s: %2$s</string>
 </resources>

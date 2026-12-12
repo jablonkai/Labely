@@ -5,7 +5,7 @@ import Foundation
 public struct ConnectFailure: Sendable, Equatable {
     public let address: String
     public let name: String
-    public let message: String
+    public let error: ErrorText
 }
 
 /// A pictogram of the engine (`icon.list`).

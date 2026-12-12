@@ -624,4 +624,19 @@
         <item quantity="many">Zaznaczono %1$d elementów</item>
         <item quantity="other">Zaznaczono %1$d elementu</item>
     </plurals>
+
+    <!-- Errors, by the engine's stable error code (#101) -->
+    <string name="error_unknown_command">Nieznane polecenie</string>
+    <string name="error_bad_params">Nieprawidłowe parametry</string>
+    <string name="error_disabled">Obecnie niedostępne</string>
+    <string name="error_no_document">Brak otwartego dokumentu</string>
+    <string name="error_not_found">Nie znaleziono</string>
+    <string name="error_device_unavailable">Drukarka niedostępna</string>
+    <string name="error_device_error">Błąd drukarki</string>
+    <string name="error_cancelled">Anulowano</string>
+    <string name="error_forbidden">Niedozwolone</string>
+    <string name="error_internal">Błąd wewnętrzny</string>
+    <string name="error_unknown">Coś poszło nie tak</string>
+    <string name="error_bluetooth_off">Bluetooth jest wyłączony</string>
+    <string name="error_detail">%1$s: %2$s</string>
 </resources>

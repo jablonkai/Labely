@@ -13,6 +13,7 @@ import android.os.Build
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import org.labely.app.engine.BluetoothProblem
 import org.labely.ffi.BleDevice
 import org.labely.ffi.BleException
 import org.labely.ffi.BleNotifySink
@@ -31,6 +32,14 @@ object BlePermissions {
     fun granted(context: Context): Boolean =
         required.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 }
+
+/** Why Bluetooth cannot be used now, or null when it can: the cause of a `device_unavailable` (#101). */
+fun bluetoothProblem(context: Context): BluetoothProblem? =
+    when {
+        !BlePermissions.granted(context) -> BluetoothProblem.DENIED
+        context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == false -> BluetoothProblem.OFF
+        else -> null
+    }
 
 /**
  * The shell's BLE stack for the engine (ADR-0025, ADR-0027). Rust calls it from its own threads

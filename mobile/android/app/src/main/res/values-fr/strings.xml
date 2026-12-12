@@ -615,4 +615,19 @@
         <item quantity="many">%1$d éléments sélectionnés</item>
         <item quantity="other">%1$d éléments sélectionnés</item>
     </plurals>
+
+    <!-- Errors, by the engine's stable error code (#101) -->
+    <string name="error_unknown_command">Commande inconnue</string>
+    <string name="error_bad_params">Paramètres non valides</string>
+    <string name="error_disabled">Indisponible pour le moment</string>
+    <string name="error_no_document">Aucun document ouvert</string>
+    <string name="error_not_found">Introuvable</string>
+    <string name="error_device_unavailable">Imprimante indisponible</string>
+    <string name="error_device_error">Erreur d’imprimante</string>
+    <string name="error_cancelled">Annulé</string>
+    <string name="error_forbidden">Non autorisé</string>
+    <string name="error_internal">Erreur interne</string>
+    <string name="error_unknown">Une erreur s’est produite</string>
+    <string name="error_bluetooth_off">Le Bluetooth est désactivé</string>
+    <string name="error_detail">%1$s : %2$s</string>
 </resources>

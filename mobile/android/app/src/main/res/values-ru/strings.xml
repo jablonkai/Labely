@@ -624,4 +624,19 @@
         <item quantity="many">Выбрано %1$d элементов</item>
         <item quantity="other">Выбрано %1$d элемента</item>
     </plurals>
+
+    <!-- Errors, by the engine's stable error code (#101) -->
+    <string name="error_unknown_command">Неизвестная команда</string>
+    <string name="error_bad_params">Недопустимые параметры</string>
+    <string name="error_disabled">Сейчас недоступно</string>
+    <string name="error_no_document">Нет открытого документа</string>
+    <string name="error_not_found">Не найдено</string>
+    <string name="error_device_unavailable">Принтер недоступен</string>
+    <string name="error_device_error">Ошибка принтера</string>
+    <string name="error_cancelled">Отменено</string>
+    <string name="error_forbidden">Не разрешено</string>
+    <string name="error_internal">Внутренняя ошибка</string>
+    <string name="error_unknown">Что-то пошло не так</string>
+    <string name="error_bluetooth_off">Bluetooth выключен</string>
+    <string name="error_detail">%1$s: %2$s</string>
 </resources>

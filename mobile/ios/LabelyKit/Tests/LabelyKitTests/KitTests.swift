@@ -171,11 +171,13 @@ struct StateTests {
     @Test func failuresBecomeMessages() async {
         await app.connect("sim:no.such_model", name: "").value
         #expect(app.printer == nil)
-        guard case .text(let m) = app.message else {
+        guard case .failure(let e) = app.message else {
             Testing.Issue.record("no message: \(String(describing: app.message))")
             return
         }
-        #expect(!m.isEmpty)
+        // Worded by the engine's error code, with the same text on the connect card (#101).
+        #expect(e.title.hasPrefix("error_") && e.title != ErrorText.unknown)
+        #expect(app.connectFailure?.error == e)
     }
 }
 
