@@ -662,55 +662,26 @@ fn run_export(app: &mut LabelyApp, f: &ExportForm, records: usize) -> bool {
     ok
 }
 
-/// Record numbers picked by a `1,3,5-7` list (1-based, within `1..=n`); empty means all.
-pub fn parse_records(spec: &str, n: usize) -> Vec<usize> {
-    let spec = spec.trim();
-    if spec.is_empty() {
-        return (1..=n).collect();
-    }
-    let mut out = Vec::new();
-    for part in spec.split(',') {
-        let part = part.trim();
-        let (a, b) = match part.split_once('-') {
-            Some((a, b)) => (a.trim().parse().ok(), b.trim().parse().ok()),
-            None => {
-                let v = part.parse().ok();
-                (v, v)
-            }
-        };
-        if let (Some(a), Some(b)) = (a, b) {
-            for r in a..=b {
-                if (1..=n).contains(&r) {
-                    out.push(r);
-                }
-            }
-        }
-    }
-    out
-}
-
-/// How many labels the form prints for `doc`.
-fn total_labels(doc: &labely_core::Document, form: &PrintForm) -> u64 {
+/// How many labels the form prints for `doc`, or why `print.submit` would refuse the records.
+/// The records are read by core's parser, so the count is the one the job will have.
+fn total_labels(doc: &labely_core::Document, form: &PrintForm) -> Result<u64, String> {
     let copies = u64::from(form.copies.max(1));
-    match &doc.data {
-        Some(d) => {
-            let picked = parse_records(&form.records, d.rows.len());
-            if form.copies_column.is_empty() {
-                picked.len() as u64 * copies
-            } else {
-                let col = d.columns.iter().position(|c| *c == form.copies_column);
-                picked
-                    .iter()
-                    .map(|r| {
-                        col.and_then(|c| d.rows.get(r - 1).and_then(|row| row.get(c)))
-                            .and_then(|v| v.trim().parse::<u64>().ok())
-                            .unwrap_or(1)
-                    })
-                    .sum()
-            }
-        }
-        None => u64::from(form.count.max(1)) * copies,
+    let Some(d) = &doc.data else {
+        return Ok(u64::from(form.count.max(1)) * copies);
+    };
+    let picked = labely_core::commands::parse_records(&form.records, d.rows.len())?;
+    if form.copies_column.is_empty() {
+        return Ok(picked.len() as u64 * copies);
     }
+    let col = d.columns.iter().position(|c| *c == form.copies_column);
+    Ok(picked
+        .iter()
+        .map(|r| {
+            col.and_then(|c| d.rows.get(*r).and_then(|row| row.get(c)))
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .unwrap_or(1)
+        })
+        .sum())
 }
 
 /// Muted caption above a field.
@@ -1033,11 +1004,19 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
                             .desired_width(f32::INFINITY),
                     )
                     .labelled_by(l);
-                    ui.label(
-                        RichText::new(app.i18n.t("print-records-hint"))
-                            .size(11.5)
-                            .color(theme::pal().muted),
-                    );
+                    // Core's reason when it would refuse the records, else the hint.
+                    match doc.as_ref().map(|d| total_labels(d, &form)) {
+                        Some(Err(e)) => {
+                            ui.label(RichText::new(e).size(11.5).color(theme::pal().red));
+                        }
+                        _ => {
+                            ui.label(
+                                RichText::new(app.i18n.t("print-records-hint"))
+                                    .size(11.5)
+                                    .color(theme::pal().muted),
+                            );
+                        }
+                    }
                 }
                 if device
                     .and_then(|d| d.model.as_ref())
@@ -1096,7 +1075,10 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
                         ui.checkbox(&mut form.rotate_180, app.i18n.t("print-rotate-180"));
                     });
                 // Check summary and the labels count.
-                let total = doc.as_ref().map_or(0, |d| total_labels(d, &form));
+                let total = doc
+                    .as_ref()
+                    .and_then(|d| total_labels(d, &form).ok())
+                    .unwrap_or(0);
                 let issues = app
                     .ui
                     .check
@@ -1150,7 +1132,10 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
     ui.add_space(10.0);
     ui.separator();
     ui.add_space(4.0);
-    let total = doc.as_ref().map_or(0, |d| total_labels(d, &form));
+    // `None` when core would refuse the records: nothing to print then.
+    let total = doc
+        .as_ref()
+        .map_or(Some(0), |d| total_labels(d, &form).ok());
     ui.horizontal(|ui| {
         icons::show(ui, "sparkle", 14.0, theme::pal().muted);
         let note = if app.ui.allow_agent_print {
@@ -1164,14 +1149,16 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
                 .color(theme::pal().muted),
         );
         theme::trailing(ui, |ui| {
-            let label = app
-                .i18n
-                .t_args("action-print-n", &[("count", Arg::Num(total as f64))]);
+            let label = app.i18n.t_args(
+                "action-print-n",
+                &[("count", Arg::Num(total.unwrap_or(0) as f64))],
+            );
             // No printer, no print; and one print per click while the printer connects.
             let connecting = app.devices.connecting_to_print();
             let has_printer = !form.address.trim().is_empty() && !connecting;
+            let can_print = has_printer && total.is_some();
             let print = ui
-                .add_enabled_ui(has_printer, |ui| {
+                .add_enabled_ui(can_print, |ui| {
                     icons::text_button(
                         ui,
                         "printer",
@@ -1182,7 +1169,7 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
                     )
                 })
                 .inner;
-            if has_printer && print.clicked() && submit(app, &form, &connected) {
+            if can_print && print.clicked() && submit(app, &form, &connected) {
                 close = true;
             }
             if icons::text_button(
@@ -1457,8 +1444,6 @@ fn print_preview(app: &LabelyApp, ui: &mut Ui, form: &PrintForm, area: egui::Rec
 
 #[cfg(test)]
 mod tests {
-    use super::parse_records;
-
     #[test]
     fn export_targets() {
         let f = super::ExportForm {
@@ -1484,10 +1469,38 @@ mod tests {
         assert_eq!(f.target(None), "/x/Tag.pdf");
     }
 
+    /// The count is core's: open ranges, `all`, en dashes and reversed ranges count, and what
+    /// core refuses is an error and not zero labels.
     #[test]
-    fn record_lists() {
-        assert_eq!(parse_records("", 3), vec![1, 2, 3]);
-        assert_eq!(parse_records("1,3-4, 9", 5), vec![1, 3, 4]);
-        assert_eq!(parse_records("x", 5), Vec::<usize>::new());
+    fn label_count_follows_core() {
+        let mut doc = labely_core::Document::new("Count", labely_core::LabelSpec::default());
+        doc.data = Some(labely_core::document::DataSource {
+            origin: None,
+            columns: vec!["n".into()],
+            rows: (1..=100).map(|r| vec![r.to_string()]).collect(),
+        });
+        let count = |records: &str| {
+            let form = super::PrintForm {
+                records: records.into(),
+                ..Default::default()
+            };
+            super::total_labels(&doc, &form)
+        };
+        assert_eq!(count(""), Ok(100));
+        assert_eq!(count("all"), Ok(100));
+        assert_eq!(count("5-"), Ok(96));
+        assert_eq!(count("5–7"), Ok(3));
+        assert_eq!(count("7-5"), Ok(3));
+        assert_eq!(count("1,3-4"), Ok(3));
+        assert!(count("101").is_err());
+        assert!(count("0").is_err());
+        assert!(count("x").is_err());
+        // Copies from a column are read from the picked rows.
+        let form = super::PrintForm {
+            records: "99-".into(),
+            copies_column: "n".into(),
+            ..Default::default()
+        };
+        assert_eq!(super::total_labels(&doc, &form), Ok(199));
     }
 }
