@@ -54,6 +54,18 @@ impl HeartbeatType {
             Self::Advanced2 => cmd::HEARTBEAT_ADV2,
         }
     }
+
+    /// Every reply code Labely accepts for this request, [`Self::response_cmd`] first
+    /// (docs/protocol.md §9). For an advanced-2 request the advanced-1 reply is
+    /// accepted too (a Labely assumption): both carry the status fields.
+    pub fn accepted_replies(self) -> &'static [u8] {
+        match self {
+            Self::Advanced1 => &[cmd::HEARTBEAT_ADV1],
+            Self::Basic => &[cmd::HEARTBEAT_BASIC],
+            Self::PrinterInfo => &[cmd::HEARTBEAT_INFO],
+            Self::Advanced2 => &[cmd::HEARTBEAT_ADV2, cmd::HEARTBEAT_ADV1],
+        }
+    }
 }
 
 /// Label (media) type for SetLabelType (0x23), docs/protocol.md §8.

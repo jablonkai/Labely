@@ -6,7 +6,7 @@ use thiserror::Error;
 
 use super::Packet;
 use super::cmd;
-use super::request::InfoType;
+use super::request::{InfoType, SoundKind};
 
 /// Parse failures.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -19,6 +19,8 @@ pub enum ParseError {
     Printer(PrinterError),
     #[error("printer does not support command")]
     NotSupported,
+    #[error("sound reply is for kind {got}, expected kind {expected}")]
+    UnexpectedSoundKind { expected: u8, got: u8 },
 }
 
 /// Turn generic error / not-supported replies into errors and check the reply code.
@@ -132,10 +134,24 @@ pub fn auto_off(p: &Packet) -> Result<u8, ParseError> {
     Ok(p.payload[0])
 }
 
-/// Sound setting reply (0x68): `[mode, kind, on]`.
-pub fn sound(p: &Packet) -> Result<bool, ParseError> {
+/// Whether the sound reply `p` (0x68) can answer a request for `kind`: its kind byte is
+/// `kind` (docs/protocol.md §2, 58/68 row). A reply too short to have a kind byte cannot
+/// be told apart, so it counts as an answer; so does any other command.
+pub fn sound_answers(p: &Packet, kind: SoundKind) -> bool {
+    p.cmd != cmd::SOUND_RESP || p.payload.get(1).is_none_or(|k| *k == kind as u8)
+}
+
+/// State of the `kind` sound from a sound setting reply (0x68): `[mode, kind, on]`. A
+/// reply for the other kind is an error, not this sound's state.
+pub fn sound(p: &Packet, kind: SoundKind) -> Result<bool, ParseError> {
     check(p, cmd::SOUND_RESP)?;
     need(p, 3)?;
+    if p.payload[1] != kind as u8 {
+        return Err(ParseError::UnexpectedSoundKind {
+            expected: kind as u8,
+            got: p.payload[1],
+        });
+    }
     Ok(p.payload[2] != 0)
 }
 
@@ -412,12 +428,66 @@ mod tests {
     fn settings_replies() {
         assert_eq!(auto_off(&pk(0x47, &[3])).unwrap(), 3);
         assert!(auto_off(&pk(0x47, &[])).is_err());
-        assert!(sound(&pk(0x68, &[2, 2, 1])).unwrap());
-        assert!(!sound(&pk(0x68, &[2, 1, 0])).unwrap());
+        assert!(sound(&pk(0x68, &[2, 2, 1]), SoundKind::Power).unwrap());
+        assert!(!sound(&pk(0x68, &[2, 1, 0]), SoundKind::Bluetooth).unwrap());
         assert!(matches!(
-            sound(&pk(cmd::NOT_SUPPORTED, &[])),
+            sound(&pk(cmd::NOT_SUPPORTED, &[]), SoundKind::Power),
             Err(ParseError::NotSupported)
         ));
+    }
+
+    // protocol.md §2, 58/68 row: byte 1 is taken to name the sound the reply is about.
+    #[test]
+    fn sound_reply_of_the_other_kind_is_not_the_answer() {
+        let power_on = pk(0x68, &[2, 2, 1]);
+        assert_eq!(
+            sound(&power_on, SoundKind::Bluetooth),
+            Err(ParseError::UnexpectedSoundKind {
+                expected: 1,
+                got: 2
+            })
+        );
+        assert!(sound_answers(&power_on, SoundKind::Power));
+        assert!(!sound_answers(&power_on, SoundKind::Bluetooth));
+        // The reply to a set names its sound too.
+        assert!(!sound_answers(&pk(0x68, &[1, 1, 0]), SoundKind::Power));
+        // No kind byte: it cannot be told apart, and the parser reports it as too short.
+        assert!(sound_answers(&pk(0x68, &[1]), SoundKind::Power));
+        assert!(matches!(
+            sound(&pk(0x68, &[1]), SoundKind::Power),
+            Err(ParseError::TooShort { .. })
+        ));
+        // Generic replies and other commands are not judged here.
+        assert!(sound_answers(&pk(cmd::ERROR, &[1]), SoundKind::Power));
+        assert!(sound_answers(
+            &pk(cmd::NOT_SUPPORTED, &[]),
+            SoundKind::Power
+        ));
+    }
+
+    // protocol.md §9: for a type 4 request Labely accepts D9, or the type 1 reply DD.
+    #[test]
+    fn heartbeat_requests_and_their_accepted_replies() {
+        use super::super::request::HeartbeatType;
+        assert_eq!(HeartbeatType::Advanced1.accepted_replies(), [0xDD]);
+        assert_eq!(HeartbeatType::Advanced2.accepted_replies(), [0xD9, 0xDD]);
+        assert_eq!(HeartbeatType::Basic.accepted_replies(), [0xDE]);
+        assert_eq!(HeartbeatType::PrinterInfo.accepted_replies(), [0xDF]);
+        for kind in [
+            HeartbeatType::Advanced1,
+            HeartbeatType::Basic,
+            HeartbeatType::PrinterInfo,
+            HeartbeatType::Advanced2,
+        ] {
+            assert_eq!(kind.accepted_replies()[0], kind.response_cmd());
+        }
+        // Both accepted replies of a type 4 request parse.
+        let adv2 = heartbeat(&pk(0xD9, &[0, 0, 4, 30, 0, 0, 1, 0, 0]), false).unwrap();
+        assert_eq!(adv2.battery_percent, Some(100));
+        let mut b = [0u8; 13];
+        b[10] = 2;
+        let adv1 = heartbeat(&pk(0xDD, &b), false).unwrap();
+        assert_eq!(adv1.battery_percent, Some(50));
     }
 
     #[test]

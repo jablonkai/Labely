@@ -156,26 +156,43 @@ impl NiimbotDriver {
         self.transport.send(&bytes).map_err(io_err)
     }
 
-    /// Wait for a reply with command `expect` (or a generic error / not-supported reply).
-    fn wait_for(&mut self, expect: u8, timeout: Duration) -> Result<Packet, DeviceError> {
+    /// Wait for a reply with one of the commands in `accept` (or a generic error /
+    /// not-supported reply). Any other packet is skipped: it is unsolicited, or the late
+    /// reply of an earlier request (protocol.md §1).
+    fn wait_for(&mut self, accept: &[u8], timeout: Duration) -> Result<Packet, DeviceError> {
+        self.wait_where(accept, timeout, |_| true)
+    }
+
+    /// As [`Self::wait_for`], but a reply with an accepted command is also skipped unless
+    /// `answers` says it is the answer to this request.
+    fn wait_where(
+        &mut self,
+        accept: &[u8],
+        timeout: Duration,
+        answers: impl Fn(&Packet) -> bool,
+    ) -> Result<Packet, DeviceError> {
         let deadline = Instant::now() + timeout;
         loop {
             while let Some(res) = self.decoder.next_packet() {
                 match res {
-                    Ok(p)
-                        if (p.cmd == expect && expect != cmd::PAGE_INDEX)
-                            || p.cmd == cmd::ERROR
-                            || p.cmd == cmd::NOT_SUPPORTED =>
-                    {
+                    Ok(p) if p.cmd == cmd::ERROR || p.cmd == cmd::NOT_SUPPORTED => {
                         trace!(rx = p.cmd, "niimbot rx");
                         return Ok(p);
                     }
                     // The old D11 task counts pages this way; a report can come at any time.
-                    Ok(p) if p.cmd == cmd::PAGE_INDEX && p.payload.len() >= 2 => {
-                        self.page_index = u16::from_be_bytes([p.payload[0], p.payload[1]]);
-                        if expect == cmd::PAGE_INDEX {
-                            return Ok(p);
+                    Ok(p) if p.cmd == cmd::PAGE_INDEX => {
+                        if p.payload.len() >= 2 {
+                            self.page_index = u16::from_be_bytes([p.payload[0], p.payload[1]]);
+                            if accept.contains(&cmd::PAGE_INDEX) {
+                                return Ok(p);
+                            }
+                        } else {
+                            debug!(cmd = p.cmd, "ignoring unsolicited packet");
                         }
+                    }
+                    Ok(p) if accept.contains(&p.cmd) && answers(&p) => {
+                        trace!(rx = p.cmd, "niimbot rx");
+                        return Ok(p);
                     }
                     Ok(p) => debug!(cmd = p.cmd, "ignoring unsolicited packet"),
                     Err(e) => debug!(%e, "dropping corrupt frame"),
@@ -183,6 +200,7 @@ impl NiimbotDriver {
             }
             let now = Instant::now();
             if now >= deadline {
+                let expect = accept.first().copied().unwrap_or(0);
                 return Err(DeviceError::Timeout(format!("no reply 0x{expect:02X}")));
             }
             if let Some(bytes) = self.transport.recv(deadline - now).map_err(io_err)? {
@@ -193,7 +211,7 @@ impl NiimbotDriver {
 
     fn exchange(&mut self, packet: &Packet, expect: u8) -> Result<Packet, DeviceError> {
         self.send(packet)?;
-        self.wait_for(expect, REPLY_TIMEOUT)
+        self.wait_for(&[expect], REPLY_TIMEOUT)
     }
 
     fn drain_input(&mut self) {
@@ -211,8 +229,19 @@ impl NiimbotDriver {
         expect: u8,
         parse: impl Fn(&Packet) -> Result<T, ParseError>,
     ) -> Result<Option<T>, DeviceError> {
+        self.try_read_where(packet, expect, |_| true, parse)
+    }
+
+    /// As [`Self::try_read`], with the replies `answers` rejects skipped.
+    fn try_read_where<T>(
+        &mut self,
+        packet: &Packet,
+        expect: u8,
+        answers: impl Fn(&Packet) -> bool,
+        parse: impl Fn(&Packet) -> Result<T, ParseError>,
+    ) -> Result<Option<T>, DeviceError> {
         self.send(packet)?;
-        match self.wait_for(expect, SETTING_TIMEOUT) {
+        match self.wait_where(&[expect], SETTING_TIMEOUT, answers) {
             Ok(p) => match parse(&p) {
                 Ok(v) => Ok(Some(v)),
                 Err(e) => {
@@ -435,10 +464,12 @@ impl NiimbotDriver {
                             .checked_sub(last_progress.elapsed())
                             .filter(|left| !left.is_zero())
                             .ok_or_else(stalled)?;
-                        let reply = self.wait_for(cmd::PAGE_INDEX, left).map_err(|e| match e {
-                            DeviceError::Timeout(_) => stalled(),
-                            other => other,
-                        })?;
+                        let reply =
+                            self.wait_for(&[cmd::PAGE_INDEX], left)
+                                .map_err(|e| match e {
+                                    DeviceError::Timeout(_) => stalled(),
+                                    other => other,
+                                })?;
                         response::check(&reply, cmd::PAGE_INDEX).map_err(parse_err)?;
                         if self.page_index > page {
                             page = self.page_index;
@@ -612,8 +643,11 @@ impl Driver for NiimbotDriver {
             HeartbeatType::Advanced1
         };
         let inverted = self.model_code.is_some_and(|c| LID_INVERTED.contains(&c));
-        let reply = self.exchange(&request::heartbeat(kind), kind.response_cmd())?;
-        // Some firmware answers type 4 with the type 1 reply; accept either.
+        // A reply left over from an earlier request must not shift every later answer.
+        self.drain_input();
+        self.send(&request::heartbeat(kind))?;
+        // For a type 4 request Labely accepts D9 or the type 1 reply DD (protocol.md §9).
+        let reply = self.wait_for(kind.accepted_replies(), REPLY_TIMEOUT)?;
         let hb = response::heartbeat(&reply, inverted).map_err(parse_err)?;
         let paper = if self.model.as_ref().is_none_or(|m| m.rfid) {
             match self.exchange(&request::rfid_info(), cmd::RFID_INFO_RESP) {
@@ -700,7 +734,7 @@ impl Driver for NiimbotDriver {
     fn calibrate(&mut self, media: MediaType) -> Result<(), DeviceError> {
         self.drain_input();
         self.send(&request::calibrate(label_type(media)))?;
-        let reply = self.wait_for(cmd::CALIBRATE_RESP, CALIBRATE_TIMEOUT)?;
+        let reply = self.wait_for(&[cmd::CALIBRATE_RESP], CALIBRATE_TIMEOUT)?;
         match response::check(&reply, cmd::CALIBRATE_RESP) {
             Ok(p) => {
                 debug!(payload = ?p.payload, "calibration done");
@@ -720,16 +754,18 @@ impl Driver for NiimbotDriver {
             InfoType::AutoOff.response_cmd(),
             response::auto_off,
         )?;
-        let sound_power = self.try_read(
-            &request::sound_get(SoundKind::Power),
-            cmd::SOUND_RESP,
-            response::sound,
-        )?;
-        let sound_bluetooth = self.try_read(
-            &request::sound_get(SoundKind::Bluetooth),
-            cmd::SOUND_RESP,
-            response::sound,
-        )?;
+        // Both sounds answer with 0x68: byte 1 is taken to be the kind, so the late
+        // reply for one sound is not read as the other's (protocol.md §2, 58/68 row).
+        let mut sound = |kind| {
+            self.try_read_where(
+                &request::sound_get(kind),
+                cmd::SOUND_RESP,
+                |p| response::sound_answers(p, kind),
+                |p| response::sound(p, kind),
+            )
+        };
+        let sound_power = sound(SoundKind::Power)?;
+        let sound_bluetooth = sound(SoundKind::Bluetooth)?;
         Ok(DeviceSettings {
             auto_off_level: auto_off_level.filter(|l| request::AUTO_OFF_LEVELS.contains(l)),
             sound_power,
@@ -756,7 +792,10 @@ impl Driver for NiimbotDriver {
             (SoundKind::Bluetooth, patch.sound_bluetooth),
         ] {
             if let Some(on) = value {
-                let reply = self.exchange(&request::sound_set(kind, on), cmd::SOUND_RESP)?;
+                self.send(&request::sound_set(kind, on))?;
+                let reply = self.wait_where(&[cmd::SOUND_RESP], REPLY_TIMEOUT, |p| {
+                    response::sound_answers(p, kind)
+                })?;
                 match response::check(&reply, cmd::SOUND_RESP) {
                     Ok(_) => {}
                     Err(ParseError::NotSupported) => {
@@ -817,6 +856,72 @@ mod tests {
         let mut drv = NiimbotDriver::new(Box::new(transport));
         drv.connect().unwrap();
         drv
+    }
+
+    /// A driver on a bare link, with `replies` already sent by the printer.
+    fn with_replies(replies: &[(u8, &[u8])]) -> NiimbotDriver {
+        let (host, peer) = labely_transport::memory::MemoryTransport::pair("raw", 128);
+        for (cmd, payload) in replies {
+            let packet = Packet::new(*cmd, payload.to_vec()).unwrap();
+            peer.tx.send(packet.encode()).unwrap();
+        }
+        // The link stays open for the test: the peer is never dropped.
+        std::mem::forget(peer);
+        NiimbotDriver::new(Box::new(host))
+    }
+
+    const SHORT: Duration = Duration::from_millis(200);
+
+    // protocol.md §1: the late reply of another command is skipped, not taken as the answer.
+    #[test]
+    fn wait_skips_the_late_reply_of_another_command() {
+        let mut drv = with_replies(&[
+            (cmd::HEARTBEAT_ADV1, &[0; 13]),
+            (cmd::SOUND_RESP, &[2, 2, 1]),
+            (cmd::RFID_INFO_RESP, &[0]),
+        ]);
+        let reply = drv.wait_for(&[cmd::RFID_INFO_RESP], SHORT).unwrap();
+        assert_eq!(reply.cmd, cmd::RFID_INFO_RESP);
+        // Nothing but skipped packets: the wait times out and names the expected reply.
+        let mut drv = with_replies(&[(cmd::HEARTBEAT_ADV1, &[0; 13])]);
+        assert_eq!(
+            drv.wait_for(&[cmd::HEARTBEAT_ADV2], SHORT),
+            Err(DeviceError::Timeout("no reply 0xD9".into()))
+        );
+    }
+
+    #[test]
+    fn wait_takes_any_accepted_command_and_the_generic_replies() {
+        let accept = HeartbeatType::Advanced2.accepted_replies();
+        for code in [cmd::HEARTBEAT_ADV2, cmd::HEARTBEAT_ADV1] {
+            let mut drv = with_replies(&[(cmd::RFID_INFO_RESP, &[0]), (code, &[0; 13])]);
+            assert_eq!(drv.wait_for(accept, SHORT).unwrap().cmd, code);
+        }
+        for code in [cmd::ERROR, cmd::NOT_SUPPORTED] {
+            let mut drv = with_replies(&[(code, &[1]), (cmd::HEARTBEAT_ADV2, &[0; 9])]);
+            assert_eq!(drv.wait_for(accept, SHORT).unwrap().cmd, code);
+        }
+    }
+
+    // protocol.md §1: a sound reply for the other kind is a late reply, and is skipped.
+    #[test]
+    fn wait_matches_a_sound_reply_by_its_kind() {
+        let mut drv = with_replies(&[(cmd::SOUND_RESP, &[2, 2, 0]), (cmd::SOUND_RESP, &[2, 1, 1])]);
+        let kind = SoundKind::Bluetooth;
+        let reply = drv
+            .wait_where(&[cmd::SOUND_RESP], SHORT, |p| {
+                response::sound_answers(p, kind)
+            })
+            .unwrap();
+        assert_eq!(response::sound(&reply, kind), Ok(true));
+    }
+
+    // An unsolicited page index is recorded while another reply is awaited.
+    #[test]
+    fn wait_records_a_page_index_on_the_way() {
+        let mut drv = with_replies(&[(cmd::PAGE_INDEX, &[0, 3]), (cmd::PAGE_END_RESP, &[1])]);
+        let reply = drv.wait_for(&[cmd::PAGE_END_RESP], SHORT).unwrap();
+        assert_eq!((reply.cmd, drv.page_index), (cmd::PAGE_END_RESP, 3));
     }
 
     // protocol.md §5.4: a page whose print percentage still moves is not stalled, however
