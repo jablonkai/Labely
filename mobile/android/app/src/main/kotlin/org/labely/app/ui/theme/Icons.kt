@@ -115,6 +115,10 @@ enum class Ic(val path: String) {
     }
 }
 
+/**
+ * A decorative glyph: it has no content description, so the control around it carries the label
+ * (its text, or the `label` of `IconButton` and `Toggle`).
+ */
 @Composable
 fun LIcon(icon: Ic, tint: Color = Palette.text2, size: Dp = 22.dp, @Suppress("ModifierParameter") modifier: Modifier = Modifier) {
     Icon(icon.vector, contentDescription = null, tint = tint, modifier = modifier.size(size))

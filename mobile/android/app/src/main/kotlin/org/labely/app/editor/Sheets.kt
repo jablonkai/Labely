@@ -162,8 +162,8 @@ fun LayersSheet(ed: EditorState, onDismiss: () -> Unit) {
                         },
                         leading = { if (on) IconTile(kindIcon(e.type)) else IconTile(kindIcon(e.type), Palette.text2, Palette.bg) },
                     ) {
-                        IconButton(if (e.locked) Ic.Lock else Ic.Unlock, { ed.lock(listOf(e.id), !e.locked) }, if (e.locked) Palette.primary else Palette.muted, size = 36.dp)
-                        IconButton(if (e.hidden) Ic.EyeOff else Ic.Eye, { ed.setHidden(listOf(e.id), !e.hidden) }, if (e.hidden) Palette.primary else Palette.muted, size = 36.dp)
+                        IconButton(if (e.locked) Ic.Lock else Ic.Unlock, stringResource(if (e.locked) R.string.unlock else R.string.lock), { ed.lock(listOf(e.id), !e.locked) }, if (e.locked) Palette.primary else Palette.muted, size = 36.dp)
+                        IconButton(if (e.hidden) Ic.EyeOff else Ic.Eye, stringResource(if (e.hidden) R.string.show else R.string.hide), { ed.setHidden(listOf(e.id), !e.hidden) }, if (e.hidden) Palette.primary else Palette.muted, size = 36.dp)
                     }
                 }
             }
@@ -312,7 +312,7 @@ fun SaveTemplateDialog(initial: String, folders: List<String>, exists: (String, 
                     Box {
                         OutlinedTextField(
                             folder.ifEmpty { stringResource(R.string.folder_default) }, {}, readOnly = true, singleLine = true, label = { Text(stringResource(R.string.folder)) },
-                            trailingIcon = { IconButton(Ic.ChevDown, { menu = true }, size = 36.dp) },
+                            trailingIcon = { IconButton(Ic.ChevDown, stringResource(R.string.folder), { menu = true }, size = 36.dp) },
                         )
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem({ Text(stringResource(R.string.folder_default)) }, { folder = ""; menu = false; asked = false })

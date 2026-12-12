@@ -154,7 +154,7 @@ fun PaperSheet(ed: EditorState, onDismiss: () -> Unit) {
                 ) {
                     if (loose != null || p.barcodes.isNotEmpty() || p.custom) {
                         Box {
-                            IconButton(Ic.More, { menu = true }, size = 36.dp)
+                            IconButton(Ic.More, stringResource(R.string.more), { menu = true }, size = 36.dp)
                             DropdownMenu(menu, { menu = false }) {
                                 if (loose != null) {
                                     DropdownMenuItem({ Text(stringResource(R.string.paper_link_loaded)) }, { menu = false; change("paper.link", "barcode" to loose, "id" to p.id) })

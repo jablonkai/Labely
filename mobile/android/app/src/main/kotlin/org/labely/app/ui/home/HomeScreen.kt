@@ -135,7 +135,7 @@ fun HomeScreen(state: AppState, onNewLabel: () -> Unit, onOpenFile: () -> Unit) 
                         }
                         Box {
                             var menu by remember(r.path) { mutableStateOf(false) }
-                            IconButton(Ic.More, { menu = true }, size = 36.dp)
+                            IconButton(Ic.More, stringResource(R.string.more), { menu = true }, size = 36.dp)
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem({ Text(stringResource(R.string.duplicate)) }, { menu = false; state.duplicateRecent(r, copyName.format(r.name)) })
                                 DropdownMenuItem({ Text(stringResource(R.string.rename)) }, { menu = false; renaming = r })

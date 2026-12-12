@@ -72,8 +72,8 @@ fun CodeSheet(ed: EditorState, id: Long, onBinding: () -> Unit, onDismiss: () ->
             stringResource(R.string.data_hint),
             trailing = {
                 Row {
-                    IconButton(Ic.Scan, { scanning = true }, Palette.muted)
-                    if (ed.data != null || bound != null) IconButton(Ic.Link, onBinding, if (bound != null) Palette.primary else Palette.muted)
+                    IconButton(Ic.Scan, stringResource(R.string.scan_add), { scanning = true }, Palette.muted)
+                    if (ed.data != null || bound != null) IconButton(Ic.Link, stringResource(R.string.binding), onBinding, if (bound != null) Palette.primary else Palette.muted)
                 }
             },
         ) { apply(symbology, it) }

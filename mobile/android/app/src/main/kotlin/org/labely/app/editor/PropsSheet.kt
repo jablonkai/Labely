@@ -181,19 +181,19 @@ private fun TextProperties(ed: EditorState, e: Element, onBinding: () -> Unit, o
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SizeStepper(e.fontSizePt) { ed.setProps(e.id, "font_size_pt" to it) }
         Box(Modifier.weight(1f))
-        Toggle(Ic.Bold, e.bold) { ed.setProps(e.id, "bold" to !e.bold) }
-        Toggle(Ic.Italic, e.italic) { ed.setProps(e.id, "italic" to !e.italic) }
-        Toggle(Ic.Underline, e.underline) { ed.setProps(e.id, "underline" to !e.underline) }
+        Toggle(Ic.Bold, stringResource(R.string.bold), e.bold) { ed.setProps(e.id, "bold" to !e.bold) }
+        Toggle(Ic.Italic, stringResource(R.string.italic), e.italic) { ed.setProps(e.id, "italic" to !e.italic) }
+        Toggle(Ic.Underline, stringResource(R.string.underline), e.underline) { ed.setProps(e.id, "underline" to !e.underline) }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Toggle(Ic.TLeft, e.align == "left") { ed.setProps(e.id, "align" to "left") }
-        Toggle(Ic.TCenter, e.align == "center") { ed.setProps(e.id, "align" to "center") }
-        Toggle(Ic.TRight, e.align == "right") { ed.setProps(e.id, "align" to "right") }
-        Toggle(Ic.Justify, e.align == "justify") { ed.setProps(e.id, "align" to "justify") }
+        Toggle(Ic.TLeft, stringResource(R.string.align_left), e.align == "left") { ed.setProps(e.id, "align" to "left") }
+        Toggle(Ic.TCenter, stringResource(R.string.align_center), e.align == "center") { ed.setProps(e.id, "align" to "center") }
+        Toggle(Ic.TRight, stringResource(R.string.align_right), e.align == "right") { ed.setProps(e.id, "align" to "right") }
+        Toggle(Ic.Justify, stringResource(R.string.align_justify), e.align == "justify") { ed.setProps(e.id, "align" to "justify") }
         Box(Modifier.weight(1f))
-        Toggle(Ic.AlignTop, e.valign == "top") { ed.setProps(e.id, "valign" to "top") }
-        Toggle(Ic.AlignMiddle, e.valign == "middle") { ed.setProps(e.id, "valign" to "middle") }
-        Toggle(Ic.AlignBottom, e.valign == "bottom") { ed.setProps(e.id, "valign" to "bottom") }
+        Toggle(Ic.AlignTop, stringResource(R.string.align_top), e.valign == "top") { ed.setProps(e.id, "valign" to "top") }
+        Toggle(Ic.AlignMiddle, stringResource(R.string.align_middle), e.valign == "middle") { ed.setProps(e.id, "valign" to "middle") }
+        Toggle(Ic.AlignBottom, stringResource(R.string.align_bottom), e.valign == "bottom") { ed.setProps(e.id, "valign" to "bottom") }
     }
     Group {
         FontRow(ed, e, onAddFont)
@@ -253,11 +253,11 @@ private fun RichText(ed: EditorState, e: Element) {
         modifier = Modifier.fillMaxWidth().clip(shape).background(Palette.bg).border(1.dp, Palette.border, shape).padding(12.dp),
     )
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Toggle(Ic.Bold, some && bold, some) { apply { it.copy(bold = !bold) } }
-        Toggle(Ic.Italic, some && italic, some) { apply { it.copy(italic = !italic) } }
-        Toggle(Ic.Underline, some && underline, some) { apply { it.copy(underline = !underline) } }
-        Toggle(Ic.Minus, false, some) { apply { it.copy(fontSizePt = (size - 1).coerceAtLeast(4.0)) } }
-        Toggle(Ic.Plus, false, some) { apply { it.copy(fontSizePt = (size + 1).coerceAtMost(200.0)) } }
+        Toggle(Ic.Bold, stringResource(R.string.bold), some && bold, some) { apply { it.copy(bold = !bold) } }
+        Toggle(Ic.Italic, stringResource(R.string.italic), some && italic, some) { apply { it.copy(italic = !italic) } }
+        Toggle(Ic.Underline, stringResource(R.string.underline), some && underline, some) { apply { it.copy(underline = !underline) } }
+        Toggle(Ic.Minus, stringResource(R.string.range_smaller), false, some) { apply { it.copy(fontSizePt = (size - 1).coerceAtLeast(4.0)) } }
+        Toggle(Ic.Plus, stringResource(R.string.range_larger), false, some) { apply { it.copy(fontSizePt = (size + 1).coerceAtMost(200.0)) } }
         Box(Modifier.weight(1f))
         Text(
             stringResource(R.string.rich_clear),

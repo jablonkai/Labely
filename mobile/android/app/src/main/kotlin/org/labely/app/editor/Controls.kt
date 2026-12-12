@@ -39,6 +39,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,11 +59,16 @@ import org.labely.app.ui.theme.Type
 
 /** The small controls the editor's inspector and sheets are built from, in the design's style. */
 
-/** Square icon button that shows an on/off state, as Bold in M2. */
+/** Square icon button that shows an on/off state, as Bold in M2. A screen reader announces [label], the button role and the on state. */
 @Composable
-internal fun Toggle(icon: Ic, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun Toggle(icon: Ic, label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(if (on) Palette.primaryTint else Palette.bg).clickable(enabled = enabled, onClick = onClick),
+        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(if (on) Palette.primaryTint else Palette.bg).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = label
+                // Only the on state is exposed: the same control also serves plain actions, which have no state.
+                if (on) selected = true
+            },
         contentAlignment = Alignment.Center,
     ) { LIcon(icon, if (!enabled) Palette.border else if (on) Palette.primary else Palette.text2, 22.dp) }
 }

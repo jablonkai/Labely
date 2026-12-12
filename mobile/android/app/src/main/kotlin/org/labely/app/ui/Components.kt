@@ -46,6 +46,10 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -54,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import org.labely.app.R
 import org.labely.app.editor.Units
 import org.labely.app.ui.theme.Ic
 import org.labely.app.ui.theme.LIcon
@@ -126,7 +131,10 @@ fun SearchField(value: String, placeholder: String, onChange: (String) -> Unit) 
             if (value.isEmpty()) Text(placeholder, style = Type.body.copy(color = Palette.muted), maxLines = 1)
             BasicTextField(value, onChange, singleLine = true, textStyle = Type.body, cursorBrush = SolidColor(Palette.text), modifier = Modifier.fillMaxWidth())
         }
-        if (value.isNotEmpty()) LIcon(Ic.Close, Palette.muted, 16.dp, Modifier.clickable { onChange("") })
+        if (value.isNotEmpty()) {
+            val clear = stringResource(R.string.search_clear)
+            LIcon(Ic.Close, Palette.muted, 16.dp, Modifier.clickable(role = Role.Button) { onChange("") }.semantics { contentDescription = clear })
+        }
     }
 }
 
@@ -145,11 +153,12 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** Round icon button; [tint] colours the glyph, [fill] the circle. */
+/** Round icon button; [tint] colours the glyph, [fill] the circle. A screen reader announces [label] and the button role. */
 @Composable
-fun IconButton(icon: Ic, onClick: () -> Unit, tint: Color = Palette.text2, fill: Color = Color.Transparent, size: Dp = 40.dp, enabled: Boolean = true) {
+fun IconButton(icon: Ic, label: String, onClick: () -> Unit, tint: Color = Palette.text2, fill: Color = Color.Transparent, size: Dp = 40.dp, enabled: Boolean = true) {
     Box(
-        Modifier.size(size).clip(CircleShape).background(fill).clickable(enabled = enabled, onClick = onClick),
+        Modifier.size(size).clip(CircleShape).background(fill).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { LIcon(icon, if (enabled) tint else Palette.border, size * 0.55f) }
 }
@@ -223,9 +232,9 @@ fun Stepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
         Modifier.clip(RoundedCornerShape(12.dp)).background(Palette.bg).padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(Ic.Minus, onMinus, Palette.text2, size = 36.dp)
+        IconButton(Ic.Minus, stringResource(R.string.decrease), onMinus, Palette.text2, size = 36.dp)
         Text(value, style = Type.bodyStrong.copy(fontSize = 17.sp), modifier = Modifier.widthIn(min = 36.dp).padding(horizontal = 4.dp), maxLines = 1)
-        IconButton(Ic.Plus, onPlus, Palette.text2, size = 36.dp)
+        IconButton(Ic.Plus, stringResource(R.string.increase), onPlus, Palette.text2, size = 36.dp)
     }
 }
 
@@ -293,7 +302,7 @@ fun ThumbTile(image: ImageBitmap?, widthMm: Double, heightMm: Double) {
 fun SheetHeader(title: String, onClose: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = Type.title, modifier = Modifier.weight(1f))
-        IconButton(Ic.Close, onClose, Palette.text2, fill = Palette.bg, size = 36.dp)
+        IconButton(Ic.Close, stringResource(R.string.close), onClose, Palette.text2, fill = Palette.bg, size = 36.dp)
     }
 }
 

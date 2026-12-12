@@ -293,7 +293,7 @@ private fun TopBar(ed: EditorState, onClose: () -> Unit, onPrint: () -> Unit, on
     val app = ed.app
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(Ic.ChevLeft, onClose, Palette.text)
+        IconButton(Ic.ChevLeft, stringResource(R.string.back), onClose, Palette.text)
         // The title is the document menu, as the chevron in M2 shows.
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Column(
@@ -325,9 +325,9 @@ private fun TopBar(ed: EditorState, onClose: () -> Unit, onPrint: () -> Unit, on
                 item(Ic.Printer, R.string.jobs_title, action = onJobs)
             }
         }
-        IconButton(Ic.Undo, ed::undo, Palette.text2, enabled = doc.canUndo)
-        IconButton(Ic.Redo, ed::redo, Palette.text2, enabled = doc.canRedo)
-        IconButton(Ic.Printer, onPrint, Palette.primary)
+        IconButton(Ic.Undo, stringResource(R.string.undo), ed::undo, Palette.text2, enabled = doc.canUndo)
+        IconButton(Ic.Redo, stringResource(R.string.redo), ed::redo, Palette.text2, enabled = doc.canRedo)
+        IconButton(Ic.Printer, stringResource(R.string.print), onPrint, Palette.primary)
     }
 }
 
@@ -378,9 +378,9 @@ private fun Inspector(ed: EditorState, onBinding: () -> Unit, onMore: () -> Unit
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(Ic.Copy, { ed.duplicateSelection() })
-            IconButton(Ic.Trash, { ed.deleteSelection() }, Palette.red)
-            IconButton(Ic.More, onMore, Palette.primary, fill = Palette.primaryTint)
+            IconButton(Ic.Copy, stringResource(R.string.duplicate), { ed.duplicateSelection() })
+            IconButton(Ic.Trash, stringResource(R.string.delete), { ed.deleteSelection() }, Palette.red)
+            IconButton(Ic.More, stringResource(R.string.more), onMore, Palette.primary, fill = Palette.primaryTint)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LengthField("X", e.xMm, { ed.exec("element.move", "id" to e.id, "x_mm" to it, "y_mm" to e.yMm) }, Modifier.weight(1f), unit = false)
@@ -400,7 +400,7 @@ private fun Inspector(ed: EditorState, onBinding: () -> Unit, onMore: () -> Unit
             "icon" -> PickerRow(Ic.Star, e.raw.optString("icon").replace('_', ' '), null, onClick = onIcon)
             "rect", "ellipse", "line", "border" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LengthField(stringResource(R.string.prop_stroke), e.strokeMm, { ed.setProps(e.id, "stroke_mm" to it.coerceAtLeast(if (e.type == "line" || e.type == "border") 0.05 else 0.0)) }, Modifier.weight(1f))
-                if (e.type == "rect" || e.type == "ellipse") Toggle(Ic.Contrast, e.fill) { ed.setProps(e.id, "fill" to !e.fill) }
+                if (e.type == "rect" || e.type == "ellipse") Toggle(Ic.Contrast, stringResource(R.string.prop_fill), e.fill) { ed.setProps(e.id, "fill" to !e.fill) }
                 if (e.type == "border") PickerRow(Ic.Border, borderStyleName(e.raw.optString("style", "single")), null, Modifier.weight(1f), onClick = onMore)
             }
             else -> Unit
@@ -420,27 +420,27 @@ private fun MultiInspector(ed: EditorState, selected: List<Element>, onMore: () 
             Text(pluralStringResource(R.plurals.selected_count, n, n), style = Type.bodyStrong.copy(fontSize = 17.sp), maxLines = 1)
             boundsOf(selected)?.let { Text(sizeText(round1(it.width), round1(it.height)), style = Type.caption, maxLines = 1) }
         }
-        IconButton(Ic.Copy, { ed.duplicateSelection() })
-        IconButton(Ic.Trash, { ed.deleteSelection() }, Palette.red)
-        IconButton(Ic.More, onMore, Palette.primary, fill = Palette.primaryTint)
+        IconButton(Ic.Copy, stringResource(R.string.duplicate), { ed.duplicateSelection() })
+        IconButton(Ic.Trash, stringResource(R.string.delete), { ed.deleteSelection() }, Palette.red)
+        IconButton(Ic.More, stringResource(R.string.more), onMore, Palette.primary, fill = Palette.primaryTint)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Toggle(Ic.AlignLeft, false, movable) { ed.align("left") }
-        Toggle(Ic.AlignCenter, false, movable) { ed.align("center") }
-        Toggle(Ic.AlignRight, false, movable) { ed.align("right") }
-        Toggle(Ic.AlignTop, false, movable) { ed.align("top") }
-        Toggle(Ic.AlignMiddle, false, movable) { ed.align("middle") }
-        Toggle(Ic.AlignBottom, false, movable) { ed.align("bottom") }
+        Toggle(Ic.AlignLeft, stringResource(R.string.align_left), false, movable) { ed.align("left") }
+        Toggle(Ic.AlignCenter, stringResource(R.string.align_center), false, movable) { ed.align("center") }
+        Toggle(Ic.AlignRight, stringResource(R.string.align_right), false, movable) { ed.align("right") }
+        Toggle(Ic.AlignTop, stringResource(R.string.align_top), false, movable) { ed.align("top") }
+        Toggle(Ic.AlignMiddle, stringResource(R.string.align_middle), false, movable) { ed.align("middle") }
+        Toggle(Ic.AlignBottom, stringResource(R.string.align_bottom), false, movable) { ed.align("bottom") }
     }
     val allLocked = selected.all { it.locked }
     val allHidden = selected.all { it.hidden }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Toggle(Ic.DistH, false, n >= 3) { ed.distribute("horizontal") }
-        Toggle(Ic.DistV, false, n >= 3) { ed.distribute("vertical") }
-        Toggle(Ic.Group, false, n >= 2) { ed.group() }
-        Toggle(Ic.Ungroup, false, hasGroup(ids, selected)) { ed.ungroup() }
-        Toggle(if (allLocked) Ic.Lock else Ic.Unlock, allLocked) { ed.lock(ids, !allLocked) }
-        Toggle(if (allHidden) Ic.EyeOff else Ic.Eye, allHidden) { ed.setHidden(ids, !allHidden) }
+        Toggle(Ic.DistH, stringResource(R.string.distribute_h), false, n >= 3) { ed.distribute("horizontal") }
+        Toggle(Ic.DistV, stringResource(R.string.distribute_v), false, n >= 3) { ed.distribute("vertical") }
+        Toggle(Ic.Group, stringResource(R.string.group), false, n >= 2) { ed.group() }
+        Toggle(Ic.Ungroup, stringResource(R.string.ungroup), false, hasGroup(ids, selected)) { ed.ungroup() }
+        Toggle(if (allLocked) Ic.Lock else Ic.Unlock, stringResource(R.string.lock), allLocked) { ed.lock(ids, !allLocked) }
+        Toggle(if (allHidden) Ic.EyeOff else Ic.Eye, stringResource(R.string.hide), allHidden) { ed.setHidden(ids, !allHidden) }
     }
 }
 
@@ -456,14 +456,14 @@ private fun TextProps(ed: EditorState, e: Element, bound: String?, onBinding: ((
             onPlus = { ed.setProps(e.id, "font_size_pt" to (size + 1).coerceAtMost(200.0)) },
         )
         if (onBinding != null) BindingRow(bound, onBinding, Modifier.weight(1f), compact = true) else Box(Modifier.weight(1f))
-        Toggle(Ic.Bold, e.bold) { ed.setProps(e.id, "bold" to !e.bold) }
+        Toggle(Ic.Bold, stringResource(R.string.bold), e.bold) { ed.setProps(e.id, "bold" to !e.bold) }
         val (icon, next) = when (e.align) {
             "center" -> Ic.TCenter to "right"
             "right" -> Ic.TRight to "justify"
             "justify" -> Ic.Justify to "left"
             else -> Ic.TLeft to "center"
         }
-        Toggle(icon, false) { ed.setProps(e.id, "align" to next) }
+        Toggle(icon, stringResource(R.string.prop_align), false) { ed.setProps(e.id, "align" to next) }
     }
 }
 
@@ -492,7 +492,7 @@ private fun ImageProps(ed: EditorState, e: Element) {
                 }
             }
         }
-        Toggle(Ic.Contrast, e.invert) { ed.setProps(e.id, "invert" to !e.invert) }
+        Toggle(Ic.Contrast, stringResource(R.string.prop_invert), e.invert) { ed.setProps(e.id, "invert" to !e.invert) }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         var threshold by remember(e.id, e.threshold) { mutableFloatStateOf(e.threshold.toFloat()) }

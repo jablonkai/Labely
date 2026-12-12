@@ -105,9 +105,9 @@ fun PrintSheet(ed: EditorState, onDismiss: () -> Unit) {
         }
         if (records > 1) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                IconButton(Ic.ChevLeft, { ed.showRecord(ed.record - 1) }, Palette.text, size = 36.dp, enabled = ed.record > 1)
+                IconButton(Ic.ChevLeft, stringResource(R.string.record_previous), { ed.showRecord(ed.record - 1) }, Palette.text, size = 36.dp, enabled = ed.record > 1)
                 Text(stringResource(R.string.record_of, ed.record, records), style = Type.bodyStrong, modifier = Modifier.padding(horizontal = 12.dp))
-                IconButton(Ic.ChevRight, { ed.showRecord(ed.record + 1) }, Palette.text, size = 36.dp, enabled = ed.record < records)
+                IconButton(Ic.ChevRight, stringResource(R.string.record_next), { ed.showRecord(ed.record + 1) }, Palette.text, size = 36.dp, enabled = ed.record < records)
             }
         }
 

@@ -99,7 +99,7 @@ fun PrintersScreen(state: AppState) {
                 if (state.busy == AppState.SCANNING) {
                     CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
                 } else {
-                    IconButton(Ic.Search, scan, Palette.primary, fill = Palette.primaryTint, size = 52.dp)
+                    IconButton(Ic.Search, stringResource(R.string.printers_search), scan, Palette.primary, fill = Palette.primaryTint, size = 52.dp)
                 }
             }
         }
@@ -152,7 +152,7 @@ private fun ConnectTips(state: AppState, address: String, name: String, message:
                     Text(stringResource(R.string.connect_failed, name.ifEmpty { address }), style = Type.bodyStrong)
                     if (message.isNotEmpty()) Text(message, style = Type.caption)
                 }
-                IconButton(Ic.Close, { state.connectError = null }, size = 36.dp)
+                IconButton(Ic.Close, stringResource(R.string.close), { state.connectError = null }, size = 36.dp)
             }
             val tips = if (address.startsWith("tcp:")) {
                 listOf(R.string.connect_tip_power, R.string.connect_tip_network, R.string.connect_tip_address)
@@ -226,7 +226,7 @@ fun PrinterRow(state: AppState, address: String, name: String, onForget: (() -> 
                     if (address.startsWith("ble:")) connect() else state.connect(address, name)
                 },
             )
-            if (onForget != null) IconButton(Ic.Trash, onForget, Palette.muted, size = 36.dp)
+            if (onForget != null) IconButton(Ic.Trash, stringResource(R.string.printer_forget), onForget, Palette.muted, size = 36.dp)
         }
     }
 }
