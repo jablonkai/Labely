@@ -25,6 +25,22 @@ about schemas, rollback and pinned hashes more than about any one frontend.
     `.undoable(false)` for edits that should not be undone (`doc.activate` does this).
   - `CommandMeta::device` — talks to a printer; no undo, refused inside atomic batches.
   - `CommandMeta::ui` — view state only.
+- **Capability flags** (also on `CommandMeta`; the print gate, the atomic-batch refusal and
+  the detached run read them, never the id). Chain the ones that apply:
+  - `.needs_print()` — makes the printer feed or print; refused unless the policy allows
+    printing (`print.submit`, `device.calibrate`).
+  - `.side_effects()` — writes a file or a library on disk (`doc.save`, `export.*`,
+    `template.save`, `paper.add`, …); refused inside atomic batches.
+  - `.standalone()` — changes the open documents or the history itself (`doc.open`,
+    `doc.close`, `history.*`, `command.batch`); refused inside atomic batches.
+  - `.detached()` — blocks on a printer or the print queue (`print.submit`, `job.wait`,
+    `device.scan`, `device.connect`); `execute_shared` runs it on a copy of the session,
+    so it must not change session state.
+  - `touches_device` is set by `CommandMeta::device` and refuses the command inside atomic
+    batches.
+
+  Then add the id to `capability_flags_are_pinned` in `crates/core/tests/it/batch.rs`: to
+  `PLAIN` when it has no flag, else to each flag's list. The test fails until you do.
 - **Params**: snake_case with units in the name (`width_mm`, `font_size_pt`). Always take
   `#[serde(default)] doc_id: Option<String>` when the command works on a document.
 
@@ -107,9 +123,10 @@ Call it before any other work, as `export.png` does.
 - Any `Err` from `run` restores the full session state, so you can mutate first and fail
   later without leaving a half-done edit.
 - What is *not* rolled back is anything outside the session: files written, printer I/O.
-  If the new command has such a side effect, add it to `refused_in_atomic` in
-  `crates/core/src/commands/meta.rs`. Every `device` command is refused by its kind; file and
-  library writes (`doc.save`, `export.*`, `template.save`, `paper.add`, …) are listed by id.
+  If the new command has such a side effect, declare it with `.side_effects()` in its
+  `meta()`: `CommandMeta::refused_in_atomic` is `touches_device || has_side_effects ||
+  standalone`. Every `device` command is refused through `touches_device`; file and library
+  writes (`doc.save`, `export.*`, `template.save`, `paper.add`, …) carry `.side_effects()`.
   The test `commands_without_rollback_are_refused_in_atomic_batches` fails for a new edit
   that pushes no undo step until it is refused or listed there as session-only.
 - A successful atomic batch collapses into one undo step per document; nothing to do per command.

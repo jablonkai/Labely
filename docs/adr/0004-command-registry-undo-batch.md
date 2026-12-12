@@ -34,6 +34,11 @@ atomic multi-step edits. See prior-art.md §3–4.
     (`print.*`, `device.*`, `job.*` queue control, `paper.detect`), file and library writes
     (`doc.save`, `export.*`, and the `template.*`, `paper.*` and `job.history_*` writes),
     `doc.open`, `doc.close`, `history.*` and nested batches.
+  - Update (#114): each command declares this on its `CommandMeta` with the capability
+    flags `touches_device` (set by the `device` kind), `has_side_effects` and `standalone`;
+    `CommandMeta::refused_in_atomic` is their union. No id or prefix list is matched. The
+    flags `needs_print` (ADR-0012) and `detached` (ADR-0019) work the same way, and the
+    test `capability_flags_are_pinned` pins every command's flags.
 - **Journal.** Journal entries `{id, params}` give CLI scripts and replay tests.
 
 ## Consequences

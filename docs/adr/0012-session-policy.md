@@ -11,7 +11,8 @@ and new file-taking commands could slip past it.
 ## Decision
 - **Where.** `labely_core::Policy {file_roots, allow_print}` lives on the `Session`.
   `Session::execute` refuses `print.*` when printing is off, so the check also covers batch
-  steps. File commands resolve paths through `Ctx::check_path`. These are `doc.open`,
+  steps. Update (#114): the gate reads the command's `CommandMeta::needs_print` flag
+  (`print.submit`, `device.calibrate`), not its id. File commands resolve paths through `Ctx::check_path`. These are `doc.open`,
   `doc.save`, `element.add_image`, and `device.connect` with `fake:<dir>`, because a
   FakePrinter writes files.
 - **Error.** The new error code is `forbidden`, with the roots in `accepted` and a hint.

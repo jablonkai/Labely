@@ -69,6 +69,7 @@ impl Command for Undo {
             "Undo the last edit step of a document (default: active).",
         )
         .undoable(false)
+        .standalone()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: DocIdParams) -> Result<HistoryOutput, CommandError> {
@@ -91,6 +92,7 @@ impl Command for Redo {
             "Redo the last undone step of a document (default: active).",
         )
         .undoable(false)
+        .standalone()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: DocIdParams) -> Result<HistoryOutput, CommandError> {
@@ -136,6 +138,7 @@ impl Command for Journal {
             "The session's successful edit commands as [{id, params}], oldest first. The list \
              is a script: pass it as command.batch steps or to `labely run --script` to replay.",
         )
+        .standalone()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: JournalParams) -> Result<JournalOutput, CommandError> {

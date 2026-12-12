@@ -183,6 +183,7 @@ impl Command for PaperAdd {
         )
         .undoable(false)
         .journal(false)
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: AddParams) -> Result<PaperEntry, CommandError> {
@@ -251,6 +252,7 @@ impl Command for PaperDelete {
         )
         .undoable(false)
         .journal(false)
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: IdParams) -> Result<DeleteOutput, CommandError> {
@@ -309,6 +311,7 @@ impl Command for PaperLink {
         )
         .undoable(false)
         .journal(false)
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: LinkParams) -> Result<LinkOutput, CommandError> {
@@ -348,6 +351,7 @@ impl Command for PaperUnlink {
         )
         .undoable(false)
         .journal(false)
+        .side_effects()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: UnlinkParams) -> Result<LinkOutput, CommandError> {

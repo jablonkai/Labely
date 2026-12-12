@@ -98,21 +98,18 @@ pub struct JournalEntry {
     pub params: Value,
 }
 
-/// Commands that block on a printer or on the print queue. [`execute_shared`] runs them on a
-/// [`Session::detached`] copy, outside the session lock. They must not change session state
-/// (documents, history, journal): a change made on the copy is lost.
-const DETACHED: [&str; 4] = ["print.submit", "job.wait", "device.scan", "device.connect"];
-
 /// Run command `id` on a session that several threads share behind a mutex.
 ///
 /// Like [`Session::execute`] with the lock held, except for the commands that wait for a
-/// printer: `print.submit` (a waited print), `job.wait`, `device.scan` and `device.connect`.
-/// Those run on a [`Session::detached`] copy with the lock released, so `job.cancel`, edits
-/// and renders are served meanwhile. A print started this way prints the documents as they
+/// printer or the print queue, which declare `CommandMeta::detached`: `print.submit` (a
+/// waited print), `job.wait`, `device.scan` and `device.connect`. Those run on a
+/// [`Session::detached`] copy with the lock released, so `job.cancel`, edits and renders are
+/// served meanwhile. They must not change session state (documents, history, journal): a
+/// change made on the copy is lost. A print started this way prints the documents as they
 /// were when it was called; later edits do not reach it.
 pub fn execute_shared(session: &Mutex<Session>, id: &str, params: Value) -> Envelope {
     let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
-    if !DETACHED.contains(&id) {
+    if !s.registry.get(id).is_some_and(|e| e.meta.detached) {
         return s.execute(id, params);
     }
     let mut detached = s.detached();
@@ -341,7 +338,7 @@ impl Session {
             Ok(v) => v,
             Err(e) => return Envelope::failure(e),
         };
-        if (id.starts_with("print.") || id == "device.calibrate")
+        if entry.meta.needs_print
             && let Err(e) = self.policy.check_print(id)
         {
             return Envelope::failure(e);
@@ -592,12 +589,20 @@ mod tests {
     /// command's writes would be lost with its copy, so it must be neither.
     #[test]
     fn detached_commands_write_no_session_state() {
-        for id in DETACHED {
-            let meta = Registry::builtin().get(id).map(|e| e.meta);
+        let mut detached = 0;
+        for e in Registry::builtin()
+            .entries()
+            .iter()
+            .filter(|e| e.meta.detached)
+        {
+            let m = e.meta;
             assert!(
-                meta.is_some_and(|m| m.kind == CommandKind::Device && !m.journal && !m.undoable),
-                "{id}: {meta:?}"
+                m.kind == CommandKind::Device && !m.journal && !m.undoable,
+                "{}: {m:?}",
+                e.id
             );
+            detached += 1;
         }
+        assert!(detached > 0, "no command is detached");
     }
 }
