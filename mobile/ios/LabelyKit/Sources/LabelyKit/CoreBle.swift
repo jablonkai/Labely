@@ -64,7 +64,7 @@ public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unch
         let link: CoreBleLink? = queue.sync {
             guard let p = seen[uuid] ?? central.retrievePeripherals(withIdentifiers: [uuid]).first else { return nil }
             seen[uuid] = p
-            let link = CoreBleLink(central: central, peripheral: p, sink: sink, queue: queue)
+            let link = CoreBleLink(port: CorePeripheralPort(central: central, peripheral: p), sink: sink, queue: queue)
             links[uuid] = link
             return link
         }
@@ -154,9 +154,41 @@ public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unch
     }
 }
 
+/// The CoreBluetooth calls a link makes, so its state machine runs against a fake (#153).
+/// `CorePeripheralPort` forwards them to `CBCentralManager` and `CBPeripheral`. Every call is
+/// on the link's queue; the results come back through `CoreBleLink.complete` and `received`.
+protocol BlePeripheralPort: AnyObject {
+    var identifier: String { get }
+    var name: String? { get }
+    /// Connect, and send the peripheral's callbacks to `link`.
+    func connect(_ link: CoreBleLink)
+    func cancelConnection()
+    func discoverServices()
+    /// How many of the discovered services can hold the printer characteristic.
+    func knownServiceCount() -> Int
+    /// Discover the characteristics of known service `index`.
+    func discoverCharacteristics(service index: Int)
+    /// The characteristics of the known services, as `Gatt.pick` takes them.
+    func candidates() -> [(service: String, characteristic: String, usable: Bool)]
+    /// Make candidate `index` the printer characteristic and enable its notifications.
+    func subscribe(candidate index: Int)
+    var maximumWriteLength: Int { get }
+    var canSendWriteWithoutResponse: Bool { get }
+    /// Write to the printer characteristic without response.
+    func write(_ bytes: Data)
+}
+
+/// Where a link delivers notifications and a dropped connection: the engine's `BleNotifySink`.
+protocol BleLinkSink {
+    func push(bytes: Data)
+    func disconnected()
+}
+
+extension BleNotifySink: BleLinkSink {}
+
 /// One connected printer. One operation runs at a time (`ops`): it is started on `queue`, and
 /// the caller blocks until its delegate callback arrives, with a timeout.
-final class CoreBleLink: NSObject, NativeBleLink, CBPeripheralDelegate, @unchecked Sendable {
+final class CoreBleLink: NativeBleLink, @unchecked Sendable {
     enum Op: String { case connect, services, characteristics, notify, ready }
 
     private final class Pending {
@@ -168,62 +200,56 @@ final class CoreBleLink: NSObject, NativeBleLink, CBPeripheralDelegate, @uncheck
         init(_ op: Op) { self.op = op }
     }
 
-    private static let connectTimeout: TimeInterval = 15
-    private static let opTimeout: TimeInterval = 5
     private static let defaultPayload = 20
 
-    private let central: CBCentralManager
-    private let peripheral: CBPeripheral
-    private let sink: BleNotifySink
+    private let port: BlePeripheralPort
+    private let sink: BleLinkSink
     private let queue: DispatchQueue
+    private let connectTimeout: TimeInterval
+    private let opTimeout: TimeInterval
     private let ops = NSLock()
 
     // State below is only touched on `queue`.
     private var pending: Pending?
-    private var characteristic: CBCharacteristic?
+    private var subscribed = false
     private var payload = defaultPayload
     private var opened = false
     private var closed = false
 
-    init(central: CBCentralManager, peripheral: CBPeripheral, sink: BleNotifySink, queue: DispatchQueue) {
-        self.central = central
-        self.peripheral = peripheral
+    /// The timeouts are parameters so tests need not wait for them.
+    init(
+        port: BlePeripheralPort,
+        sink: BleLinkSink,
+        queue: DispatchQueue,
+        connectTimeout: TimeInterval = 15,
+        opTimeout: TimeInterval = 5
+    ) {
+        self.port = port
         self.sink = sink
         self.queue = queue
-        super.init()
+        self.connectTimeout = connectTimeout
+        self.opTimeout = opTimeout
     }
 
     /// Connect, find the printer characteristic and subscribe. iOS negotiates the MTU itself.
     func open() throws {
         ops.lock()
         defer { ops.unlock() }
-        try op(.connect, Self.connectTimeout) {
-            self.peripheral.delegate = self
-            self.central.connect(self.peripheral)
+        try op(.connect, connectTimeout) { self.port.connect(self) }
+        try op(.services, opTimeout) { self.port.discoverServices() }
+        let services = queue.sync { port.knownServiceCount() }
+        for s in 0..<services {
+            try op(.characteristics, opTimeout) { self.port.discoverCharacteristics(service: s) }
         }
-        try op(.services, Self.opTimeout) { self.peripheral.discoverServices(nil) }
-        let services = queue.sync { (peripheral.services ?? []).filter { Gatt.isKnownService($0.uuid.uuidString) } }
-        for s in services {
-            try op(.characteristics, Self.opTimeout) { self.peripheral.discoverCharacteristics(nil, for: s) }
+        guard let chosen = queue.sync(execute: { Gatt.pick(port.candidates()) }) else {
+            throw BleError.NotFound(detail: "\(port.identifier) has no NIIMBOT printer service")
         }
-        let chosen: CBCharacteristic? = queue.sync {
-            let all = services.flatMap { s in (s.characteristics ?? []).map { (s, $0) } }
-            let candidates = all.map { s, c in
-                let p = c.properties
-                let usable = !p.isDisjoint(with: [.notify, .indicate]) && p.contains(.writeWithoutResponse)
-                return (service: s.uuid.uuidString, characteristic: c.uuid.uuidString, usable: usable)
-            }
-            return Gatt.pick(candidates).map { all[$0].1 }
-        }
-        guard let chosen else {
-            throw BleError.NotFound(detail: "\(peripheral.identifier) has no NIIMBOT printer service")
-        }
-        try op(.notify, Self.opTimeout) {
-            self.characteristic = chosen
-            self.peripheral.setNotifyValue(true, for: chosen)
+        try op(.notify, opTimeout) {
+            self.subscribed = true
+            self.port.subscribe(candidate: chosen)
         }
         queue.sync {
-            payload = peripheral.maximumWriteValueLength(for: .withoutResponse)
+            payload = port.maximumWriteLength
             opened = true
         }
     }
@@ -252,6 +278,12 @@ final class CoreBleLink: NSObject, NativeBleLink, CBPeripheralDelegate, @uncheck
         p.done.signal()
     }
 
+    /// A notification of the printer characteristic. On `queue`.
+    func received(_ value: Data) {
+        // A notification still in flight when the link closes is not the engine's any more.
+        if !closed { sink.push(bytes: value) }
+    }
+
     /// The link dropped without `disconnect`. On `queue`.
     func dropped() {
         let notify = opened && !closed
@@ -270,15 +302,15 @@ final class CoreBleLink: NSObject, NativeBleLink, CBPeripheralDelegate, @uncheck
         defer { ops.unlock() }
         while true {
             let sent = try queue.sync { () throws -> Bool in
-                guard !closed, let c = characteristic else { throw BleError.NotFound(detail: "printer disconnected") }
-                guard peripheral.canSendWriteWithoutResponse else { return false }
-                peripheral.writeValue(bytes, for: c, type: .withoutResponse)
+                guard !closed, subscribed else { throw BleError.NotFound(detail: "printer disconnected") }
+                guard port.canSendWriteWithoutResponse else { return false }
+                port.write(bytes)
                 return true
             }
             if sent { return }
             // The controller's buffer is full: wait until it can take more.
-            try op(.ready, Self.opTimeout) {
-                if self.peripheral.canSendWriteWithoutResponse { self.complete(.ready, nil) }
+            try op(.ready, opTimeout) {
+                if self.port.canSendWriteWithoutResponse { self.complete(.ready, nil) }
             }
         }
     }
@@ -288,40 +320,107 @@ final class CoreBleLink: NSObject, NativeBleLink, CBPeripheralDelegate, @uncheck
     }
 
     func name() -> String {
-        queue.sync { peripheral.name } ?? peripheral.identifier.uuidString
+        queue.sync { port.name } ?? port.identifier
     }
 
     func disconnect() {
         queue.sync {
             closed = true
-            central.cancelPeripheralConnection(peripheral)
+            port.cancelConnection()
             if let p = pending {
                 p.disconnected = true
                 p.done.signal()
             }
         }
     }
+}
 
-    // MARK: CBPeripheralDelegate (on `queue`)
+/// `BlePeripheralPort` over CoreBluetooth: it only forwards calls and delegate callbacks, so
+/// `CoreBleLink` holds every decision. All of it runs on the central's queue.
+final class CorePeripheralPort: NSObject, BlePeripheralPort, CBPeripheralDelegate, @unchecked Sendable {
+    private let central: CBCentralManager
+    private let peripheral: CBPeripheral
+    private weak var link: CoreBleLink?
+    private var services: [CBService] = []
+    private var characteristics: [CBCharacteristic] = []
+    private var characteristic: CBCharacteristic?
+
+    init(central: CBCentralManager, peripheral: CBPeripheral) {
+        self.central = central
+        self.peripheral = peripheral
+        super.init()
+    }
+
+    var identifier: String { peripheral.identifier.uuidString }
+    var name: String? { peripheral.name }
+
+    func connect(_ link: CoreBleLink) {
+        self.link = link
+        peripheral.delegate = self
+        central.connect(peripheral)
+    }
+
+    func cancelConnection() {
+        central.cancelPeripheralConnection(peripheral)
+    }
+
+    func discoverServices() {
+        peripheral.discoverServices(nil)
+    }
+
+    func knownServiceCount() -> Int {
+        services = (peripheral.services ?? []).filter { Gatt.isKnownService($0.uuid.uuidString) }
+        return services.count
+    }
+
+    func discoverCharacteristics(service index: Int) {
+        peripheral.discoverCharacteristics(nil, for: services[index])
+    }
+
+    func candidates() -> [(service: String, characteristic: String, usable: Bool)] {
+        let all = services.flatMap { s in (s.characteristics ?? []).map { (s, $0) } }
+        characteristics = all.map(\.1)
+        return all.map { s, c in
+            let p = c.properties
+            let usable = !p.isDisjoint(with: [.notify, .indicate]) && p.contains(.writeWithoutResponse)
+            return (service: s.uuid.uuidString, characteristic: c.uuid.uuidString, usable: usable)
+        }
+    }
+
+    func subscribe(candidate index: Int) {
+        let chosen = characteristics[index]
+        characteristic = chosen
+        peripheral.setNotifyValue(true, for: chosen)
+    }
+
+    var maximumWriteLength: Int { peripheral.maximumWriteValueLength(for: .withoutResponse) }
+    var canSendWriteWithoutResponse: Bool { peripheral.canSendWriteWithoutResponse }
+
+    func write(_ bytes: Data) {
+        guard let characteristic else { return }
+        peripheral.writeValue(bytes, for: characteristic, type: .withoutResponse)
+    }
+
+    // MARK: CBPeripheralDelegate (on the central's queue)
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        complete(.services, error)
+        link?.complete(.services, error)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
-        complete(.characteristics, error)
+        link?.complete(.characteristics, error)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
-        complete(.notify, error)
+        link?.complete(.notify, error)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard error == nil, characteristic == self.characteristic, let value = characteristic.value else { return }
-        sink.push(bytes: value)
+        link?.received(value)
     }
 
     func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
-        complete(.ready, nil)
+        link?.complete(.ready, nil)
     }
 }
