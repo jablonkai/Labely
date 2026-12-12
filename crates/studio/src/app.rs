@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use egui::{Context, Ui};
@@ -17,6 +18,16 @@ use crate::{canvas, dialogs, menu, panels};
 
 /// Longest `job.wait` an agent gets in the studio, milliseconds.
 pub const AGENT_WAIT_MS: u64 = 2_000;
+
+/// The native Quit menu item was picked; the next frame starts the quit.
+static QUIT_ASKED: AtomicBool = AtomicBool::new(false);
+
+/// Ask the studio to quit, as closing its window does: unsaved documents and unfinished
+/// print jobs are asked about first. For native menus, which run outside the frame loop;
+/// request a repaint after it.
+pub fn ask_quit() {
+    QUIT_ASKED.store(true, Ordering::Relaxed);
+}
 
 /// Spreadsheet-style column name: 0 → A, 26 → AA.
 pub fn column_name(i: usize) -> String {
@@ -120,6 +131,19 @@ pub enum Dialog {
     About,
     /// Close a document that has unsaved changes?
     ConfirmClose(String),
+    /// Quit while print jobs are queued or printing?
+    ConfirmQuit,
+}
+
+/// The window was asked to close and the user is answering the questions before it does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Quit {
+    /// Documents the user chose not to save.
+    pub discard: Vec<String>,
+    /// The user accepted that the print jobs stop.
+    pub stop_jobs: bool,
+    /// Every question is answered: the next close request goes through.
+    pub confirmed: bool,
 }
 
 /// What the pane next to the editor's icon rail shows.
@@ -230,6 +254,8 @@ pub struct UiState {
     pub templates_own: bool,
     /// Canvas size of the last frame.
     pub canvas_size: Option<egui::Vec2>,
+    /// The window is closing; `None` while nobody asked it to.
+    pub quit: Option<Quit>,
 }
 
 /// A spreadsheet attached from the studio.
@@ -303,6 +329,7 @@ impl Default for UiState {
             template_query: String::new(),
             templates_own: false,
             canvas_size: None,
+            quit: None,
         }
     }
 }
@@ -538,16 +565,68 @@ impl LabelyApp {
 
     /// Close `doc_id`, asking first when it has unsaved changes.
     pub fn request_close(&mut self, doc_id: &str) {
-        let dirty = self.session.is_dirty(Some(doc_id));
+        if self.needs_save(doc_id) {
+            self.ui.dialog = Some(Dialog::ConfirmClose(doc_id.to_owned()));
+        } else {
+            self.close_doc(doc_id);
+        }
+    }
+
+    /// `doc_id` has unsaved changes worth asking about (an empty new document has none).
+    pub fn needs_save(&self, doc_id: &str) -> bool {
         let empty_new = self.session.doc_path(Some(doc_id)).is_none()
             && self
                 .session
                 .doc(Some(doc_id))
                 .is_some_and(|d| d.elements().next().is_none());
-        if dirty && !empty_new {
-            self.ui.dialog = Some(Dialog::ConfirmClose(doc_id.to_owned()));
+        self.session.is_dirty(Some(doc_id)) && !empty_new
+    }
+
+    /// Close the window, asking first about unsaved documents and unfinished print jobs.
+    pub fn request_quit(&mut self) {
+        if self.ui.quit.is_none() {
+            self.ui.quit = Some(Quit::default());
+            self.ui.dialog = None;
+            self.ui.dialog_next = None;
+        }
+    }
+
+    /// Handle a close request and move a pending quit on: one dialog per unsaved document,
+    /// then one for unfinished print jobs, then the window closes.
+    fn quit_step(&mut self, ctx: &Context) {
+        let closing = ctx.input(|i| i.viewport().close_requested());
+        // The Quit item of the macOS application menu (and its Cmd+Q) arrives here.
+        let quit_key = QUIT_ASKED.swap(false, Ordering::Relaxed);
+        let confirmed = self.ui.quit.as_ref().is_some_and(|q| q.confirmed);
+        if closing && !confirmed {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        if closing || quit_key {
+            self.request_quit();
+        }
+        if confirmed || self.ui.dialog.is_some() {
+            return;
+        }
+        let Some(quit) = self.ui.quit.clone() else {
+            return;
+        };
+        let unsaved = self
+            .session
+            .doc_ids()
+            .find(|id| !quit.discard.iter().any(|d| d == id) && self.needs_save(id))
+            .map(str::to_owned);
+        if let Some(id) = unsaved {
+            // Bring it to the front, so the user sees what the question is about.
+            self.activate(&id);
+            self.ui.home = false;
+            self.ui.dialog = Some(Dialog::ConfirmClose(id));
+        } else if self.session.jobs().is_busy() && !quit.stop_jobs {
+            self.ui.dialog = Some(Dialog::ConfirmQuit);
         } else {
-            self.close_doc(doc_id);
+            if let Some(q) = &mut self.ui.quit {
+                q.confirmed = true;
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
 
@@ -692,6 +771,7 @@ impl LabelyApp {
         }
         self.serve_agents(&ctx);
         crate::jobs::watch(self, &ctx);
+        self.quit_step(&ctx);
         menu::shortcuts(self, &ctx);
         let line = |side: bool| {
             egui::Frame::new()

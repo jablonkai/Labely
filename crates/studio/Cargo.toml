@@ -30,6 +30,12 @@ serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+# The macOS app menu: winit's default one is switched off, because its Quit item skips the
+# unsaved-changes dialog, and muda builds ours.
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = { version = "0.30.13", default-features = false }
+muda = { version = "0.22.2", default-features = false }
+
 [dev-dependencies]
 egui_kittest = "0.37.0"
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
