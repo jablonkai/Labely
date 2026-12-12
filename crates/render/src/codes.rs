@@ -116,6 +116,65 @@ pub(crate) fn encode_1d(data: &str, sym: Symbology1d) -> Result<Vec<bool>, Strin
     }
 }
 
+/// The text [`decode`] reads from the symbol `encode_1d(data, sym)` draws.
+///
+/// It differs from `data` where the encoder completes or rewrites it: EAN-13, EAN-8, UPC-A
+/// and UPC-E gain their check digit when `data` leaves it out, and GS1-128 loses the AI
+/// brackets and field separators (the decoder skips FNC1). Other data is returned as written.
+pub(crate) fn encoded_text(data: &str, sym: Symbology1d) -> String {
+    let payload_len = match sym {
+        Symbology1d::Ean13 => 12,
+        Symbology1d::Ean8 | Symbology1d::UpcE => 7,
+        Symbology1d::UpcA => 11,
+        Symbology1d::Gs1128 => {
+            return match gs1_element_string(data) {
+                Ok(s) => s.chars().filter(|c| *c != FNC1).collect(),
+                Err(_) => data.to_owned(),
+            };
+        }
+        _ => return data.to_owned(),
+    };
+    if data.len() != payload_len || !data.bytes().all(|b| b.is_ascii_digit()) {
+        return data.to_owned();
+    }
+    let check = if sym == Symbology1d::UpcE {
+        upc_e_to_upc_a(data).map(|a| upc_ean_check_digit(&a))
+    } else {
+        Some(upc_ean_check_digit(data))
+    };
+    match check {
+        Some(c) => format!("{data}{c}"),
+        None => data.to_owned(),
+    }
+}
+
+/// GS1 mod-10 check digit of an all-digit payload: weights 3, 1, 3, … from the right.
+fn upc_ean_check_digit(digits: &str) -> char {
+    let sum: u32 = digits
+        .bytes()
+        .rev()
+        .enumerate()
+        .map(|(i, b)| u32::from(b - b'0') * if i % 2 == 0 { 3 } else { 1 })
+        .sum();
+    char::from(b'0' + ((10 - sum % 10) % 10) as u8)
+}
+
+/// Expand a 7-digit UPC-E payload (number system and six digits) to the 11-digit UPC-A
+/// payload its check digit is computed from. `None` for a number system other than 0 or 1.
+fn upc_e_to_upc_a(data: &str) -> Option<String> {
+    let (ns, d) = data.split_at_checked(1)?;
+    if d.len() != 6 || !matches!(ns, "0" | "1") {
+        return None;
+    }
+    let body = match &d[5..] {
+        last @ ("0" | "1" | "2") => format!("{}{last}0000{}", &d[..2], &d[2..5]),
+        "3" => format!("{}00000{}", &d[..3], &d[3..5]),
+        "4" => format!("{}00000{}", &d[..4], &d[4..5]),
+        last => format!("{}0000{last}", &d[..5]),
+    };
+    Some(format!("{ns}{body}"))
+}
+
 /// rxing's escape for the FNC1 function character in Code 128 data.
 const FNC1: char = '\u{f1}';
 
@@ -354,6 +413,34 @@ mod tests {
         assert!(gs1_element_string("(10").is_err());
         assert!(gs1_element_string("(10)").is_err());
         assert!(gs1_element_string("").is_err());
+    }
+
+    #[test]
+    fn encoded_text_is_what_a_scanner_reads() {
+        for (sym, data, want) in [
+            (Symbology1d::Ean13, "590123412345", "5901234123457"),
+            (Symbology1d::Ean13, "5901234123457", "5901234123457"),
+            (Symbology1d::Ean8, "9638507", "96385074"),
+            (Symbology1d::UpcA, "03600029145", "036000291452"),
+            (Symbology1d::UpcE, "0123456", "01234565"),
+            (Symbology1d::UpcE, "0425261", "04252614"),
+            (Symbology1d::UpcE, "0123453", "01234531"),
+            (Symbology1d::UpcE, "0123454", "01234543"),
+            (Symbology1d::UpcE, "01234565", "01234565"),
+            (
+                Symbology1d::Gs1128,
+                "(01)09501101530003(17)250101",
+                "010950110153000317250101",
+            ),
+            (Symbology1d::Gs1128, "(10)ABC(21)XYZ", "10ABC21XYZ"),
+            (Symbology1d::Gs1128, "10ABC\u{1d}21X", "10ABC21X"),
+            (Symbology1d::Code128, "Labely-1", "Labely-1"),
+            // Data the encoder rejects comes back unchanged.
+            (Symbology1d::Ean13, "12AB", "12AB"),
+            (Symbology1d::UpcE, "9123456", "9123456"),
+        ] {
+            assert_eq!(encoded_text(data, sym), want, "{sym:?} {data}");
+        }
     }
 
     #[test]

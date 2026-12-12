@@ -445,8 +445,13 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
     }
 
     let mut encode_failed = Vec::new();
+    let mut code_text = std::collections::BTreeMap::new();
     for issue in pages.iter().flat_map(|p| p.issues.iter()) {
         issues.push(match issue {
+            RenderIssue::CodeText { element_id, text } => {
+                code_text.insert(*element_id, text.as_str());
+                continue;
+            }
             RenderIssue::TextOverflow { element_id } => CheckIssue::new(
                 "text_overflow",
                 Severity::Error,
@@ -592,7 +597,12 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
             if encode_failed.contains(&e.id) {
                 continue;
             }
-            let expected = interpolate(data, &opts.values);
+            // Compare with what the renderer says it encoded: the encoder appends the check
+            // digit of EAN/UPC codes and drops the brackets of GS1-128 data.
+            let expected = match code_text.get(&e.id) {
+                Some(text) => (*text).to_owned(),
+                None => interpolate(data, &opts.values),
+            };
             if !decoded.iter().any(|d| d.text == expected) {
                 issues.push(CheckIssue::new(
                     "code_unreadable",

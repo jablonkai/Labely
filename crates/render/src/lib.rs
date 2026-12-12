@@ -18,7 +18,8 @@ use std::sync::{Mutex, PoisonError};
 use base64::Engine as _;
 use labely_core::document::{
     BarcodeProps, Code2dProps, DEFAULT_FONT, Dither, Element, ElementKind, HumanReadable, ImageFit,
-    ImageProps, InkColor, Symbology2d, TableProps, TextDirection, TextFit, TextProps, VAlign,
+    ImageProps, InkColor, Symbology1d, Symbology2d, TableProps, TextDirection, TextFit, TextProps,
+    VAlign,
 };
 use labely_core::raster::Bitmap1;
 use labely_core::services::{
@@ -818,6 +819,17 @@ fn barcode_layer(
             return Ok(None);
         }
     };
+    let encoded = codes::encoded_text(&data, p.symbology);
+    ctx.issues.push(RenderIssue::CodeText {
+        element_id: el.id,
+        text: encoded.clone(),
+    });
+    // GS1-128 keeps its brackets in the human-readable line; the rest show what is encoded.
+    let shown = if p.symbology == Symbology1d::Gs1128 {
+        data
+    } else {
+        encoded
+    };
     let n = modules.len() as u32;
     let text_px = ctx.px(p.text_size_pt);
     let th = match p.human_readable {
@@ -864,7 +876,7 @@ fn barcode_layer(
             align: HAlign::Center,
             wrap: false,
         };
-        let mut laid = engine.layout(&data, &st, w as f32);
+        let mut laid = engine.layout(&shown, &st, w as f32);
         let text_y = if p.human_readable == HumanReadable::Above {
             0
         } else {
