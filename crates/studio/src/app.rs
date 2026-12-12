@@ -183,6 +183,12 @@ pub struct UiState {
     pub record: usize,
     pub gesture: Option<Gesture>,
     pub gesture_seq: u64,
+    /// Edit session counter behind [`LabelyApp::edit_key`].
+    pub edit_seq: u64,
+    /// Active document and selection the edit session belongs to.
+    pub edit_at: (Option<String>, Vec<ElementId>),
+    /// Widget that had keyboard focus when the edit session began.
+    pub edit_focus: Option<egui::Id>,
     pub dialog: Option<Dialog>,
     pub status: Option<Status>,
     /// Last `doc.check` result.
@@ -289,6 +295,9 @@ impl Default for UiState {
             record: 1,
             gesture: None,
             gesture_seq: 0,
+            edit_seq: 0,
+            edit_at: (None, Vec::new()),
+            edit_focus: None,
             dialog: None,
             status: None,
             check: None,
@@ -724,6 +733,51 @@ impl LabelyApp {
         format!("{what}-{}", self.ui.gesture_seq)
     }
 
+    /// Coalescing key for an edit that repeats while the user keeps at it: typing or dragging
+    /// in a field, nudging. It is the same within one edit session and new after the
+    /// selection or the active document changed, the keyboard focus moved or the pointer was
+    /// pressed, so one undo step never spans two user actions.
+    pub fn edit_key(&mut self, what: &str) -> String {
+        let at = (
+            self.session.active_doc_id().map(str::to_owned),
+            self.selection(),
+        );
+        if at != self.ui.edit_at {
+            self.ui.edit_at = at;
+            self.ui.edit_seq += 1;
+        }
+        format!("{what}-e{}", self.ui.edit_seq)
+    }
+
+    /// End the edit session when the keyboard focus moved or the pointer was pressed.
+    fn watch_edit_session(&mut self, ctx: &Context) {
+        let focus = ctx.memory(|m| m.focused());
+        let (pressed, down) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.any_down()));
+        // A drag that takes the focus on its way is still the session its press began.
+        if pressed || (focus != self.ui.edit_focus && !down) {
+            self.ui.edit_seq += 1;
+        }
+        self.ui.edit_focus = focus;
+    }
+
+    /// Run one command once per entry of `params` as atomic batches, so an action on a
+    /// multi-selection is one undo step. Returns the created elements.
+    pub fn run_each(&mut self, id: &str, params: Vec<Value>) -> Vec<ElementId> {
+        let mut created = Vec::new();
+        for chunk in params.chunks(labely_core::commands::meta::MAX_BATCH_STEPS) {
+            let steps: Vec<Value> = chunk
+                .iter()
+                .map(|p| json!({"id": id, "params": p}))
+                .collect();
+            let env = self.run_reporting(
+                "command.batch",
+                json!({"steps": steps, "label": id, "terse": true}),
+            );
+            created.extend(env.created);
+        }
+        created
+    }
+
     /// Answer agent calls, unless a gesture or dialog is in progress (then they wait).
     fn serve_agents(&mut self, ctx: &Context) {
         let Some(host) = &self.mcp else { return };
@@ -788,6 +842,7 @@ impl LabelyApp {
             self.ui.left_tab = LeftTab::Data;
             self.ui.show_layers = true;
         }
+        self.watch_edit_session(&ctx);
         self.serve_agents(&ctx);
         crate::jobs::watch(self, &ctx);
         crate::devices::poll(self, &ctx);

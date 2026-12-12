@@ -871,7 +871,10 @@ fn apply_label(app: &mut LabelyApp, edits: Edits) {
     for (key, value) in edits {
         let mut p = Map::new();
         p.insert(key.clone(), value);
-        p.insert("coalesce".into(), json!(format!("label-{key}")));
+        p.insert(
+            "coalesce".into(),
+            json!(app.edit_key(&format!("label-{key}"))),
+        );
         if app.run_reporting("doc.set_label", Value::Object(p)).ok {
             app.ui.fit_pending |= key.ends_with("_mm");
         }
