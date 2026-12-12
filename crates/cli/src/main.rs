@@ -496,8 +496,10 @@ fn mcp(
         if !headless {
             let path = connection.unwrap_or_else(conn::default_path);
             match conn::read(&path)? {
-                Some(info) => match labely_mcp::bridge::run(&info).await {
-                    Ok(()) => return Ok(()),
+                Some(info) => match labely_mcp::bridge::connect(&info).await {
+                    // From here on the bridge follows the connection file: a studio that
+                    // restarts is found again, and there is no headless fallback mid-session.
+                    Ok(bridge) => return Ok(bridge.follow(path).serve_stdio().await?),
                     Err(e) if connect => return Err(e.into()),
                     Err(e) => {
                         let i18n = labely_i18n::I18n::new(labely_i18n::Lang::detect());

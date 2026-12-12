@@ -17,6 +17,7 @@ rmcp = { workspace = true, features = [
   "transport-streamable-http-client-reqwest",
 ] }
 axum.workspace = true
+reqwest.workspace = true
 tokio = { workspace = true, features = ["io-std", "net"] }
 tokio-util.workspace = true
 serde.workspace = true
@@ -29,7 +30,7 @@ getrandom.workspace = true
 labely-printers.workspace = true
 labely-testkit.workspace = true
 rmcp = { workspace = true, features = ["client"] }
-reqwest.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
 tempfile.workspace = true
 
 [lints]
