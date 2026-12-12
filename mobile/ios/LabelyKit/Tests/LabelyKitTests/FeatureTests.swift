@@ -360,6 +360,50 @@ struct FeatureTests {
         #expect(AppState.mergeLabels([r("a")], found: []) { _ in false }.isEmpty)
     }
 
+    /// A picked file becomes a label only once it opened, and a failed open leaves no file (#112).
+    @Test func aPickedFileIsKeptOnlyWhenItOpens() async throws {
+        let ed = try await editor()
+        await ed.setLabelProps(["name": "Shelf"]).value
+        await app.closeEditor().value
+        let first = try #require(app.recents.first)
+        let fm = FileManager.default
+        let picked = dir.appendingPathComponent("picked.labely")
+        try fm.copyItem(atPath: first.path, toPath: picked.path)
+        let files = { Set(try fm.contentsOfDirectory(atPath: app.labelsDir.path)) }
+        let before = try files()
+
+        // A file that opens becomes one new label, first in the list, though nothing was edited.
+        await app.openFile(picked).value
+        let added = try #require(try files().subtracting(before).first)
+        #expect(try files().count == before.count + 1 && added.hasSuffix(".labely"))
+        let path = app.labelsDir.appendingPathComponent(added).path
+        #expect(app.recents.first == Recent(path: path, name: "Shelf", widthMm: 50, heightMm: 30))
+        #expect(app.editor?.doc?.path == path && app.message == nil)
+        await app.closeEditor().value
+
+        // The same file picked again is a label of its own.
+        await app.openFile(picked).value
+        await app.closeEditor().value
+        #expect(try files().count == before.count + 2)
+        let kept = try files()
+        let listed = app.recents
+
+        // A file the engine does not open, or one that is not there, leaves nothing behind.
+        let broken = dir.appendingPathComponent("broken.labely")
+        try Data("not a label".utf8).write(to: broken)
+        await app.openFile(broken).value
+        #expect(app.message != nil && app.editor == nil)
+        await app.openFile(dir.appendingPathComponent("missing.labely")).value
+        #expect(try files() == kept && app.recents == listed)
+
+        // What a killed app left half-opened is removed at the next start; labels stay.
+        let part = app.labelsDir.appendingPathComponent("left-behind" + AppState.partSuffix)
+        try Data("x".utf8).write(to: part)
+        let defaults = try #require(UserDefaults(suiteName: "labelykit-\(UUID().uuidString)"))
+        _ = AppState(engine: app.engine, labelsDir: app.labelsDir, defaults: defaults, debug: true)
+        #expect(try files() == kept)
+    }
+
     /// Home lists every label of the label folder, not only the 12 used last (#93).
     @Test func listsEveryLabelOfTheFolder() async throws {
         let ed = try await editor()

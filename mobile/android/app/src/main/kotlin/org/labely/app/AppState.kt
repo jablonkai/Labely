@@ -10,8 +10,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.content.edit
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -26,6 +29,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.labely.app.editor.EditorState
+import org.labely.app.editor.MAX_DATA_BYTES
 import org.labely.app.editor.Units
 import org.labely.app.ble.bluetoothProblem
 import org.labely.app.ui.theme.Appearance
@@ -60,6 +64,22 @@ fun mergeLabels(listed: List<Recent>, found: List<Recent>, exists: (String) -> B
     return kept + found.filter { paths.add(it.path) }
 }
 
+/** The ending of a picked file's copy until the engine has opened it; never a label. */
+const val PART_SUFFIX = ".part"
+
+/** Copy [input] to [out]; false when it holds more than [max] bytes, with the copy cut short. */
+fun copyCapped(input: InputStream, out: OutputStream, max: Int): Boolean {
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        val n = input.read(buffer)
+        if (n < 0) return true
+        total += n
+        if (total > max) return false
+        out.write(buffer, 0, n)
+    }
+}
+
 /** A printer the user connected to before, remembered across launches. */
 data class KnownPrinter(val address: String, val name: String)
 
@@ -79,7 +99,11 @@ const val SIM_ADDRESS = "sim:niimbot.b21_pro"
 class AppState(private val context: Context, val engine: Engine, val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("labely", Context.MODE_PRIVATE)
     /** Where labels are saved; AppFunctions address labels by their file name here. */
-    val labelsDir = File(context.filesDir, "labels").apply { mkdirs() }
+    val labelsDir = File(context.filesDir, "labels").apply {
+        mkdirs()
+        // Picked files a killed app left half-opened (#112); nothing reads them this early.
+        listFiles { f -> f.name.endsWith(PART_SUFFIX) }?.forEach { it.delete() }
+    }
 
     /** Inside the engine's data dir, the only place it reads and writes: picked spreadsheets and exports. */
     val importsDir = File(context.filesDir, "imports")
@@ -581,14 +605,41 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         r
     }
 
-    /** Copy a `.labely` file the user picked into app storage and open it. */
-    fun openUri(uri: Uri) = openWith {
-        val target = File(labelsDir, "${stamp()}.labely")
-        withContext(Dispatchers.IO) {
-            context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } }
-                ?: error("cannot read $uri")
+    /** Open a `.labely` file the user picked, as a copy in app storage. */
+    fun openUri(uri: Uri) = openPicked { part ->
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            part.outputStream().use { if (!copyCapped(input, it, MAX_DATA_BYTES)) error(context.getString(R.string.file_too_large)) }
+        } ?: error("cannot read $uri")
+    }
+
+    /**
+     * Open the picked file that [copy] writes (#112). It is written under a `.part` name, which
+     * the Home list does not show, and the engine opens that. Only a file that opened is saved
+     * as a label in [labelsDir] and listed in [recents]; the `.part` file is removed either way,
+     * as the engine holds the document in memory once it is open.
+     */
+    internal fun openPicked(copy: (File) -> Unit) = openWith {
+        val part = File(labelsDir, "${UUID.randomUUID()}$PART_SUFFIX")
+        try {
+            withContext(Dispatchers.IO) { copy(part) }
+            val opened = engine.call("doc.open", "path" to part.path)
+            val docId = opened.getString("doc_id")
+            val path = newDocPath()
+            try {
+                engine.call("doc.save", "doc_id" to docId, "path" to path)
+                val d = Doc.from(engine.call("doc.get", "doc_id" to docId))
+                remember(Recent(path, d.name, d.label.widthMm, d.label.heightMm), null)
+            } catch (e: Throwable) {
+                withContext(NonCancellable) {
+                    runCatching { engine.call("doc.close", "doc_id" to docId) }
+                    withContext(Dispatchers.IO) { File(path).delete() }
+                }
+                throw e
+            }
+            opened
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { part.delete() }
         }
-        engine.call("doc.open", "path" to target.path)
     }
 
     private fun openWith(open: suspend () -> JSONObject) = scope.launch {

@@ -78,6 +78,64 @@ class LabelListTest {
         assertNotNull(app.thumbs[copy.path])
     }
 
+    @Test
+    fun aPickedFileIsKeptOnlyWhenItOpens() {
+        val first = saveLabel()
+        onMain { app.closeEditor() }
+        val picked = File(context.cacheDir, "picked.labely").also { File(first.path).copyTo(it, overwrite = true) }
+        fun files() = app.labelsDir.listFiles().orEmpty().map { it.path }.toSet()
+        val before = files()
+
+        // A file that opens becomes one new label, first in the list, though nothing was edited.
+        onMain { app.openPicked { picked.copyTo(it) }.join() }
+        val added = (files() - before).single()
+        assertTrue(added.endsWith(".labely"))
+        assertEquals(Recent(added, first.name, 50.0, 30.0), app.recents.first())
+        assertEquals(added, app.editor!!.doc!!.path)
+        onMain { app.closeEditor() }
+
+        // The same file picked again is a label of its own.
+        onMain { app.openPicked { picked.copyTo(it) }.join() }
+        assertEquals(2, (files() - before).size)
+        onMain { app.closeEditor() }
+        val kept = files()
+        val listed = app.recents
+
+        // A file the engine does not open, or one that could not be copied whole, leaves nothing.
+        app.message = null
+        onMain { app.openPicked { it.writeText("not a label") }.join() }
+        assertNotNull(app.message)
+        assertEquals(kept, files())
+        onMain {
+            app.openPicked {
+                it.writeText("half")
+                error("too large")
+            }.join()
+        }
+        assertEquals(kept, files())
+        assertEquals(listed, app.recents)
+        assertEquals(null, app.editor)
+    }
+
+    @Test
+    fun copyStopsAtTheSizeLimit() {
+        val out = java.io.ByteArrayOutputStream()
+        assertTrue(copyCapped(ByteArray(100_000) { 7 }.inputStream(), out, 100_000))
+        assertEquals(100_000, out.size())
+        assertFalse(copyCapped(ByteArray(100_001).inputStream(), java.io.ByteArrayOutputStream(), 100_000))
+    }
+
+    @Test
+    fun partFilesOfAKilledAppAreRemovedAtStart() {
+        val dir = app.labelsDir
+        val part = File(dir, "left-behind$PART_SUFFIX").also { it.writeText("x") }
+        val label = File(dir, "keep.labely").also { it.writeText("x") }
+        AppState(context, app.engine, app.scope)
+        assertFalse(part.exists())
+        assertTrue(label.exists())
+        label.delete()
+    }
+
     private fun saveLabel(): Recent {
         onMain {
             app.newLabel(50.0, 30.0).join()

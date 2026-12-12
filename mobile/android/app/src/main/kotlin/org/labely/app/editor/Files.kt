@@ -29,8 +29,8 @@ val DATA_MIME_TYPES = arrayOf(
     "application/vnd.oasis.opendocument.spreadsheet",
 )
 
-/** Largest data file the engine reads. */
-private const val MAX_DATA_BYTES = 32 * 1024 * 1024
+/** Largest picked file the app takes in: a data file, or a label to open. */
+const val MAX_DATA_BYTES = 32 * 1024 * 1024
 
 /** Name and content of a picked document. */
 suspend fun readPicked(context: Context, uri: Uri): Pair<String, ByteArray> = withContext(Dispatchers.IO) {
