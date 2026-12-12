@@ -1611,3 +1611,42 @@ fn stream_printer_asks_for_pages_one_at_a_time() {
     );
     assert_eq!((pages.asked(), sim.pages().unwrap().len()), (vec![0, 1], 1));
 }
+
+#[test]
+fn hub_prints_through_every_non_v4_simulator() {
+    // sim:<model> runs that model's simulator config, not the B21 Pro's (issue #88):
+    // a model with a non-v4 task needs firmware 2.00 and its own quirks, and timed out
+    // when the B21 Pro config was used.
+    let hub = Hub::new();
+    let models: Vec<_> = Registry::builtin()
+        .models()
+        .iter()
+        .filter(|m| !matches!(m.task.as_str(), "auto" | "d110m_v4"))
+        .collect();
+    assert!(
+        models.len() > 5,
+        "the registry should list the non-v4 models"
+    );
+    for model in models {
+        let address = format!("sim:{}", model.id);
+        // The simulator identifies itself by model code, and two models can share one,
+        // so this asserts the print, not the reported id.
+        hub.connect(&address)
+            .unwrap_or_else(|e| panic!("{}: connect: {e}", model.id));
+        let job = PrintRequest {
+            pages: Arc::new(MemoryPages::new(
+                vec![Bitmap1::new(64, 16)],
+                PagePlanes::None,
+            )),
+            copies: 1,
+            density: 3,
+            media: MediaType::Gap,
+            cut: None,
+        };
+        let report = hub
+            .print(&address, job, &JobControl::new())
+            .unwrap_or_else(|e| panic!("{}: print: {e}", model.id));
+        assert_eq!(report.pages_printed, 1, "{}", model.id);
+        hub.disconnect(&address).unwrap();
+    }
+}
