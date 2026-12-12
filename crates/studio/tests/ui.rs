@@ -1810,3 +1810,82 @@ fn print_dialog_preselects_the_connected_printer() {
     let job = h.state().session.jobs().list()[0].clone();
     assert_eq!(job.address, "sim:generic.escpos_80", "{job:?}");
 }
+
+/// A harness that runs whole frames, window title included, as `eframe` does.
+fn frame_harness(app: LabelyApp) -> Harness<'static, LabelyApp> {
+    Harness::builder()
+        .with_size(vec2(1280.0, 860.0))
+        .with_theme(egui::Theme::Light)
+        .build_ui_state(|ui, app: &mut LabelyApp| app.frame(ui), app)
+}
+
+/// When the next repaint of the window is due, and the titles sent in the last frame.
+fn last_frame(h: &Harness<'_, LabelyApp>) -> (std::time::Duration, Vec<String>) {
+    let out = &h.output().viewport_output[&egui::ViewportId::ROOT];
+    let titles = out
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            egui::ViewportCommand::Title(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect();
+    (out.repaint_delay, titles)
+}
+
+/// An idle window asks for no further frame, and the title is sent only when it changes.
+#[test]
+fn idle_window_does_not_repaint() {
+    let mut h = frame_harness(LabelyApp::new(None, options()));
+    // `run` panics if the window keeps asking for immediate repaints.
+    h.run();
+    h.step();
+    let (delay, titles) = last_frame(&h);
+    assert_eq!(delay, std::time::Duration::MAX, "idle on the home tab");
+    assert!(titles.is_empty(), "{titles:?}");
+
+    assert!(
+        h.state_mut()
+            .run(
+                "doc.new",
+                json!({"name": "Idle", "width_mm": 40, "height_mm": 30})
+            )
+            .ok
+    );
+    h.step();
+    assert_eq!(last_frame(&h).1, ["Idle • — Labely"]);
+    h.run();
+    h.step();
+    let (delay, titles) = last_frame(&h);
+    assert_eq!(delay, std::time::Duration::MAX, "idle in the editor");
+    assert!(titles.is_empty(), "{titles:?}");
+
+    // Another active document: the title follows once.
+    assert!(
+        h.state_mut()
+            .run(
+                "doc.new",
+                json!({"name": "Second", "width_mm": 40, "height_mm": 30})
+            )
+            .ok
+    );
+    h.step();
+    assert_eq!(last_frame(&h).1, ["Second • — Labely"]);
+    h.step();
+    assert!(last_frame(&h).1.is_empty());
+}
+
+/// A status message schedules the repaint that removes it; nothing else would wake the window.
+#[test]
+fn status_message_schedules_its_expiry() {
+    let mut h = frame_harness(LabelyApp::new(None, options()));
+    h.run();
+    h.state_mut().set_status("Saved", false);
+    h.run();
+    h.step();
+    let (delay, _) = last_frame(&h);
+    assert!(
+        delay > std::time::Duration::ZERO && delay <= labely_studio::shell::STATUS_SHOWN,
+        "{delay:?}"
+    );
+}
