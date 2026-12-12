@@ -111,7 +111,8 @@ Binding: any string property may be a template "{{column}}", "{{serial}}", "{{no
 - **Policy.** `Session` carries a `Policy {file_roots, allow_print}` (ADR-0012). The MCP
   server and the studio's agent calls use a restricted policy; the CLI does not.
 - **Single entry point.** `Session::execute(id, params: Value) -> Envelope`. It is the only
-  mutation path for the studio, CLI, MCP and FFI.
+  mutation path for the studio, CLI, MCP and FFI. The one exception is
+  `Session::adopt_unsaved`, with which the studio brings back a recovery copy (ADR-0046).
 - **Envelope.**
   - Success: `{ok:true, result, changed, created, warnings}`.
   - Failure: `{ok:false, error:{code, message, param?, accepted?, hint?}}`, with the stable codes
@@ -285,6 +286,9 @@ print.submit ─▶ DeviceHub ─▶ PrinterSession (worker thread per printer, 
     channel with a deadline and are deferred while a gesture or dialog is open.
   - **Printer I/O:** the user's scan, connect, status and paper detection run the same
     `device.*` commands on a worker thread (`devices.rs`); the frame loop polls for the result.
+  - **Autosave:** unsaved documents are copied to `<app-data>/recovery/` 3 s after a change,
+    on a writer thread (`recovery.rs`), and removed when saved, discarded or on a clean quit.
+    After a crash the next start offers to restore them (ADR-0046).
   - **Layout:** canvas, layers, properties, data, printer/queue panels and a command palette.
   - **Generated UI:** menus and shortcuts come from `CommandMeta`.
   - **Tests:** egui_kittest interaction tests through the AccessKit tree, without image

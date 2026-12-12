@@ -308,12 +308,25 @@ impl Session {
         self.open(doc_id).is_some_and(|o| !o.redo.is_empty())
     }
 
+    /// Add `doc` as an open, active document with unsaved changes and return its id. `path`
+    /// is the file a later `doc.save` writes; nothing is read from or written to it here.
+    ///
+    /// For a frontend that brings back its own recovery copy after a crash (ADR-0046). It is
+    /// not a command: agents cannot reach it, and it adds no undo step and no journal entry.
+    pub fn adopt_unsaved(&mut self, doc: Document, path: Option<PathBuf>) -> String {
+        let mut open = OpenDoc::new(doc, path);
+        open.saved = None;
+        self.state.coalesce = None;
+        self.state.add_doc(open)
+    }
+
     fn open(&self, doc_id: Option<&str>) -> Option<&OpenDoc> {
         let id = doc_id.or(self.state.active.as_deref())?;
         self.state.docs.get(id)
     }
 
-    /// Execute command `id`. The only way to change session state.
+    /// Execute command `id`. The only way to change session state, apart from
+    /// [`Session::adopt_unsaved`].
     ///
     /// Envelope-level params, removed before the command sees them: `terse: bool` (drop
     /// `result`) and `coalesce: "<key>"` (merge consecutive same-key edits into one undo step).

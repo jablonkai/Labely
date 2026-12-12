@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::mcp_host::{McpCall, McpHost};
 use crate::prefs::{PREFS_FILE, Prefs, Units};
+use crate::recovery::{RECOVERY_DIR, Recovery};
 use crate::{canvas, dialogs, menu, panels};
 
 /// Longest `job.wait` an agent gets in the studio, milliseconds.
@@ -60,6 +61,8 @@ pub struct StudioOptions {
     pub paper_file: Option<PathBuf>,
     /// Studio preferences (recent files, units); default `<app-data>/studio.json`.
     pub prefs_file: Option<PathBuf>,
+    /// Recovery copies of unsaved documents (ADR-0046); default `<app-data>/recovery`.
+    pub recovery_dir: Option<PathBuf>,
 }
 
 /// File name of the user's paper library under `<app-data>`.
@@ -80,6 +83,7 @@ impl Default for StudioOptions {
             history_dir: None,
             paper_file: None,
             prefs_file: None,
+            recovery_dir: None,
         }
     }
 }
@@ -139,6 +143,9 @@ pub enum Dialog {
     ConfirmClose(String),
     /// Quit while print jobs are queued or printing?
     ConfirmQuit,
+    /// Restore the unsaved documents a crashed studio left? They are in
+    /// [`LabelyApp::recovery`].
+    Recover,
 }
 
 /// The window was asked to close and the user is answering the questions before it does.
@@ -426,6 +433,8 @@ pub struct LabelyApp {
     themed: bool,
     /// Window title last sent to the viewport; it is sent again only when it changes.
     sent_title: Option<String>,
+    /// Recovery copies of the unsaved documents, and the ones found at start-up.
+    pub recovery: Recovery,
 }
 
 impl std::fmt::Debug for LabelyApp {
@@ -464,7 +473,13 @@ impl LabelyApp {
         if let Some(rgb) = prefs.label_color {
             ui.label_color = rgb;
         }
+        let recovery = Recovery::new(
+            opts.recovery_dir
+                .clone()
+                .unwrap_or_else(|| labely_mcp::connection::data_dir().join(RECOVERY_DIR)),
+        );
         let mut app = Self {
+            recovery,
             prefs,
             prefs_path,
             session,
@@ -508,6 +523,13 @@ impl LabelyApp {
         }
         if let Some(path) = app.opts.open.clone() {
             app.run_reporting("doc.open", json!({ "path": path }));
+        }
+        if let Some(path) = app.recovery.take_skipped().first() {
+            let text = app.i18n.t_args(
+                "status-recovery-skipped",
+                &[("path", Arg::Str(&path.display().to_string()))],
+            );
+            app.set_status(text, true);
         }
         if app.opts.mcp
             && let Some(ctx) = ctx
@@ -664,7 +686,34 @@ impl LabelyApp {
             if let Some(q) = &mut self.ui.quit {
                 q.confirmed = true;
             }
+            // A clean quit: what was not saved, the user chose not to keep.
+            self.recovery.finish();
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    /// Keep the recovery copies in step with the unsaved documents at time `now`
+    /// (ADR-0046). Returns how long until changed documents are due to be written; `None`
+    /// when nothing waits, so an idle window asks for no frame.
+    pub fn autosave(&mut self, now: Instant) -> Option<Duration> {
+        let unsaved: Vec<crate::recovery::Unsaved> = self
+            .session
+            .doc_ids()
+            .filter(|id| self.needs_save(id))
+            .filter_map(|id| {
+                let doc = self.session.doc_arc(Some(id))?;
+                let path = self.session.doc_path(Some(id)).map(PathBuf::from);
+                Some((id.to_owned(), doc, path))
+            })
+            .collect();
+        self.recovery.tick(&unsaved, now)
+    }
+
+    /// Bring back the documents a crashed studio left, as unsaved documents.
+    pub fn restore_recovered(&mut self) {
+        if !self.recovery.restore(&mut self.session).is_empty() {
+            self.ui.home = false;
+            self.ui.fit_pending = true;
         }
     }
 
@@ -941,7 +990,14 @@ impl LabelyApp {
         if self.ui.show_preview {
             panels::preview_window(self, &ctx);
         }
+        // Recovery copies found at start-up are offered as soon as no other dialog is open.
+        if self.ui.dialog.is_none() && self.ui.quit.is_none() && !self.recovery.found().is_empty() {
+            self.ui.dialog = Some(Dialog::Recover);
+        }
         dialogs::show(self, &ctx);
+        if let Some(wait) = self.autosave(Instant::now()) {
+            ctx.request_repaint_after(wait);
+        }
     }
 
     /// The cached 1-bit raster; present only while a view shows it.
