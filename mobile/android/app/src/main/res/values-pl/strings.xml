@@ -135,6 +135,7 @@
     <string name="transport_sim">Symulator</string>
     <string name="simulator">Symulator B21 Pro</string>
     <string name="ble_denied">Labely potrzebuje uprawnienia Bluetooth, aby znajdować drukarki</string>
+    <string name="ble_location_off">Włącz lokalizację, aby znajdować drukarki Bluetooth</string>
 
     <!-- Editor -->
     <string name="saved">Zapisano</string>

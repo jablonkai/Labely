@@ -265,6 +265,15 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     /** One-line message for the snackbar. */
     var message by mutableStateOf<String?>(null)
 
+    /** The button on the snackbar of [message], as its label and what it does; shown once. */
+    var messageAction: Pair<String, () -> Unit>? = null
+
+    /** Show [text] on the snackbar with a button, for a problem the user fixes elsewhere. */
+    fun notify(text: String, actionLabel: String, action: () -> Unit) {
+        messageAction = actionLabel to action
+        message = text
+    }
+
     var editor by mutableStateOf<EditorState?>(null)
         private set
 

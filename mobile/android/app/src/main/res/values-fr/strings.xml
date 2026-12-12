@@ -134,6 +134,7 @@
     <string name="transport_sim">Simulateur</string>
     <string name="simulator">Simulateur B21 Pro</string>
     <string name="ble_denied">Labely a besoin de l’autorisation Bluetooth pour trouver les imprimantes</string>
+    <string name="ble_location_off">Activez la localisation pour trouver les imprimantes Bluetooth</string>
 
     <!-- Editor -->
     <string name="saved">Enregistré</string>

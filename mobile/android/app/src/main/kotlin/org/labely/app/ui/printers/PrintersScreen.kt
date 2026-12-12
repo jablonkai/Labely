@@ -3,6 +3,10 @@ package org.labely.app.ui.printers
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Intent
+import android.location.LocationManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -23,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,11 +38,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.location.LocationManagerCompat
 import org.labely.app.AppState
 import org.labely.app.KnownPrinter
 import org.labely.app.R
 import org.labely.app.SIM_ADDRESS
 import org.labely.app.ble.BlePermissions
+import org.labely.app.ble.GateStep
+import org.labely.app.ble.gateStep
+import org.labely.app.ble.needsAppSettings
 import org.labely.app.editor.Sheet
 import org.labely.app.engine.ErrorText
 import org.labely.app.ui.Banner
@@ -56,34 +65,60 @@ import org.labely.app.ui.theme.Ic
 import org.labely.app.ui.theme.Palette
 import org.labely.app.ui.theme.Type
 
-/** Run [action] once Bluetooth permissions are granted and Bluetooth is on. */
+/**
+ * Run [action] once Bluetooth permissions are granted and Bluetooth is on; a [scan] also needs
+ * Location on below Android 12. A refusal Android will not ask about again, and Location being
+ * off, show a button to the settings that fix it (#111). Every tap checks again, so coming
+ * back from the settings needs no refresh.
+ */
 @Composable
-fun rememberBluetoothGate(state: AppState, action: () -> Unit): () -> Unit {
+fun rememberBluetoothGate(state: AppState, scan: Boolean = false, action: () -> Unit): () -> Unit {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     val denied = stringResource(R.string.ble_denied)
-    val enable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true) action()
+    val locationOff = stringResource(R.string.ble_location_off)
+    val openSettings = stringResource(R.string.scan_open_settings)
+    val latest by rememberUpdatedState(action)
+    fun open(intent: Intent) {
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
-    fun ensureOn() {
-        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
-        if (adapter != null && !adapter.isEnabled) {
-            runCatching { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
-        } else {
-            action()
-        }
+    // Set below; the launchers and the steps call each other.
+    var proceed: () -> Unit = {}
+    val enable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true) proceed()
     }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result.values.all { it }) ensureOn() else state.message = denied
+        val refused = result.filterValues { !it }.keys
+        when {
+            refused.isEmpty() -> proceed()
+            activity != null && refused.any { needsAppSettings(activity.shouldShowRequestPermissionRationale(it)) } ->
+                state.notify(denied, openSettings) {
+                    open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                }
+            else -> state.message = denied
+        }
     }
-    return {
-        if (BlePermissions.granted(context)) ensureOn() else permissions.launch(BlePermissions.required)
+    proceed = {
+        val step = gateStep(
+            granted = BlePermissions.granted(context),
+            bluetoothOn = context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled != false,
+            scanning = scan,
+            locationOn = context.getSystemService(LocationManager::class.java)?.let(LocationManagerCompat::isLocationEnabled) != false,
+        )
+        when (step) {
+            GateStep.ASK_PERMISSION -> permissions.launch(BlePermissions.required)
+            GateStep.TURN_ON_BLUETOOTH -> runCatching { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
+            GateStep.TURN_ON_LOCATION -> state.notify(locationOff, openSettings) { open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+            GateStep.READY -> latest()
+        }
     }
+    return { proceed() }
 }
 
 /** M8 · Nyomtatók: the connected printer, known printers and a Bluetooth scan. */
 @Composable
 fun PrintersScreen(state: AppState) {
-    val scan = rememberBluetoothGate(state) { state.scan() }
+    val scan = rememberBluetoothGate(state, scan = true) { state.scan() }
     LaunchedEffect(state.printer?.address) {
         state.refreshStatus()
         state.detectPaper()

@@ -135,6 +135,7 @@
     <string name="transport_sim">Симулятор</string>
     <string name="simulator">Симулятор B21 Pro</string>
     <string name="ble_denied">Чтобы находить принтеры, Labely нужно разрешение на Bluetooth</string>
+    <string name="ble_location_off">Чтобы находить принтеры Bluetooth, включите определение местоположения</string>
 
     <!-- Editor -->
     <string name="saved">Сохранено</string>

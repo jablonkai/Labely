@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -134,8 +136,16 @@ private fun App(state: AppState) {
     }
     LaunchedEffect(state.message) {
         state.message?.let {
-            snackbar.showSnackbar(it)
+            val action = state.messageAction
+            state.messageAction = null
+            val result = if (action == null) {
+                snackbar.showSnackbar(it)
+            } else {
+                // A snackbar with a button would otherwise stay until it is tapped.
+                snackbar.showSnackbar(it, actionLabel = action.first, duration = SnackbarDuration.Long)
+            }
             state.message = null
+            if (result == SnackbarResult.ActionPerformed) action?.second?.invoke()
         }
     }
 
