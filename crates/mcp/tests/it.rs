@@ -269,3 +269,36 @@ async fn http_requires_token_and_local_origin() {
     client.cancel().await.ok();
     http.shutdown();
 }
+
+/// Headless MCP: `job.cancel` and an edit are served while a waited `print` is in flight.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waited_print_can_be_cancelled_by_another_call() {
+    let kit = labely_testkit::test_kit();
+    let devices = kit.devices.clone();
+    let server = LabelyMcp::new(Arc::new(LocalExecutor::new(kit.session)));
+    let run = |id: &str, params: Value| {
+        let (server, a) = (server.clone(), args(json!({"id": id, "params": params})));
+        async move { envelope(&server.call("command_run", a).await) }
+    };
+    let new = json!({"width_mm": 40, "height_mm": 20, "printer_model": "test.fake"});
+    assert_eq!(run("doc.new", new).await["ok"], true);
+    let address = json!({"address": labely_testkit::FAKE_ADDRESS});
+    assert_eq!(run("device.connect", address).await["ok"], true);
+
+    devices.hold_prints(true);
+    let print = tokio::spawn(run("print.submit", json!({})));
+    let held = tokio::task::spawn_blocking(move || devices.wait_held());
+    assert!(held.await.unwrap(), "the print reached the printer");
+
+    let rect = json!({"x_mm": 1, "y_mm": 1, "width_mm": 5, "height_mm": 5});
+    let calls = async {
+        assert_eq!(run("element.add_rect", rect).await["ok"], true);
+        run("job.cancel", json!({"id": "job-1"})).await
+    };
+    let cancel = tokio::time::timeout(std::time::Duration::from_secs(5), calls)
+        .await
+        .expect("calls are served during the waited print");
+    assert_eq!(cancel["ok"], true, "{cancel}");
+    let printed = print.await.unwrap();
+    assert_eq!(printed["error"]["code"], "cancelled", "{printed}");
+}

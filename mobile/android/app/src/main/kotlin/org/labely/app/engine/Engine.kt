@@ -32,6 +32,9 @@ class CommandFailure(val code: String, message: String, val hint: String?, val a
  * The Rust engine behind a single worker thread (ADR-0027). Every edit is a command, so the
  * shell holds no editing logic: it calls [call] and re-reads the document.
  *
+ * A scan and a connect take seconds, so they run on a second thread and the engine serves
+ * edits and renders meanwhile.
+ *
  * The engine pushes job and printer changes (ADR-0031): [job] follows one job and [devices]
  * carries the printer events, so nothing polls.
  */
@@ -39,6 +42,8 @@ class Engine(dataDir: String, ble: NativeBle?) : AutoCloseable {
     private val raw = LabelyEngine(EngineConfig(dataDir, emptyList(), allowPrint = true), ble)
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "labely-engine") }
     private val dispatcher = worker.asCoroutineDispatcher()
+    private val deviceWorker = Executors.newSingleThreadExecutor { Thread(it, "labely-device") }
+    private val deviceDispatcher = deviceWorker.asCoroutineDispatcher()
 
     /** The latest state of each job this session, by job id (the `job.get` result). */
     private val jobs = MutableStateFlow<Map<String, JSONObject>>(emptyMap())
@@ -86,7 +91,7 @@ class Engine(dataDir: String, ble: NativeBle?) : AutoCloseable {
 
     /** Run [id] and return its `result`, or throw [CommandFailure]. */
     suspend fun call(id: String, params: JSONObject = JSONObject()): JSONObject =
-        withContext(dispatcher) { unwrap(raw.execute(id, params.toString())) }
+        withContext(if (id in SLOW_DEVICE) deviceDispatcher else dispatcher) { unwrap(raw.execute(id, params.toString())) }
 
     /** Shorthand for params given as `key to value` pairs. */
     suspend fun call(id: String, vararg params: Pair<String, Any?>): JSONObject =
@@ -122,6 +127,7 @@ class Engine(dataDir: String, ble: NativeBle?) : AutoCloseable {
     override fun close() {
         raw.setEvents(null)
         worker.shutdown()
+        deviceWorker.shutdown()
         raw.close()
     }
 
@@ -140,6 +146,9 @@ class Engine(dataDir: String, ble: NativeBle?) : AutoCloseable {
     companion object {
         val FINISHED = setOf("done", "failed", "cancelled")
         private const val MAX_JOBS = 100
+
+        /** Commands that wait for the radio; the engine runs them without its session lock. */
+        private val SLOW_DEVICE = setOf("device.scan", "device.connect")
     }
 }
 

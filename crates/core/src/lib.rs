@@ -28,7 +28,7 @@ pub use policy::Policy;
 pub use raster::{Bitmap1, Gray4};
 pub use registry::{CommandInfo, Registry};
 pub use services::{DeviceHub, Renderer, Services};
-pub use session::{JournalEntry, Session};
+pub use session::{JournalEntry, Session, execute_shared};
 
 /// Command API version; bump when any command schema changes incompatibly.
 pub const API_VERSION: u32 = 3;

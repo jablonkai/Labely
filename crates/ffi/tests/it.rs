@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -23,6 +23,35 @@ struct ShellBle {
     connects: Mutex<Vec<String>>,
     /// `open` flag of each link; clearing one drops the link as walking out of range does.
     links: Mutex<Vec<Arc<AtomicBool>>>,
+    /// While set, `scan` and `connect` block, as a real scan or a printer out of range does.
+    hold: AtomicBool,
+    /// Scans and connects blocked by `hold` right now.
+    held: AtomicUsize,
+}
+
+impl ShellBle {
+    fn gate(&self) {
+        if !self.hold.load(Ordering::Acquire) {
+            return;
+        }
+        self.held.fetch_add(1, Ordering::AcqRel);
+        while self.hold.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.held.fetch_sub(1, Ordering::AcqRel);
+    }
+
+    /// Wait (up to 5 s) until a scan or connect is blocked by `hold`.
+    fn wait_held(&self) -> bool {
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < until {
+            if self.held.load(Ordering::Acquire) > 0 {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        false
+    }
 }
 
 struct ShellLink {
@@ -66,6 +95,7 @@ impl NativeBle for ShellBle {
             name_prefixes.iter().any(|p| p == "B21"),
             "{name_prefixes:?}"
         );
+        self.gate();
         Ok(vec![BleDevice {
             id: "AA:BB".into(),
             name: "B21_Pro-1234".into(),
@@ -79,6 +109,7 @@ impl NativeBle for ShellBle {
         sink: Arc<BleNotifySink>,
     ) -> Result<Arc<dyn NativeBleLink>, BleError> {
         self.connects.lock().unwrap().push(id.clone());
+        self.gate();
         if id != "AA:BB" {
             return Err(BleError::NotFound { detail: id });
         }
@@ -153,6 +184,58 @@ fn prints_over_native_ble() {
     let sims = ble.sims.lock().unwrap();
     assert_eq!(sims[0].log().pages.len(), 1);
     drop(sims);
+    run(&e, "device.disconnect", json!({"address": "ble:AA:BB"}));
+}
+
+/// Edits and renders on another thread are served while a scan or a connect is in flight,
+/// and two connects to one address open one link.
+#[test]
+fn scan_and_connect_do_not_block_edits_and_renders() {
+    let dir = tempfile::tempdir().unwrap();
+    let ble = Arc::new(ShellBle::default());
+    let e = engine(Some(ble.clone()), dir.path());
+    run(
+        &e,
+        "doc.new",
+        json!({"width_mm": 20, "height_mm": 8, "printer_model": "niimbot.b21_pro"}),
+    );
+    // Fails instead of hanging when the engine is locked.
+    let edit_and_render = |what: &str| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let e2 = Arc::clone(&e);
+        std::thread::spawn(move || {
+            let rect = json!({"x_mm": 1, "y_mm": 1, "width_mm": 3, "height_mm": 3});
+            run(&e2, "element.add_rect", rect);
+            let _ = tx.send(e2.render_png(None, 203, 0).unwrap());
+        });
+        let png = rx
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap_or_else(|_| panic!("an edit and a render are served during {what}"));
+        assert_eq!(&png[1..4], b"PNG");
+    };
+    let start = |id: &'static str, params: Value| {
+        let e2 = Arc::clone(&e);
+        std::thread::spawn(move || run(&e2, id, params))
+    };
+
+    ble.hold.store(true, Ordering::Release);
+    let scan = start("device.scan", json!({"timeout_ms": 50}));
+    assert!(ble.wait_held(), "the scan reached the shell");
+    edit_and_render("a scan");
+    ble.hold.store(false, Ordering::Release);
+    assert_eq!(scan.join().unwrap()["devices"][0]["address"], "ble:AA:BB");
+
+    ble.hold.store(true, Ordering::Release);
+    let first = start("device.connect", json!({"address": "ble:AA:BB"}));
+    let second = start("device.connect", json!({"address": "ble:AA:BB"}));
+    assert!(ble.wait_held(), "a connect reached the shell");
+    edit_and_render("a connect");
+    // Time for the second connect to reach the hub: it must wait there for the first.
+    std::thread::sleep(Duration::from_millis(50));
+    ble.hold.store(false, Ordering::Release);
+    assert_eq!(first.join().unwrap()["serial"], "SIM0000001");
+    assert_eq!(second.join().unwrap()["serial"], "SIM0000001");
+    assert_eq!(ble.connects.lock().unwrap().len(), 1, "one link was opened");
     run(&e, "device.disconnect", json!({"address": "ble:AA:BB"}));
 }
 

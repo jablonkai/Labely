@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -98,6 +98,28 @@ pub struct JournalEntry {
     pub params: Value,
 }
 
+/// Commands that block on a printer or on the print queue. [`execute_shared`] runs them on a
+/// [`Session::detached`] copy, outside the session lock. They must not change session state
+/// (documents, history, journal): a change made on the copy is lost.
+const DETACHED: [&str; 4] = ["print.submit", "job.wait", "device.scan", "device.connect"];
+
+/// Run command `id` on a session that several threads share behind a mutex.
+///
+/// Like [`Session::execute`] with the lock held, except for the commands that wait for a
+/// printer: `print.submit` (a waited print), `job.wait`, `device.scan` and `device.connect`.
+/// Those run on a [`Session::detached`] copy with the lock released, so `job.cancel`, edits
+/// and renders are served meanwhile. A print started this way prints the documents as they
+/// were when it was called; later edits do not reach it.
+pub fn execute_shared(session: &Mutex<Session>, id: &str, params: Value) -> Envelope {
+    let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
+    if !DETACHED.contains(&id) {
+        return s.execute(id, params);
+    }
+    let mut detached = s.detached();
+    drop(s);
+    detached.execute(id, params)
+}
+
 /// Editing session. Create with [`Session::new`], drive with [`Session::execute`].
 pub struct Session {
     pub(crate) state: State,
@@ -145,6 +167,29 @@ impl Session {
         let mut s = Self::new(services);
         s.policy = policy;
         s
+    }
+
+    /// A copy for one command that must not hold up this session (see [`execute_shared`]):
+    /// the same documents (shared, not copied), services, policy, directories and print
+    /// queue, with no undo history and an empty journal. Changes made on the copy do not
+    /// come back.
+    pub fn detached(&self) -> Self {
+        let mut state = self.state.clone();
+        for open in state.docs.values_mut() {
+            open.undo.clear();
+            open.redo.clear();
+        }
+        Self {
+            state,
+            journal: Vec::new(),
+            batch_depth: 0,
+            services: self.services.clone(),
+            registry: self.registry,
+            policy: self.policy.clone(),
+            template_dir: self.template_dir.clone(),
+            paper_file: self.paper_file.clone(),
+            jobs: self.jobs.clone(),
+        }
     }
 
     pub fn policy(&self) -> &Policy {
@@ -536,5 +581,23 @@ fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
         s.clone()
     } else {
         "unknown panic".to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `execute` writes session state only for edits and journaled commands. A detached
+    /// command's writes would be lost with its copy, so it must be neither.
+    #[test]
+    fn detached_commands_write_no_session_state() {
+        for id in DETACHED {
+            let meta = Registry::builtin().get(id).map(|e| e.meta);
+            assert!(
+                meta.is_some_and(|m| m.kind == CommandKind::Device && !m.journal && !m.undoable),
+                "{id}: {meta:?}"
+            );
+        }
     }
 }

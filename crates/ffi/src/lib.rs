@@ -10,7 +10,8 @@
 //! - [`DeviceEvents`] is set by the shell to be told about printer and job changes instead
 //!   of polling `device.status` and `job.get` (ADR-0031).
 //!
-//! Calls block. The shells call them off the main thread.
+//! Calls block. The shells call them off the main thread. Calls on different threads run one
+//! at a time, except that a scan, a connect and a waited print do not hold up the others.
 
 // UniFFI's generated scaffolding uses `unsafe` for the C ABI.
 #![allow(unsafe_code)]
@@ -117,7 +118,9 @@ impl LabelyEngine {
     /// (`{"ok": true, "result": …}` or `{"ok": false, "error": …}`), as over MCP.
     pub fn execute(&self, id: String, params_json: String) -> String {
         let env = match parse_params(&params_json) {
-            Ok(params) => self.lock().execute(&id, params),
+            // Scans, connects and waited prints run with the session unlocked, so edits and
+            // renders on other threads are served meanwhile.
+            Ok(params) => labely_core::execute_shared(&self.session, &id, params),
             Err(e) => Envelope::failure(e),
         };
         let out = env.to_value();
