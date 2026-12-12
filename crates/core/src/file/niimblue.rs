@@ -225,7 +225,7 @@ impl Importer {
         Ok(Some(DataSource {
             origin: Some(format!("{name} (NiimBlue)")),
             columns,
-            rows,
+            rows: rows.into(),
         }))
     }
 
@@ -542,9 +542,12 @@ impl Importer {
             return None;
         };
         let key = sha256_hex(&bytes);
-        doc.assets.entry(key.clone()).or_insert_with(|| Asset {
-            mime: mime.to_owned(),
-            data_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+        doc.assets.entry(key.clone()).or_insert_with(|| {
+            Asset {
+                mime: mime.to_owned(),
+                data_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+            }
+            .into()
         });
         if o.get("filters")
             .and_then(Value::as_array)

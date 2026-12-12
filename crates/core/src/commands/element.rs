@@ -526,9 +526,12 @@ impl Command for AddImage {
         };
         set_opt!(props, p: fit, dither, threshold, brightness, contrast, invert);
         let doc = ctx.doc_mut(p.doc_id.as_deref())?;
-        doc.assets.entry(key).or_insert_with(|| Asset {
-            mime,
-            data_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+        doc.assets.entry(key).or_insert_with(|| {
+            Asset {
+                mime,
+                data_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+            }
+            .into()
         });
         add(ctx, p.doc_id.as_deref(), frame, ElementKind::Image(props))
     }
@@ -1218,7 +1221,7 @@ impl Command for Paste {
             {
                 doc.assets
                     .entry(img.asset.clone())
-                    .or_insert_with(|| a.clone());
+                    .or_insert_with(|| a.clone().into());
             }
         }
         if doc.pages.is_empty() {

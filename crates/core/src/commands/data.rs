@@ -129,7 +129,7 @@ pub fn build_source(
         DataSource {
             origin,
             columns,
-            rows,
+            rows: rows.into(),
         },
         warnings,
     ))
@@ -926,7 +926,7 @@ mod tests {
         let (d, w) = build_source(raw, true, None).unwrap();
         assert!(w.is_empty());
         assert_eq!(d.columns, ["name", "sku", "name 2", "D"]);
-        assert_eq!(d.rows, [vec!["Ada", "1", "x"], vec!["Bob", "2"]]);
+        assert_eq!(*d.rows, [vec!["Ada", "1", "x"], vec!["Bob", "2"]]);
         let raw = parse_csv("a\tb\n1\t2\n", None).unwrap();
         let (d, _) = build_source(raw, false, None).unwrap();
         assert_eq!(d.columns, ["A", "B"]);

@@ -200,7 +200,8 @@ fn add_asset(d: &mut Doc, key: &str, w: u32, h: u32) {
         Asset {
             mime: "image/png".into(),
             data_base64: test_png(w, h),
-        },
+        }
+        .into(),
     );
 }
 
@@ -691,7 +692,8 @@ fn image_fit_and_adjust() {
         Asset {
             mime: "image/png".into(),
             data_base64: "AAAA".into(),
-        },
+        }
+        .into(),
     );
     let broken = d.add(
         0.0,

@@ -4,6 +4,7 @@
 //! and a migration.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -28,8 +29,10 @@ pub struct Document {
     /// Pages; Phase 1 documents have exactly one.
     pub pages: Vec<Page>,
     /// Embedded assets keyed by lowercase hex sha256 of the bytes.
+    // Each payload is shared, so a copy of the document (an undo snapshot) does not copy
+    // the images. (Not a doc comment: doc comments are part of the command schema.)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub assets: BTreeMap<String, Asset>,
+    pub assets: BTreeMap<String, Arc<Asset>>,
     /// Free variables usable as `{{name}}` in string properties.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub variables: BTreeMap<String, String>,
@@ -120,7 +123,9 @@ pub struct DataSource {
     pub origin: Option<String>,
     pub columns: Vec<String>,
     /// Rows of cells; a short row reads as empty cells.
-    pub rows: Vec<Vec<String>>,
+    // Shared, so a copy of the document (an undo snapshot) does not copy the rows; edit
+    // them through `Arc::make_mut`. (Not a doc comment, see `Document::assets`.)
+    pub rows: Arc<Vec<Vec<String>>>,
 }
 
 impl DataSource {
@@ -1046,7 +1051,7 @@ mod tests {
         let d = DataSource {
             origin: None,
             columns: vec!["a".into(), "b".into()],
-            rows: vec![vec!["1".into()], vec!["2".into(), "x".into()]],
+            rows: vec![vec!["1".into()], vec!["2".into(), "x".into()]].into(),
         };
         assert_eq!(d.cell(0, "b"), Some(""));
         assert_eq!(d.cell(1, "b"), Some("x"));
