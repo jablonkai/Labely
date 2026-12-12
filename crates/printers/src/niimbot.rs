@@ -427,6 +427,31 @@ impl NiimbotDriver {
     }
 }
 
+impl NiimbotDriver {
+    /// Best effort after a failed or cancelled job: leave the printer idle and ready for the
+    /// next command (protocol.md §5.1, §11). Errors are dropped, the job's own error is the
+    /// one reported; a lost connection ends the cleanup.
+    fn run_cleanup(&mut self, steps: &[Step]) {
+        let gap = self.transport.packet_gap();
+        for step in steps {
+            let result = match step {
+                Step::Send(p) => self.send(p).map(|()| {
+                    if !gap.is_zero() {
+                        std::thread::sleep(gap);
+                    }
+                }),
+                Step::Exchange { packet, expect, .. } | Step::Sync { packet, expect } => {
+                    self.exchange(packet, *expect).map(|_| ())
+                }
+                Step::WaitPages { .. } | Step::WaitPageIndex { .. } => Ok(()),
+            };
+            if let Err(DeviceError::Disconnected) = result {
+                return;
+            }
+        }
+    }
+}
+
 impl Driver for NiimbotDriver {
     fn connect(&mut self) -> Result<Identity, DeviceError> {
         self.drain_input();
@@ -589,8 +614,7 @@ impl Driver for NiimbotDriver {
         control.set_progress(0, total);
         let printed = self.run_steps(&steps, control, total);
         if printed.is_err() {
-            // Best effort: leave the printer idle.
-            let _ = self.exchange(&request::print_end(), cmd::PRINT_END_RESP);
+            self.run_cleanup(&job::cleanup(task));
         }
         Ok(PrintReport {
             pages_printed: printed?,

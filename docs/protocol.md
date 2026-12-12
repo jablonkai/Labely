@@ -183,6 +183,9 @@ DONE_PRINTING --PrintEnd(F3) until true--> IDLE
 any --Cancel(DA)--> IDLE ; any --0xDB error--> ERROR (send F3/DA, then report)
 ```
 
+Labely's cleanup after an error or a cancel sends F3 only, not DA. That F3 is followed by the same closing packets as
+the F3 of a finished job of that print task (D110M_V4: the one-way heartbeat, section 11).
+
 ### 5.2 Protocol classes (print-task variants)
 
 Vendor classes `cPrinterV2`…`cPrinterV6`, plus per-model classes (`Cb21Printer`, `Cb21C2BPrinter`, `cB21V2`,
@@ -353,6 +356,14 @@ The vendor V6 also has a compressed image path (`processOneColorCompressImageDat
   6 bytes, area `00 00`. Speed (2), language (6) and print mode (14) answer with cmd `00`
   (not supported). Heartbeat type 3 (DF) gets no reply.
 - **B21_PRO firmware quirks (OSS):** the first packet after PrintStart is not answered over BLE, so OSS sends a one-way A3 first. The first packet after PrintEnd is dropped, so OSS sends a one-way heartbeat after F3 [E: O:nbl D110MV4PrintTask.ts:42-46,67-75].
+  - **Cleanup after an error or cancel (Labely inference, not checked on hardware):** the quirk
+    is stated for PrintEnd itself, not for a finished job, so the F3 that Labely sends to leave
+    the printer idle after a failed or cancelled job (section 5.1) is taken to arm it too.
+    Labely therefore follows that F3 with the same one-way heartbeat. Without it the first
+    command of the next job would be the dropped packet and time out. If the firmware does not
+    drop a packet there, the heartbeat is answered: the late reply is skipped while another
+    command's reply is awaited, or taken as the answer if the next command is a heartbeat.
+    UNCERTAIN until seen on a B21 Pro.
 
 ## 12. B21 Pro: exact path to print one label
 

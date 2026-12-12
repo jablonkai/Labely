@@ -2,7 +2,7 @@
 //!
 //! It answers the handshake, status and RFID requests, reassembles 0x84/0x85 rows, the
 //! two-colour 0x8A rows and the grayscale 0x8D rows into pages, and models the B21 Pro firmware quirks (no reply to the first packet after
-//! PrintStart). [`SimConfig::for_model`] sets it up for any registry model, so every print
+//! PrintStart, and the first packet after PrintEnd dropped). [`SimConfig::for_model`] sets it up for any registry model, so every print
 //! task runs against it. Behaviour follows docs/protocol.md; it is not a capture replay.
 
 use std::sync::{Arc, Mutex};
@@ -48,6 +48,8 @@ pub struct SimConfig {
     pub version_code: u16,
     /// Drop the reply to the first packet after PrintStart (B21 Pro quirk).
     pub quirk_no_reply_after_start: bool,
+    /// Drop the first packet after an answered PrintEnd (B21 Pro quirk, protocol.md §11).
+    pub quirk_drop_after_end: bool,
     pub rfid: Option<(String, u16, u16, u8)>,
     /// Report this error code on PageEnd (simulate e.g. cover open = 1).
     pub fail_page_end: Option<u8>,
@@ -65,6 +67,7 @@ impl SimConfig {
             model_code: 785,
             version_code: 300,
             quirk_no_reply_after_start: true,
+            quirk_drop_after_end: true,
             rfid: Some(("6972842743589".into(), 230, 12, 1)),
             fail_page_end: None,
             page_index_events: false,
@@ -81,6 +84,7 @@ impl SimConfig {
             model_code: model.model_codes.first().copied().unwrap_or(0),
             version_code: if v4 { 300 } else { 200 },
             quirk_no_reply_after_start: v4,
+            quirk_drop_after_end: v4,
             rfid: None,
             fail_page_end: None,
             page_index_events: model.task == "d11_v1",
@@ -94,6 +98,7 @@ impl SimConfig {
 #[derive(Debug)]
 pub struct Simulator {
     log: Arc<Mutex<SimLog>>,
+    fail_page_end: Arc<Mutex<Option<u8>>>,
 }
 
 impl Simulator {
@@ -103,8 +108,17 @@ impl Simulator {
         let log = Arc::new(Mutex::new(SimLog::default()));
         let log2 = Arc::clone(&log);
         // The thread exits when the host transport is dropped.
-        std::thread::spawn(move || run(config, peer, log2));
-        (Self { log }, host)
+        let fail_page_end = Arc::new(Mutex::new(config.fail_page_end));
+        let fail2 = Arc::clone(&fail_page_end);
+        std::thread::spawn(move || run(config, peer, log2, fail2));
+        (Self { log, fail_page_end }, host)
+    }
+
+    /// Change [`SimConfig::fail_page_end`] while running, e.g. to close the cover again.
+    pub fn set_fail_page_end(&self, code: Option<u8>) {
+        if let Ok(mut f) = self.fail_page_end.lock() {
+            *f = code;
+        }
     }
 
     pub fn log(&self) -> SimLog {
@@ -138,13 +152,19 @@ fn reply(peer: &MemoryPeer, cmd: u8, payload: &[u8]) -> bool {
     }
 }
 
-fn run(cfg: SimConfig, peer: MemoryPeer, log: Arc<Mutex<SimLog>>) {
+fn run(
+    cfg: SimConfig,
+    peer: MemoryPeer,
+    log: Arc<Mutex<SimLog>>,
+    fail_page_end: Arc<Mutex<Option<u8>>>,
+) {
     let mut dec = Decoder::for_requests();
     let mut page: Option<PageState> = None;
     let mut color_mode: u8 = 0;
     let mut printed: u16 = 0;
     let mut total: u16 = 0;
     let mut skip_next_reply = false;
+    let mut drop_next = false;
     let mut auto_off: u8 = 2;
     // [bluetooth, power]
     let mut sound = [true, true];
@@ -155,6 +175,10 @@ fn run(cfg: SimConfig, peer: MemoryPeer, log: Arc<Mutex<SimLog>>) {
             let Ok(mut l) = log.lock() else { return };
             l.commands.push(p.cmd);
             let b0 = p.payload.first().copied().unwrap_or(0);
+            if drop_next {
+                drop_next = false;
+                continue;
+            }
             if skip_next_reply {
                 skip_next_reply = false;
                 if !matches!(
@@ -327,7 +351,8 @@ fn run(cfg: SimConfig, peer: MemoryPeer, log: Arc<Mutex<SimLog>>) {
                     reply(&peer, cmd::HALF_CUT_RESP, &[1])
                 }
                 cmd::PAGE_END => {
-                    if let Some(code) = cfg.fail_page_end {
+                    let fail = fail_page_end.lock().ok().and_then(|f| *f);
+                    if let Some(code) = fail {
                         reply(&peer, cmd::ERROR, &[code])
                     } else {
                         let before = printed;
@@ -354,7 +379,10 @@ fn run(cfg: SimConfig, peer: MemoryPeer, log: Arc<Mutex<SimLog>>) {
                     let [hi, lo] = page_no.to_be_bytes();
                     reply(&peer, cmd::PRINT_STATUS_RESP, &[hi, lo, 100, 100])
                 }
-                cmd::PRINT_END => reply(&peer, cmd::PRINT_END_RESP, &[1]),
+                cmd::PRINT_END => {
+                    drop_next = cfg.quirk_drop_after_end;
+                    reply(&peer, cmd::PRINT_END_RESP, &[1])
+                }
                 cmd::CANCEL => reply(&peer, cmd::CANCEL_RESP, &[1]),
                 _ => reply(&peer, cmd::NOT_SUPPORTED, &[]),
             };
