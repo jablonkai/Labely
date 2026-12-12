@@ -35,8 +35,10 @@ At the start of the slice the versions were checked again (2026-11-17):
 
   - A batch (ADR-0011) is not used: a failed step must still close its document, and the
     service does that in `finally`.
-  - **Template fields** are the text, barcode and QR elements. A field's name is the element's
-    name, or else its sample text, because the starter templates do not name their elements.
+  - **Template fields** are the visible `text`, `barcode` and `code2d` elements, reported as
+    kind `text`, `barcode` and `qr`; no other element type is a field. A field's name is the
+    element's name, or else its sample text, because the starter templates do not name their
+    elements.
     `data.bind` is not needed for this. A wrong field name fails and lists the template's fields.
   - **Optional parameters** use the type's empty value (`0`, `null`, `false`, an empty list),
     because the library ignores Kotlin defaults. Results use `-1` and `"unknown"` for missing

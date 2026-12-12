@@ -16,11 +16,11 @@ public struct SavedLabel: Sendable, Equatable {
     public let warnings: [String]
 }
 
-/// A text, barcode or QR element a template field fills in.
+/// A text, barcode or 2D-code element a template field fills in.
 public struct TemplateField: Sendable, Equatable {
     /// The element's name, else its sample text.
     public let name: String
-    /// `text`, `barcode` or `qr`.
+    /// `text`, `barcode` or `qr` (any 2D code).
     public let kind: String
     public let value: String
 }
@@ -192,7 +192,7 @@ public final class Assistant {
                     widthMm: t.widthMm,
                     heightMm: t.heightMm,
                     fields: fields.filter { seen.insert($0.name).inserted }.map { name, e in
-                        TemplateField(name: name, kind: e.type, value: e.text ?? e.data ?? "")
+                        TemplateField(name: name, kind: Self.fieldKinds[e.type] ?? e.type, value: e.text ?? e.data ?? "")
                     }
                 ))
             }
@@ -355,10 +355,14 @@ public final class Assistant {
         return url
     }
 
-    /// The elements a field can set, by field name: visible text, barcode and QR elements.
+    /// The element types a field can set, and the kind each one is reported as. The same rule
+    /// as `LabelyFunctions.FIELD_KINDS` on Android (ADR-0028).
+    static let fieldKinds = ["text": "text", "barcode": "barcode", "code2d": "qr"]
+
+    /// The elements a field can set, by field name: visible text, barcode and 2D-code elements.
     static func fieldElements(_ doc: Doc) -> [(name: String, element: Element)] {
         doc.elements.compactMap { e in
-            guard ["text", "barcode", "qr"].contains(e.type), !e.hidden else { return nil }
+            guard fieldKinds[e.type] != nil, !e.hidden else { return nil }
             let name = e.name ?? (e.type == "text" ? e.text : e.data) ?? ""
             return name.trimmingCharacters(in: .whitespaces).isEmpty ? nil : (name, e)
         }

@@ -35,7 +35,8 @@ conformance cannot be guarded by `#available` while the app targets iOS 18.
     ref, and its string query searches by name. A `PrinterEntity` id is the printer address;
     an id the app does not list still resolves, so a saved shortcut keeps its printer.
   - **Fields** are a list of `name=value` texts, because an intent parameter cannot be a
-    dictionary. The first `=` splits. Field names follow ADR-0028.
+    dictionary. The first `=` splits. Which elements are fields, and their names and
+    kinds, follow ADR-0028.
   - **No printer** given uses the connected printer, else the only known one.
 - **Print consent.** `printLabel` fails until the user turns on "Allow assistants to print" in
   Settings. It is stored in `UserDefaults` and is off by default, as on Android.

@@ -144,7 +144,7 @@ abstract class LabelyFunctions : AppFunctionService() {
                     widthMm = t.widthMm,
                     heightMm = t.heightMm,
                     fields = fields.distinctBy { it.first }.map { (name, e) ->
-                        TemplateField(name, if (e.type == "text") "text" else e.type, e.text ?: e.data.orEmpty())
+                        TemplateField(name, FIELD_KINDS[e.type] ?: e.type, e.text ?: e.data.orEmpty())
                     },
                 )
             }
@@ -296,12 +296,12 @@ abstract class LabelyFunctions : AppFunctionService() {
         return file
     }
 
-    /** The elements a template field can set, by field name: text, barcode and QR elements. */
+    /** The elements a template field can set, by field name: visible text, barcode and 2D-code elements. */
     private fun fieldElements(doc: Doc): List<Pair<String, Element>> =
         doc.elements.mapNotNull { e ->
             val value = if (e.type == "text") e.text else e.data
             val name = e.name ?: value
-            if (name.isNullOrBlank() || e.hidden) null else name to e
+            if (e.type !in FIELD_KINDS || name.isNullOrBlank() || e.hidden) null else name to e
         }
 
     private fun Device.toPrinter() = Printer(address, name, connected, model?.name.orEmpty())
@@ -330,6 +330,11 @@ abstract class LabelyFunctions : AppFunctionService() {
         }
 
     private companion object {
+        /**
+         * The element types a field can set, and the kind each one is reported as. The same
+         * rule as `Assistant.fieldKinds` on iOS (ADR-0033).
+         */
+        val FIELD_KINDS = mapOf("text" to "text", "barcode" to "barcode", "code2d" to "qr")
         const val DEFAULT_WIDTH_MM = 50.0
         const val DEFAULT_HEIGHT_MM = 30.0
         const val MARGIN_MM = 2.0
