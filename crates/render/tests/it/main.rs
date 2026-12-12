@@ -712,6 +712,57 @@ fn image_fit_and_adjust() {
     golden("image_fit_203", &out.bitmap);
 }
 
+fn ink(b: &Bitmap1) -> usize {
+    (0..b.height())
+        .flat_map(|y| (0..b.width()).map(move |x| (x, y)))
+        .filter(|&(x, y)| b.get(x, y))
+        .count()
+}
+
+/// `stroke_mm: 0` is "no outline": without a fill the shape draws nothing (issue #83).
+#[test]
+fn unfilled_shape_without_stroke_draws_nothing() {
+    for dpi in [203, 300] {
+        let mut d = Doc::new(50.0, 30.0);
+        d.add(1.0, 1.0, 14.0, 9.0, 0.0, rect(0.0, false, 0.0));
+        d.add(17.0, 1.0, 14.0, 9.0, 0.0, rect(0.0, false, 2.5));
+        d.add(
+            33.0,
+            1.0,
+            14.0,
+            9.0,
+            30.0,
+            ElementKind::Ellipse(ShapeProps {
+                stroke_mm: 0.0,
+                ..Default::default()
+            }),
+        );
+        let out = render(&d.doc, dpi);
+        assert_eq!(ink(&out.bitmap), 0, "{dpi} dpi");
+    }
+}
+
+/// A stroke above 0 still gets at least one dot, and a fill ignores a zero stroke.
+#[test]
+fn thin_stroke_keeps_one_dot_and_fill_ignores_zero_stroke() {
+    let mut d = Doc::new(50.0, 30.0);
+    d.add(1.0, 1.0, 14.0, 9.0, 0.0, rect(0.01, false, 0.0));
+    let thin = render(&d.doc, 203).bitmap;
+    let mut d = Doc::new(50.0, 30.0);
+    d.add(1.0, 1.0, 14.0, 9.0, 0.0, rect(0.125, false, 0.0));
+    let one_dot = render(&d.doc, 203).bitmap;
+    assert!(ink(&thin) > 0);
+    assert_eq!(thin.data(), one_dot.data());
+
+    let mut d = Doc::new(50.0, 30.0);
+    d.add(1.0, 1.0, 14.0, 9.0, 0.0, rect(0.0, true, 0.0));
+    let filled = render(&d.doc, 203).bitmap;
+    let mut d = Doc::new(50.0, 30.0);
+    d.add(1.0, 1.0, 14.0, 9.0, 0.0, rect(0.3, true, 0.0));
+    assert!(ink(&filled) > 0);
+    assert_eq!(filled.data(), render(&d.doc, 203).bitmap.data());
+}
+
 #[test]
 fn shapes() {
     let mut d = Doc::new(50.0, 30.0);

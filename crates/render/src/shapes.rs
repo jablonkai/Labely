@@ -48,8 +48,18 @@ pub(crate) fn draw_shape(
     dots_per_mm: f32,
     ts: Transform,
 ) {
+    // `stroke_mm: 0` means no outline, so an unfilled shape without a stroke draws nothing.
+    let stroked = p.stroke_mm > 0.0;
+    if !p.fill && !stroked {
+        return;
+    }
     let paint = black();
-    let s = (p.stroke_mm as f32 * dots_per_mm).round().max(1.0);
+    // The 1-dot minimum keeps a thin stroke visible; it does not apply to "no outline".
+    let s = if stroked {
+        (p.stroke_mm as f32 * dots_per_mm).round().max(1.0)
+    } else {
+        0.0
+    };
     let r = (p.corner_radius_mm as f32 * dots_per_mm).max(0.0);
     let make = |inset: f32| {
         let (x, y, pw, ph) = (inset, inset, w - 2.0 * inset, h - 2.0 * inset);
