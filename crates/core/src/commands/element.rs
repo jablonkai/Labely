@@ -1156,7 +1156,9 @@ impl Command for Paste {
         let mut groups = std::collections::BTreeMap::new();
         let mut new = Vec::with_capacity(p.elements.len());
         for mut e in p.elements {
+            // A `{{column}}` binding is filled per record (data.attach_images), as in the renderer.
             if let ElementKind::Image(img) = &e.kind
+                && !img.asset.contains("{{")
                 && !doc.assets.contains_key(&img.asset)
                 && !p.assets.contains_key(&img.asset)
             {
