@@ -58,6 +58,21 @@ expected reply:
 The vendor sends each request with an expected response code (the 5th argument of `jcSendCommand`)
 [E: V:jc `cPrinter_New::jcSendCommand` call sites].
 
+How Labely matches a reply to its request (Labely behaviour):
+
+- **A set of accepted codes.** A request can have more than one accepted reply code, as the vendor's
+  heartbeat query has (section 9). The host takes the first packet whose code is in the set, or one
+  of the two generic responses. A packet with any other code is skipped: it is unsolicited (E0), or
+  the late reply of an earlier request (for example the one-way heartbeat of section 11).
+- **Heartbeat.** The accepted codes of each heartbeat type are in section 9.
+- **Sound settings.** Both sounds answer with 0x68, so the code cannot tell a reply for the power
+  sound from one for the Bluetooth sound. Labely matches byte 1 of the reply (the kind) with the kind
+  it asked for, and skips a 0x68 reply for the other kind as a late reply. A reply too short to have
+  a kind byte is not skipped. That the reply repeats the request's mode and kind in bytes 0–1 is a
+  **Labely inference** from the 3-byte request and reply layouts: the source of the 58/68 row gives
+  only "3 bytes, byte 2 = state". UNCERTAIN, not seen on hardware (open question 15). If a firmware
+  puts something else in byte 1, sound reads report nothing and a sound change times out.
+
 ---
 
 ## 2. Command table
@@ -86,7 +101,7 @@ stored as a command half-word, RX code passed to `jcSendCommand`). One-way means
 | 2C | 3C | Set print mode (thermal / thermal-transfer) | 1 byte | bool | V:jc `setPrintMode` (B32, P1, M1 classes) | Vendor-only |
 | 2D | 3D | Set label material | 3 bytes | bool | V:jc `Cb32Printer::setPrintMaterial`; O:nbl commands.ts:74 | Confirmed |
 | 8E | 8F | Label positioning calibration | 1 byte: label type (section 8). UNCERTAIN: the byte's meaning is inferred from the vendor name `setPrintPaper`; Labely sends the label type and waits up to 20 s for any 8F reply | — | V:jc `setPrintPaper`; O:nbl commands.ts:13 | Confirmed |
-| 58 | 68 | Sound settings | 3 bytes `[1 set / 2 get][1 BT-connect / 2 power][on]` | 3 bytes, byte 2 = state | O:nbl packet_generator.ts:97-103 | OSS-only |
+| 58 | 68 | Sound settings | 3 bytes `[1 set / 2 get][1 BT-connect / 2 power][on]` | 3 bytes, byte 2 = state. Bytes 0–1 are taken to repeat the request's mode and kind (see "Request/response pairing" in section 1; UNCERTAIN) | O:nbl packet_generator.ts:97-103 | OSS-only |
 | 01 | 02 | **PrintStart** | Length depends on the protocol class (section 5) | `01` = OK | V:jc `jcSetPrintAllTime`; O:nbl packet_generator.ts:213-236 | Confirmed |
 | 03 | 04 | PageStart | `01` | bool | V:jc `jcSetPagePrint` @0xd28a4/0xd2968; O:nbl packet_generator.ts:242 | Confirmed |
 | 13 | 14 | **SetPageSize** | 2/4/6/13 bytes (section 5) | bool. A 0xDB reply means no page was started | V:jc `jcSetPageHigh` (2 B), `jcSetPageHighWidth`, `jcSetPageInfo` (6 B in V3–V5, 45 B in V6); O:nbl packet_generator.ts:117-193 | Confirmed (see Conflict in 5.3) |
@@ -334,6 +349,15 @@ The vendor V6 also has a compressed image path (`processOneColorCompressImageDat
 - Battery values ≤4 are levels (×25 %). Larger values are already percent.
 - For model ids 512, 513, 514, 2304, 1792, 3584, 5120, 2560, 3840, 4352, 272, 273, 274 the lid bit is inverted [E: O:nbl packet_parser.ts:268-272].
 - The vendor accepts DF or D9 for its heartbeat query [E: V:jc `jcSetPrinterHighLevelInfo`].
+- **Accepted replies (Labely behaviour):** a type 1 request accepts DD, type 2 DE and type 3 DF. A
+  type 4 request accepts D9 and also DD: both carry the status fields, and the reply is parsed by
+  its own code and length. Whether any firmware answers type 4 with DD is UNCERTAIN: it is a Labely
+  assumption: this document records no source for it, and it was not seen on hardware (open
+  question 9). A
+  side effect: a late DD of an earlier type 1 request, such as the one-way heartbeat of section 11,
+  can be taken as the answer to a type 4 status request. It is still a status of the same printer,
+  at most one request old. Labely discards the input that has already arrived before it sends a
+  status request, so the D9 that then arrives late does not shift later answers.
 - Layout details: **OSS-only.**
 
 ## 10. RFID label detection (0x1A → 0x1B)
@@ -423,10 +447,10 @@ The C2 connect result 90 (0x5A) means firmware errors [E: O:nbl enumerations.ts:
 6. 0x85 count bytes: are zeros accepted, 192-px group counts, or total? Black or non-white count?
 7. Is 0x83 (indexed row) accepted, or does it cause a reset as reported for other models?
 8. Are the "no reply after PrintStart" and "dropped packet after PrintEnd" quirks seen over USB too, or only BLE?
-9. Heartbeat reply length for types 1 and 4 on the B21 Pro, and lid-bit polarity.
+9. Heartbeat reply length for types 1 and 4 on the B21 Pro, and lid-bit polarity. Does any firmware answer type 4 with DD?
 10. RFID payload: is the trailing capacity / second UUID present? Units of total/used.
 11. USB VID:PID, and whether 115200 and 230400 both work.
 12. `blindZone` field order and whether the printer clips the 0.5 mm side margins in hardware.
 13. Status A3 reply length (4, 8 or 10 bytes) and the error-byte position.
 14. Calibration (0x8E): is the payload the label type, and what does the 0x8F reply carry? Does the B21 Pro answer only after feeding?
-15. Do the B21 Pro sound settings (0x58) and auto-off read-back (PrinterInfo 7) answer?
+15. Do the B21 Pro sound settings (0x58) and auto-off read-back (PrinterInfo 7) answer? Does the 0x68 reply repeat the request's mode and kind in bytes 0–1?

@@ -488,6 +488,105 @@ fn settings_and_calibration_through_simulator() {
     assert_eq!(sim.log().calibrations, vec![2]);
 }
 
+// protocol.md §9: for a type 4 heartbeat request Labely accepts D9 or the type 1 reply DD.
+#[test]
+fn status_accepts_the_type_1_reply_to_a_type_4_heartbeat() {
+    let (sim, transport) = Simulator::start(SimConfig {
+        heartbeat_adv2_as_adv1: true,
+        ..SimConfig::b21_pro()
+    });
+    let mut drv = NiimbotDriver::new(Box::new(transport));
+    drv.connect().unwrap();
+    // Protocol 4: the request is type 4, and the simulator's DD reply has 13 bytes.
+    let st = drv.status().unwrap();
+    assert_eq!(st.battery_percent, Some(100));
+    assert_eq!(st.lid_closed, Some(true));
+    assert_eq!(st.paper_present, Some(true));
+    assert_eq!(st.paper.unwrap().barcode, "6972842743589");
+    assert_eq!(sim.log().commands.last(), Some(&0x1A));
+}
+
+#[test]
+fn status_still_takes_the_type_4_reply() {
+    let (_sim, transport) = Simulator::start(SimConfig::b21_pro());
+    let mut drv = NiimbotDriver::new(Box::new(transport));
+    drv.connect().unwrap();
+    // The simulator's D9 reply: battery level 4, lid closed, paper present.
+    let st = drv.status().unwrap();
+    assert_eq!(st.battery_percent, Some(100));
+    assert_eq!(st.lid_closed, Some(true));
+}
+
+// protocol.md §1: both sounds answer with 0x68, and byte 1 is taken to say which one. The
+// simulator sends, before each reply, a reply for the other sound with the opposite state.
+#[test]
+fn a_stale_sound_reply_is_not_read_as_the_other_sound() {
+    use labely_core::services::DeviceSettings;
+    let (_sim, transport) = Simulator::start(SimConfig {
+        stale_sound_reply: true,
+        ..SimConfig::b21_pro()
+    });
+    let mut drv = NiimbotDriver::new(Box::new(transport));
+    drv.connect().unwrap();
+
+    let s = drv.settings().unwrap();
+    assert_eq!(s.sound_power, Some(true));
+    assert_eq!(s.sound_bluetooth, Some(true));
+
+    // The reply to a set is matched by kind too, and the settings stay apart.
+    drv.set_settings(&DeviceSettings {
+        auto_off_level: None,
+        sound_power: Some(false),
+        sound_bluetooth: Some(true),
+    })
+    .unwrap();
+    let s = drv.settings().unwrap();
+    assert_eq!(s.sound_power, Some(false));
+    assert_eq!(s.sound_bluetooth, Some(true));
+    // The skipped replies leave nothing behind for the next command.
+    assert_eq!(drv.status().unwrap().battery_percent, Some(100));
+}
+
+// protocol.md §11: a firmware that does not drop the packet after PrintEnd answers the
+// one-way heartbeat of the cleanup. That late DD must not be read as another command's reply.
+#[test]
+fn the_late_heartbeat_reply_of_a_cleanup_is_skipped() {
+    for next in ["settings", "status", "print"] {
+        let (sim, transport) = Simulator::start(SimConfig {
+            quirk_drop_after_end: false,
+            ..SimConfig::b21_pro()
+        });
+        let mut drv = NiimbotDriver::new(Box::new(transport));
+        drv.connect().unwrap();
+        let control = JobControl::new();
+        control.cancel();
+        let err = drv.print(&small_job(), &control).unwrap_err();
+        assert_eq!(err, DeviceError::Cancelled, "{next}");
+        // The simulator has answered the heartbeat when it has taken it from the link.
+        wait_for_commands(&sim, 0xDC, 1);
+
+        match next {
+            "settings" => {
+                let s = drv.settings().unwrap();
+                assert_eq!(s.auto_off_level, Some(2), "{next}");
+                assert_eq!(s.sound_power, Some(true), "{next}");
+            }
+            "status" => {
+                // Twice: the first answer must not leave a reply that shifts the second.
+                for _ in 0..2 {
+                    let st = drv.status().unwrap();
+                    assert_eq!(st.battery_percent, Some(100), "{next}");
+                    assert!(st.paper.is_some(), "{next}");
+                }
+            }
+            _ => {}
+        }
+        let report = drv.print(&small_job(), &JobControl::new()).unwrap();
+        assert_eq!(report.pages_printed, 1, "{next}");
+        assert_eq!(sim.log().pages.len(), 1, "{next}");
+    }
+}
+
 #[test]
 fn hub_settings_on_fake_printer() {
     use labely_core::services::DeviceSettings;

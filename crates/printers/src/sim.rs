@@ -77,6 +77,11 @@ pub struct SimConfig {
     /// Result byte of the Connect reply (protocol.md §3, C1/C2 row): 3 = connected,
     /// 0 = disconnected.
     pub connect_result: u8,
+    /// Answer a type 4 heartbeat with the type 1 reply DD (protocol.md §9).
+    pub heartbeat_adv2_as_adv1: bool,
+    /// Before every sound reply, send one for the other sound with the opposite state: the
+    /// late reply of an earlier request (protocol.md §1, request/response pairing).
+    pub stale_sound_reply: bool,
 }
 
 impl SimConfig {
@@ -97,6 +102,8 @@ impl SimConfig {
             head_dots: 591,
             color: false,
             connect_result: 3,
+            heartbeat_adv2_as_adv1: false,
+            stale_sound_reply: false,
         }
     }
 
@@ -120,6 +127,8 @@ impl SimConfig {
             head_dots: u16::try_from(model.head_dots).unwrap_or(u16::MAX),
             color: false,
             connect_result: 3,
+            heartbeat_adv2_as_adv1: false,
+            stale_sound_reply: false,
         }
     }
 }
@@ -289,15 +298,17 @@ fn run(
                     if p.payload[0] == 1 {
                         sound[slot] = p.payload[2] != 0;
                     }
-                    reply(
-                        &peer,
-                        cmd::SOUND_RESP,
-                        &[p.payload[0], p.payload[1], u8::from(sound[slot])],
-                    )
+                    let state = u8::from(sound[slot]);
+                    let other = if p.payload[1] == 2 { 1 } else { 2 };
+                    (!cfg.stale_sound_reply
+                        || reply(&peer, cmd::SOUND_RESP, &[2, other, state ^ 1]))
+                        && reply(&peer, cmd::SOUND_RESP, &[p.payload[0], p.payload[1], state])
                 }
                 cmd::PRINTER_INFO => reply(&peer, cmd::PRINTER_INFO + b0, &[0]),
                 cmd::HEARTBEAT => match b0 {
-                    4 => reply(&peer, cmd::HEARTBEAT_ADV2, &[0, 0, 4, 30, 0, 0, 1, 0, 0]),
+                    4 if !cfg.heartbeat_adv2_as_adv1 => {
+                        reply(&peer, cmd::HEARTBEAT_ADV2, &[0, 0, 4, 30, 0, 0, 1, 0, 0])
+                    }
                     _ => {
                         let mut b = [0u8; 13];
                         b[10] = 4;
