@@ -202,11 +202,13 @@ impl Command for DocSave {
     type Output = SaveOutput;
 
     fn meta() -> CommandMeta {
-        CommandMeta::query(
+        CommandMeta::edit(
             "Save document",
             "Write the document as pretty `.labely` JSON. `path` defaults to the file it was \
              opened from or last saved to.",
         )
+        .undoable(false)
+        .journal(false)
         .side_effects()
     }
 

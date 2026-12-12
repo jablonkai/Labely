@@ -19,8 +19,11 @@
 | `undo`, `redo` | `history.undo`, `history.redo` | |
 
 Hints:
-- `readOnlyHint` is set for queries.
-- `destructiveHint` and `openWorldHint` are set for device tools.
+- `readOnlyHint` is set for queries and for device tools that only read. A query writes nothing
+  on disk: `doc.save` and `export.*` are edits that push no undo step.
+- `destructiveHint` is set for device tools that do more than read, and for tools that write a
+  file (`document_save`), since they can overwrite one.
+- `openWorldHint` is set for device tools.
 
 ## Commands (API version 3)
 
@@ -30,7 +33,7 @@ Hints:
 | `command.batch` | edit | steps, atomic, stop_on_error, label, terse |
 | `doc.new` | edit | width_mm, height_mm, name, corner_radius_mm, media, printer_model, density |
 | `doc.open` | edit | path, dpi (NiimBlue and ZPL import) |
-| `doc.save` | query | path, doc_id |
+| `doc.save` | edit | path, doc_id |
 | `doc.close` | edit | doc_id |
 | `doc.list` | query | → docs (doc_id, name, path, dirty, active) in open order |
 | `doc.activate` | edit | doc_id (not undoable) |
@@ -50,8 +53,8 @@ Hints:
 | `template.duplicate` | edit | ref (a starter or library template), name, folder → ref |
 | `template.delete` | edit | ref (library only) |
 | `template.folder` | edit | op (create, rename, delete), folder, to, with_templates → folders |
-| `export.png` | query | path, dpi, page, record |
-| `export.pdf` | query | path, dpi, records or count → pages (one per label) |
+| `export.png` | edit | path, dpi, page, record |
+| `export.pdf` | edit | path, dpi, records or count → pages (one per label) |
 | `element.add_text` | edit | frame\*, text, font_family, font_size_pt, bold, italic, underline, align, valign, line_spacing, letter_spacing_mm, wrap, fit (none, shrink, fill), invert, direction (horizontal, vertical), max_length_mm |
 | `element.add_barcode` | edit | frame\*, data, symbology, human_readable, text_size_pt |
 | `element.add_code2d` | edit | frame\*, data, symbology, ecc |

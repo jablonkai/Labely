@@ -20,7 +20,9 @@
   - Curated: `document_get`, `document_new`, `document_open`, `document_save`, `render_preview`
     (PNG of the actual print raster, plus dots and dpi), `check`, `device_list`, `device_status`,
     `print`, `undo`, `redo`.
-  - Hints: `readOnlyHint` and `destructiveHint` come from `CommandMeta.kind`.
+  - Hints: `readOnlyHint` and `destructiveHint` come from `CommandMeta.kind`, with two
+    exceptions: a device command that only reads (`read_only`) is read-only, and a command
+    that writes a file (`has_side_effects`) is destructive and never read-only (#173).
 - **Safety.**
   - Agents cannot print until the user allows it in the studio, or in headless mode with
     `--allow-print`.

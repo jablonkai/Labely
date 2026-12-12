@@ -14,9 +14,10 @@ use crate::session::Session;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CommandKind {
-    /// Reads state; pushes no undo step.
+    /// Reads state; pushes no undo step and writes nothing on disk.
     Query,
-    /// Changes a document; one undo step when `undoable`.
+    /// Changes a document, or writes a file or a library on disk (`has_side_effects`); one
+    /// undo step when `undoable`.
     Edit,
     /// Talks to a printer; pushes no undo step and is refused inside atomic batches unless it
     /// only reads.
@@ -61,7 +62,8 @@ pub struct CommandMeta {
 }
 
 impl CommandMeta {
-    /// Read-only command.
+    /// Read-only command. One that writes a file is an [`CommandMeta::edit`] with
+    /// `.undoable(false).journal(false).side_effects()`, not a query.
     pub const fn query(label: &'static str, description: &'static str) -> Self {
         Self {
             label,

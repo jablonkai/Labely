@@ -54,11 +54,13 @@ impl Command for ExportPng {
     type Output = PngOutput;
 
     fn meta() -> CommandMeta {
-        CommandMeta::query(
+        CommandMeta::edit(
             "Export PNG",
             "Write one label as a 1-bit PNG: the exact print raster at `dpi` (default: the \
              model's, else 203), for `page` and data `record` (1-based, default 1).",
         )
+        .undoable(false)
+        .journal(false)
         .side_effects()
     }
 
@@ -120,13 +122,15 @@ impl Command for ExportPdf {
     type Output = PdfOutput;
 
     fn meta() -> CommandMeta {
-        CommandMeta::query(
+        CommandMeta::edit(
             "Export PDF",
             "Write labels to a PDF, one page per label sized to the label in mm, each the exact \
              1-bit print raster at `dpi`. With data: one label per record (`records` like \
              `1,3,5-7`, default all); without: `count` labels (default 1) with serials \
              advancing.",
         )
+        .undoable(false)
+        .journal(false)
         .side_effects()
     }
 
