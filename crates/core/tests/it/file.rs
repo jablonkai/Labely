@@ -69,3 +69,43 @@ fn open_rejects_newer_format_and_garbage() {
     assert_eq!(e.code, ErrorCode::NotFound);
     assert_eq!(s.doc_ids().count(), 0);
 }
+
+#[test]
+fn open_validates_the_document() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = labely_testkit::test_session();
+    let rect = |id: u64| json!({"id": id, "type": "rect", "x_mm": 1.0, "y_mm": 1.0, "width_mm": 5.0, "height_mm": 5.0});
+    let doc = |elements: serde_json::Value| {
+        json!({
+            "format_version": 2,
+            "name": "x",
+            "label": {"width_mm": 50.0, "height_mm": 30.0},
+            "pages": [{"elements": elements}],
+            "next_id": 1,
+        })
+        .to_string()
+    };
+
+    // A stale `next_id` is repaired: the next element gets a fresh id.
+    let stale = dir.path().join("stale.labely");
+    std::fs::write(&stale, doc(json!([rect(1)]))).unwrap();
+    ok(&mut s, "doc.open", json!({"path": stale.to_str().unwrap()}));
+    let added = ok(
+        &mut s,
+        "element.add_rect",
+        json!({"x_mm": 1.0, "y_mm": 1.0, "width_mm": 2.0, "height_mm": 2.0}),
+    );
+    assert_eq!(added["id"], 2);
+
+    // Duplicate ids cannot be repaired.
+    let dup = dir.path().join("dup.labely");
+    std::fs::write(&dup, doc(json!([rect(1), rect(1)]))).unwrap();
+    let e = err(&mut s, "doc.open", json!({"path": dup.to_str().unwrap()}));
+    assert_eq!(e.code, ErrorCode::BadParams);
+    assert!(
+        e.message.contains("duplicate element id 1"),
+        "{}",
+        e.message
+    );
+    assert_eq!(s.doc_ids().count(), 1);
+}
