@@ -28,6 +28,10 @@ without a Developer ID certificate.
   the name "Labely", the identifier `org.labely.studio`, icons, the macOS plist keys and the deb
   dependencies. The xtask adds the version, the directories and the signing identity, and passes
   the result with `--config`. The xtask tests check that every file the config names exists.
+- **AppRun mode.** cargo-packager 0.11.8, the newest release, copies its `AppRun` into the
+  AppDir with mode 0744, and appimagetool refuses anything below 0755. So before an AppImage
+  build the xtask puts `AppRun-<arch>` into cargo-packager's tools directory itself, with mode
+  0755 (#171).
 - **One profile.** `[profile.dist]` (release with thin LTO) builds both programs.
 - **Signing.** macOS signs with the hardened runtime when `LABELY_SIGNING_IDENTITY` is set, and
   notarises when the `APPLE_*` variables of cargo-packager are set too. Without them the build
