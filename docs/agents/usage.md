@@ -10,7 +10,8 @@
    width.
 3. **Build.** Send one `command_batch` that adds every element (see
    [batch-examples.md](batch-examples.md)). A batch is atomic: either all steps apply or none
-   do, and it is one undo step.
+   do, and it is one undo step. Save, export and print after the batch: an atomic batch
+   refuses steps it cannot roll back (see [tools.md](tools.md#atomic-batches)).
 4. **Look.** Call `render_preview`. It returns the exact 1-bit print raster as an `image/png`
    block, plus `width_dots`, `height_dots` and `dpi`.
 5. **Check.** Call `check`, which runs `doc.check`. Fix every issue with severity `error`, and

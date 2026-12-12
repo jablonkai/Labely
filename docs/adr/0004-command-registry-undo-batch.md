@@ -30,8 +30,10 @@ atomic multi-step edits. See prior-art.md §3–4.
   - A successful batch is one undo step.
   - References: `$N.path`, `$last.path`, `$$` as escape.
   - Limits: 128 steps, 4 MiB of results.
-  - Steps that cannot be rolled back are refused inside an atomic batch: `print.*`, `device.*`,
-    `doc.open`, `doc.close` and nested batches.
+  - Steps that cannot be rolled back are refused inside an atomic batch: device commands
+    (`print.*`, `device.*`, `job.*` queue control, `paper.detect`), file and library writes
+    (`doc.save`, `export.*`, and the `template.*`, `paper.*` and `job.history_*` writes),
+    `doc.open`, `doc.close`, `history.*` and nested batches.
 - **Journal.** Journal entries `{id, params}` give CLI scripts and replay tests.
 
 ## Consequences

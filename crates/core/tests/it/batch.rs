@@ -114,6 +114,24 @@ fn refused_commands_in_atomic_batch() {
         "doc.close",
         "command.batch",
         "history.undo",
+        "doc.save",
+        "export.png",
+        "export.pdf",
+        "template.save",
+        "template.delete",
+        "template.move",
+        "template.duplicate",
+        "template.folder",
+        "paper.add",
+        "paper.delete",
+        "paper.link",
+        "paper.unlink",
+        "paper.detect",
+        "job.cancel",
+        "job.pause",
+        "job.clear",
+        "job.history_delete",
+        "job.history_clear",
     ] {
         let e = err(
             &mut s,
@@ -135,6 +153,68 @@ fn refused_commands_in_atomic_batch() {
     );
     assert_eq!(e.code, ErrorCode::UnknownCommand);
     assert!(e.accepted.unwrap().contains(&"element.add_text".to_owned()));
+}
+
+/// #84: a file write is not rolled back, so an atomic batch refuses it before any step runs.
+#[test]
+fn atomic_batch_writes_no_file_before_a_failing_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let saved = dir.path().join("a.labely");
+    let png = dir.path().join("a.png");
+    let mut s = session_with_doc();
+    add_text(&mut s, "keep");
+    for (id, path) in [("doc.save", &saved), ("export.png", &png)] {
+        let e = err(
+            &mut s,
+            "command.batch",
+            json!({"steps": [
+                {"id": id, "params": {"path": path}},
+                {"id": "element.move", "params": {"id": 999, "x_mm": 1, "y_mm": 1}}
+            ]}),
+        );
+        assert_eq!(e.code, ErrorCode::BadParams, "{id}");
+        assert_eq!(e.param.as_deref(), Some("steps.0.id"));
+        assert!(e.message.contains("nothing was changed"), "{}", e.message);
+        assert!(!path.exists(), "{id} wrote {}", path.display());
+    }
+    assert!(s.is_dirty(None), "the document is still unsaved");
+
+    // The same steps run in a non-atomic batch, and on their own.
+    let r = ok(
+        &mut s,
+        "command.batch",
+        json!({"atomic": false, "steps": [
+            {"id": "doc.save", "params": {"path": saved}},
+            {"id": "export.png", "params": {"path": png}}
+        ]}),
+    );
+    assert_eq!(r["completed"], 2, "{r}");
+    assert!(saved.is_file() && png.is_file());
+}
+
+/// Every command a rollback cannot take back is refused in an atomic batch. A new device
+/// command, or a new edit that pushes no undo step, must be refused or listed here as
+/// changing session state only.
+#[test]
+fn commands_without_rollback_are_refused_in_atomic_batches() {
+    use labely_core::commands::meta::refused_in_atomic;
+    const SESSION_ONLY: [&str; 4] = [
+        "doc.activate",
+        "template.new",
+        "job.history_open",
+        "command.batch",
+    ];
+    let mut s = session_with_doc();
+    let list = ok(&mut s, "command.list", json!({}));
+    for c in list["commands"].as_array().unwrap() {
+        let id = c["id"].as_str().unwrap();
+        let kind: labely_core::CommandKind = serde_json::from_value(c["kind"].clone()).unwrap();
+        let no_rollback = kind == labely_core::CommandKind::Device
+            || (kind == labely_core::CommandKind::Edit && c["undoable"] == false);
+        if no_rollback && !SESSION_ONLY.contains(&id) {
+            assert!(refused_in_atomic(id, kind), "{id} runs in an atomic batch");
+        }
+    }
 }
 
 #[test]

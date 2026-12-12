@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::API_VERSION;
-use crate::command::{Command, CommandError, CommandMeta, Ctx};
+use crate::command::{Command, CommandError, CommandKind, CommandMeta, Ctx};
 use crate::document::ElementId;
 use crate::registry::CommandInfo;
 use crate::steps::{Step, StepValue, has_refs, resolve};
@@ -88,8 +88,10 @@ pub struct BatchParams {
     /// Steps to run in order (max 128).
     pub steps: Vec<Step>,
     /// All or nothing (default true): any failure restores the state from before the batch,
-    /// and success is one undo step. `print.*`, `device.*`, `doc.open`, `doc.close`,
-    /// `history.*` and nested batches are refused.
+    /// and success is one undo step. Steps that cannot be rolled back are refused: device
+    /// commands (`print.*`, `device.*`, `job.*` queue control, `paper.detect`), file and
+    /// library writes (`doc.save`, `export.*`, `template.*`, `paper.*` and `job.history_*`
+    /// writes), `doc.open`, `doc.close`, `history.*` and nested batches.
     #[serde(default = "default_true")]
     pub atomic: bool,
     /// Stop at the first failed step (default true; always true when atomic).
@@ -123,12 +125,32 @@ pub struct BatchOutput {
     pub created: Vec<ElementId>,
 }
 
-/// Whether a command may not run inside an atomic batch.
-pub fn refused_in_atomic(id: &str) -> bool {
-    id.starts_with("print.")
+/// Whether a command may not run inside an atomic batch: a rollback restores the session
+/// state only, so anything that reaches a printer, a file or a library on disk is refused.
+pub fn refused_in_atomic(id: &str, kind: CommandKind) -> bool {
+    kind == CommandKind::Device
+        || id.starts_with("print.")
         || id.starts_with("device.")
         || id.starts_with("history.")
-        || matches!(id, "doc.open" | "doc.close" | "command.batch")
+        || id.starts_with("export.")
+        || matches!(
+            id,
+            "doc.open"
+                | "doc.close"
+                | "doc.save"
+                | "command.batch"
+                | "template.save"
+                | "template.delete"
+                | "template.move"
+                | "template.duplicate"
+                | "template.folder"
+                | "paper.add"
+                | "paper.delete"
+                | "paper.link"
+                | "paper.unlink"
+                | "job.history_delete"
+                | "job.history_clear"
+        )
 }
 
 /// `command.batch`
@@ -178,7 +200,7 @@ impl Command for CommandBatch {
                 e.param = Some(format!("steps.{i}.id"));
                 return Err(e);
             };
-            if atomic && refused_in_atomic(&step.id) {
+            if atomic && refused_in_atomic(&step.id, entry.meta.kind) {
                 return Err(CommandError::bad_params(format!(
                     "step {i} ({}) cannot run inside an atomic batch because it cannot be rolled \
                      back; nothing was changed",
