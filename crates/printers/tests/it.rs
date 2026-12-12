@@ -419,6 +419,32 @@ fn hub_evicts_a_connection_whose_link_dropped() {
     hub.disconnect(address).unwrap();
 }
 
+/// Issue #87: a failed protocol handshake closes the native link, so the printer is free
+/// and a later connect opens a new one.
+#[test]
+fn failed_handshake_closes_the_native_link() {
+    use labely_printers::sim::SimBleHost;
+    let host = std::sync::Arc::new(SimBleHost::b21_pro());
+    let hub = Hub::new().with_native_ble(host.clone());
+    let address = "ble:SIM-B21";
+
+    host.set_refuse_connect(true);
+    let err = hub.connect(address).unwrap_err();
+    assert!(matches!(err, DeviceError::Unavailable(_)), "{err:?}");
+    assert_eq!(host.links_opened(), 1);
+    assert!(!host.link_open(), "the link stayed open");
+    assert!(hub.connected().is_empty());
+    assert!(!hub.scan(100).unwrap()[0].connected);
+
+    host.set_refuse_connect(false);
+    assert!(hub.connect(address).unwrap().connected);
+    assert_eq!(host.links_opened(), 2);
+    assert!(host.link_open());
+    hub.status(address).unwrap();
+    hub.disconnect(address).unwrap();
+    assert!(!host.link_open());
+}
+
 /// Every NIIMBOT model in the registry prints on a simulator set up for it: the task
 /// resolves, the job completes and the pages arrive as prepared for the head.
 #[test]
