@@ -402,6 +402,11 @@ public struct PrintJob: Sendable, Equatable, Identifiable {
 
     public var finished: Bool { Engine.finished.contains(state) }
 
+    /// Whether `jobs` hold one that is printing, or one that will while the queue is not `paused`.
+    public static func active(_ jobs: [PrintJob], paused: Bool) -> Bool {
+        jobs.contains { $0.state == "printing" || ($0.state == "queued" && !paused) }
+    }
+
     static func from(_ j: JSON) -> PrintJob? {
         guard let id = j["id"]?.idString else { return nil }
         return PrintJob(

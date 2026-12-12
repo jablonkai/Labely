@@ -7,6 +7,8 @@ struct LabelyApp: App {
     @State private var state: AppState = Shared.state
     /// The language picked in Settings (`AppLanguage`); a change redraws every screen in it.
     @AppStorage(AppLanguage.key) private var lang = ""
+    @Environment(\.scenePhase) private var phase
+    @State private var awake = PrintAwake()
 
     var body: some Scene {
         WindowGroup {
@@ -16,7 +18,47 @@ struct LabelyApp: App {
                 // System (nil), light or dark, from Settings.
                 .preferredColorScheme(state.prefs.appearance.colorScheme)
                 .tint(Palette.primary)
+                .onChange(of: state.printing, initial: true) { _, printing in
+                    awake.update(printing: printing, phase: phase)
+                }
+                .onChange(of: phase) { _, phase in
+                    awake.update(printing: state.printing, phase: phase)
+                    if phase == .active { state.foregrounded() }
+                }
         }
+    }
+}
+
+/// Keeps a print job running when the phone would lock or the app leaves the screen (#74,
+/// ADR-0045). While a job prints the screen does not lock itself. In the background the
+/// `bluetooth-central` mode of `Info.plist` wakes the app for every answer of the printer, and
+/// a background task covers the time until the first one (and the end of a short job on a
+/// network printer, which has no such mode).
+@MainActor
+final class PrintAwake {
+    private var task = UIBackgroundTaskIdentifier.invalid
+
+    func update(printing: Bool, phase: ScenePhase) {
+        UIApplication.shared.isIdleTimerDisabled = printing
+        if printing, phase == .background {
+            begin()
+        } else if !printing || phase == .active {
+            end()
+        }
+    }
+
+    private func begin() {
+        guard task == .invalid else { return }
+        task = UIApplication.shared.beginBackgroundTask(withName: "print") { [weak self] in
+            // Out of time: iOS suspends the app unless the printer keeps it awake.
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    private func end() {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
     }
 }
 

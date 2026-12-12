@@ -32,6 +32,10 @@ The screens follow `design/labely-mobile.figcraft` (ADR-0027). Debug builds list
 simulator under Printers, so editing and printing work without hardware. A real printer needs
 Bluetooth on and the Nearby devices permission, which the app asks for on the first search.
 
+While a job prints the screen stays on, and `PrintService` (a `connectedDevice` foreground
+service with a wake lock) keeps the job running when the app is in the background or the phone
+is locked (ADR-0045). A Play release needs the foreground-service declaration for it.
+
 ## AppFunctions
 
 On Android 16 and later, assistants can create, list and print labels through the six
