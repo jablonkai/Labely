@@ -214,3 +214,110 @@ fn icons_borders_and_decode() {
     let e = err(&mut s, "code.decode", json!({}));
     assert_eq!(e.code, ErrorCode::BadParams);
 }
+
+/// Every cell-level `font_size_pt` is validated, not only the first one, on each path a cell
+/// size can enter the document; the error names the offending cell (#109).
+#[test]
+fn every_cell_font_size_is_validated() {
+    let mut s = session_with_doc();
+    let id = table(&mut s);
+    // A valid override in an earlier cell must not hide a bad one later.
+    edit(
+        &mut s,
+        id,
+        json!({"op": "set_cell", "row": 0, "col": 0, "font_size_pt": 9}),
+    );
+    let before = s.doc(None).unwrap().clone();
+    let cell = "cells.1.2.font_size_pt";
+    let check = |e: labely_core::CommandError, param: &str, got: &str| {
+        assert_eq!(e.code, ErrorCode::BadParams, "{}", e.message);
+        assert_eq!(e.param.as_deref(), Some(param), "{}", e.message);
+        assert!(
+            e.message
+                .contains(&format!("`{cell}` must be > 0, got {got}")),
+            "{}",
+            e.message
+        );
+    };
+
+    // element.table_edit set_cell.
+    for (size, got) in [(json!(-5), "-5"), (json!(0), "0")] {
+        let e = err(
+            &mut s,
+            "element.table_edit",
+            json!({"id": id, "edit": {"op": "set_cell", "row": 1, "col": 2, "font_size_pt": size}}),
+        );
+        check(e, cell, got);
+    }
+
+    // element.set_props replacing `cells`.
+    let cells = json!([
+        [{"text": "a", "font_size_pt": 9}, {"text": "b"}, {"text": "c"}],
+        [{"text": "d"}, {}, {"font_size_pt": -5}]
+    ]);
+    let e = err(
+        &mut s,
+        "element.set_props",
+        json!({"id": id, "props": {"cells": cells}}),
+    );
+    check(e, "props.cells.1.2.font_size_pt", "-5");
+
+    // command.batch: the bad step fails and the batch changes nothing.
+    let e = err(
+        &mut s,
+        "command.batch",
+        json!({"steps": [
+            {"id": "element.table_edit", "params": {"id": id, "edit": {"op": "set_cell", "row": 0, "col": 1, "font_size_pt": 7}}},
+            {"id": "element.table_edit", "params": {"id": id, "edit": {"op": "set_cell", "row": 1, "col": 2, "font_size_pt": -5}}}
+        ]}),
+    );
+    assert_eq!(e.code, ErrorCode::BadParams);
+    assert!(
+        e.message.contains("`cells.1.2.font_size_pt` must be > 0"),
+        "{}",
+        e.message
+    );
+    assert_eq!(*s.doc(None).unwrap(), before, "nothing was saved");
+
+    // element.paste.
+    let mut copied = serde_json::to_value(&before.pages[0].elements).unwrap();
+    copied[0]["cells"][1][2]["font_size_pt"] = json!(-5);
+    let e = err(&mut s, "element.paste", json!({"elements": copied}));
+    check(e, cell, "-5");
+    assert_eq!(*s.doc(None).unwrap(), before, "nothing was pasted");
+
+    // doc.open: a file with such a cell is refused.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cell.labely");
+    let mut file = serde_json::to_value(&before).unwrap();
+    file["pages"][0]["elements"][0]["cells"][1][2]["font_size_pt"] = json!(-5);
+    std::fs::write(&path, file.to_string()).unwrap();
+    let mut fresh = labely_testkit::test_session();
+    let e = err(
+        &mut fresh,
+        "doc.open",
+        json!({"path": path.to_str().unwrap()}),
+    );
+    assert_eq!(e.code, ErrorCode::BadParams);
+    assert!(
+        e.message
+            .contains("at `pages[0].elements[0]`: `cells.1.2.font_size_pt` must be > 0, got -5"),
+        "{}",
+        e.message
+    );
+    assert_eq!(fresh.doc_ids().count(), 0);
+
+    // Valid sizes in every cell still pass, and the file opens.
+    edit(
+        &mut s,
+        id,
+        json!({"op": "set_cell", "row": 1, "col": 2, "font_size_pt": 6.5}),
+    );
+    file["pages"][0]["elements"][0]["cells"][1][2]["font_size_pt"] = json!(6.5);
+    std::fs::write(&path, file.to_string()).unwrap();
+    ok(
+        &mut fresh,
+        "doc.open",
+        json!({"path": path.to_str().unwrap()}),
+    );
+}
