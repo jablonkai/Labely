@@ -53,6 +53,11 @@ jobs:
       - name: AppFunctions tests (Robolectric, host engine)
         working-directory: mobile/android
         run: ./gradlew --console=plain :app:testDebugUnitTest
+      # The R8 build the stores get: a keep-rule regression (JNA, UniFFI, AppFunctions) fails
+      # here. No upload key is set, so the APK is not signed.
+      - name: Minified release build and lint
+        working-directory: mobile/android
+        run: ./gradlew --console=plain :app:assembleRelease lintRelease
 
   ios:
     runs-on: macos-latest
