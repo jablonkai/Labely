@@ -18,6 +18,7 @@ pub mod panels;
 pub mod paper;
 pub mod prefs;
 pub mod printers;
+pub mod recovery;
 pub mod rich;
 pub mod shell;
 pub mod templates;

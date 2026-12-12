@@ -158,6 +158,7 @@ pub fn show(app: &mut LabelyApp, ctx: &Context) {
             Dialog::About => about(app, ui),
             Dialog::ConfirmClose(doc_id) => confirm_close(app, ui, doc_id),
             Dialog::ConfirmQuit => confirm_quit(app, ui),
+            Dialog::Recover => recover(app, ui),
         };
     });
     app.ui.dialog = if close {
@@ -1383,6 +1384,39 @@ fn confirm_quit(app: &mut LabelyApp, ui: &mut Ui) -> bool {
         }
         if ui.button(app.i18n.t("action-cancel")).clicked() {
             app.ui.quit = None;
+            done = true;
+        }
+    });
+    done
+}
+
+/// Restore the unsaved documents a crashed studio left, or delete the copies? (ADR-0046)
+fn recover(app: &mut LabelyApp, ui: &mut Ui) -> bool {
+    if app.recovery.found().is_empty() {
+        return true;
+    }
+    ui.heading(app.i18n.t("recover-title"));
+    ui.label(app.i18n.t("recover-text"));
+    ui.add_space(4.0);
+    egui::ScrollArea::vertical()
+        .max_height(180.0)
+        .show(ui, |ui| {
+            for found in app.recovery.found() {
+                ui.label(RichText::new(&found.name).strong());
+                if let Some(path) = &found.path {
+                    ui.label(RichText::new(path.display().to_string()).weak().small());
+                }
+            }
+        });
+    ui.add_space(8.0);
+    let mut done = false;
+    ui.horizontal(|ui| {
+        if ui.button(app.i18n.t("recover-restore")).clicked() {
+            app.restore_recovered();
+            done = true;
+        }
+        if ui.button(app.i18n.t("recover-discard")).clicked() {
+            app.recovery.discard();
             done = true;
         }
     });

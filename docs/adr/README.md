@@ -47,3 +47,4 @@
 | [0043](0043-niimblue-import.md) | NiimBlue import | proposed |
 | [0044](0044-zpl-import.md) | ZPL import | proposed |
 | [0045](0045-mobile-background-printing.md) | Print jobs in the background on the phone | proposed |
+| [0046](0046-studio-autosave-and-crash-recovery.md) | Autosave and crash recovery in the studio | proposed |
