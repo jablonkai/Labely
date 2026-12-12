@@ -109,3 +109,40 @@ fn open_validates_the_document() {
     );
     assert_eq!(s.doc_ids().count(), 1);
 }
+
+/// Assets and data rows are shared in memory (`Arc`) but the file is what it always was: a
+/// document written before the change opens, and saving it gives the same JSON back.
+#[test]
+fn assets_and_rows_roundtrip_in_the_same_shape() {
+    let dir = tempfile::tempdir().unwrap();
+    let (old, new) = (dir.path().join("old.labely"), dir.path().join("new.labely"));
+    let key = "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6";
+    let file = json!({
+        "format_version": 2,
+        "name": "Shared",
+        "label": {"width_mm": 40.0, "height_mm": 30.0},
+        "pages": [{"elements": [{
+            "id": 1, "x_mm": 0.0, "y_mm": 0.0, "width_mm": 5.0, "height_mm": 5.0,
+            "type": "image", "asset": key
+        }]}],
+        "assets": {key: {"mime": "image/png", "data_base64": "iVBORw0KGgoBAA=="}},
+        "data": {"origin": "a.csv", "columns": ["a", "b"], "rows": [["1", "2"], ["3"], []]},
+        "next_id": 2
+    });
+    std::fs::write(&old, serde_json::to_string_pretty(&file).unwrap()).unwrap();
+
+    let mut s = labely_testkit::test_session();
+    ok(&mut s, "doc.open", json!({"path": old.to_str().unwrap()}));
+    let doc = s.doc(None).unwrap().clone();
+    assert_eq!(doc.assets[key].data_base64, "iVBORw0KGgoBAA==");
+    assert_eq!(doc.data.as_ref().unwrap().rows.len(), 3);
+    assert_eq!(doc.data.as_ref().unwrap().cell(1, "b"), Some(""));
+
+    ok(&mut s, "doc.save", json!({"path": new.to_str().unwrap()}));
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&new).unwrap()).unwrap();
+    assert_eq!(saved["assets"], file["assets"]);
+    assert_eq!(saved["data"], file["data"]);
+    ok(&mut s, "doc.open", json!({"path": new.to_str().unwrap()}));
+    assert_eq!(*s.doc(None).unwrap(), doc);
+}

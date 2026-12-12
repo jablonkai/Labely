@@ -119,7 +119,7 @@ impl Command for AttachImages {
         };
         let doc = ctx.doc_mut(p.doc_id.as_deref())?;
         for (key, asset) in assets {
-            doc.assets.entry(key).or_insert(asset);
+            doc.assets.entry(key).or_insert_with(|| asset.into());
         }
         let binding = format!("{{{{{column}}}}}");
         let placed = doc
@@ -129,7 +129,7 @@ impl Command for AttachImages {
         let source = DataSource {
             origin: Some(origin),
             columns: vec![column, FILE_COLUMN.to_owned()],
-            rows,
+            rows: rows.into(),
         };
         let data = attach(ctx, p.doc_id.as_deref(), source, Vec::new())?;
         let element_id = if p.place.unwrap_or(true) && !placed {

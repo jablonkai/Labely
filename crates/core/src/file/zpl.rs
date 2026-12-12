@@ -950,7 +950,7 @@ impl Zpl {
             },
         );
         for (key, asset) in std::mem::take(&mut self.assets) {
-            doc.assets.entry(key).or_insert(asset);
+            doc.assets.entry(key).or_insert_with(|| asset.into());
         }
         for mut e in std::mem::take(&mut self.elements) {
             e.id = doc.alloc_id();

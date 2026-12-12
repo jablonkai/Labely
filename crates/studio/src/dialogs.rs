@@ -1477,7 +1477,10 @@ mod tests {
         doc.data = Some(labely_core::document::DataSource {
             origin: None,
             columns: vec!["n".into()],
-            rows: (1..=100).map(|r| vec![r.to_string()]).collect(),
+            rows: (1..=100)
+                .map(|r| vec![r.to_string()])
+                .collect::<Vec<_>>()
+                .into(),
         });
         let count = |records: &str| {
             let form = super::PrintForm {
