@@ -1,7 +1,9 @@
 //! Print queue and local print history (ADR-0019).
 //!
-//! `print.submit` renders on the caller's thread and hands the rasters to the [`PrintQueue`].
-//! One worker thread sends queued jobs to their printers in order. A paused queue starts no
+//! `print.submit` checks the job and renders its first page on the caller's thread, then
+//! hands the [`PrintQueue`] a [`PrintRequest`] whose other pages are rendered when the
+//! driver asks for them (issue #100). One worker thread sends queued jobs to their printers
+//! in order. A paused queue starts no
 //! new job; the running one finishes. Cancelling a queued job drops it; cancelling the running
 //! job stops it at the next page boundary. Jobs that reached a printer are recorded in the
 //! history directory, with a snapshot of the document, when the frontend set one.
@@ -82,7 +84,7 @@ pub struct JobInfo {
     pub error: Option<CommandError>,
 }
 
-/// What [`PrintQueue::submit`] needs besides the rasters.
+/// What [`PrintQueue::submit`] needs besides the pages.
 #[derive(Debug, Clone)]
 pub struct JobSpec {
     pub address: String,

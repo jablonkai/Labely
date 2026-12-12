@@ -1,8 +1,10 @@
 //! Driver ↔ simulator integration tests (no hardware).
 
 use labely_core::document::MediaType;
+use std::sync::Arc;
+
 use labely_core::services::{
-    CutMode, DeviceError, DeviceHub, JobControl, PagePlanes, PrintRequest,
+    CutMode, DeviceError, DeviceHub, JobControl, MemoryPages, PagePlanes, PrintRequest,
 };
 use labely_core::{Bitmap1, Gray4};
 use labely_printers::Hub;
@@ -41,11 +43,10 @@ fn b21_pro_job_roundtrips_through_simulator() {
 
     let label = test_label();
     let job = PrintRequest {
-        pages: vec![label.clone()],
+        pages: Arc::new(MemoryPages::new(vec![label.clone()], PagePlanes::None)),
         copies: 2,
         density: 4,
         media: MediaType::Gap,
-        planes: PagePlanes::None,
         cut: None,
     };
     let control = JobControl::new();
@@ -74,11 +75,10 @@ fn cancelled_job_sends_no_page() {
     let mut drv = NiimbotDriver::new(Box::new(transport));
     drv.connect().unwrap();
     let job = PrintRequest {
-        pages: vec![test_label()],
+        pages: Arc::new(MemoryPages::new(vec![test_label()], PagePlanes::None)),
         copies: 1,
         density: 3,
         media: MediaType::Gap,
-        planes: PagePlanes::None,
         cut: None,
     };
     let control = JobControl::new();
@@ -117,11 +117,13 @@ fn printer_error_is_reported() {
     let mut drv = NiimbotDriver::new(Box::new(transport));
     drv.connect().unwrap();
     let job = PrintRequest {
-        pages: vec![Bitmap1::new(64, 8)],
+        pages: Arc::new(MemoryPages::new(
+            vec![Bitmap1::new(64, 8)],
+            PagePlanes::None,
+        )),
         copies: 1,
         density: 3,
         media: MediaType::Gap,
-        planes: PagePlanes::None,
         cut: None,
     };
     let err = drv.print(&job, &JobControl::new()).unwrap_err();
@@ -130,11 +132,13 @@ fn printer_error_is_reported() {
 
 fn small_job() -> PrintRequest {
     PrintRequest {
-        pages: vec![Bitmap1::new(64, 8)],
+        pages: Arc::new(MemoryPages::new(
+            vec![Bitmap1::new(64, 8)],
+            PagePlanes::None,
+        )),
         copies: 1,
         density: 3,
         media: MediaType::Gap,
-        planes: PagePlanes::None,
         cut: None,
     }
 }
@@ -224,11 +228,10 @@ fn hub_fake_printer_writes_png() {
     let info = hub.connect(&addr).unwrap();
     assert_eq!(info.model.unwrap().dpi, 300);
     let job = PrintRequest {
-        pages: vec![test_label()],
+        pages: Arc::new(MemoryPages::new(vec![test_label()], PagePlanes::None)),
         copies: 1,
         density: 3,
         media: MediaType::Gap,
-        planes: PagePlanes::None,
         cut: None,
     };
     hub.print(&addr, job, &JobControl::new()).unwrap();
@@ -268,11 +271,13 @@ fn hub_stays_responsive_while_printing() {
         let (hub, addr, control) = (hub.clone(), addr.clone(), control.clone());
         std::thread::spawn(move || {
             let job = PrintRequest {
-                pages: vec![test_label(), test_label()],
+                pages: Arc::new(MemoryPages::new(
+                    vec![test_label(), test_label()],
+                    PagePlanes::None,
+                )),
                 copies: 1,
                 density: 3,
                 media: MediaType::Gap,
-                planes: PagePlanes::None,
                 cut: None,
             };
             hub.print(&addr, job, &control)
@@ -402,11 +407,10 @@ fn native_ble_host_prints_through_simulator() {
         page.set(x, x % 24, true);
     }
     let job = PrintRequest {
-        pages: vec![page],
+        pages: Arc::new(MemoryPages::new(vec![page], PagePlanes::None)),
         copies: 2,
         density: 3,
         media: MediaType::Gap,
-        planes: PagePlanes::None,
         cut: None,
     };
     let report = hub.print("ble:SIM-B21", job, &JobControl::new()).unwrap();
@@ -505,11 +509,10 @@ fn every_registered_model_prints_on_the_simulator() {
             label.set(y % w, y, true);
         }
         let job = PrintRequest {
-            pages: vec![label.clone()],
+            pages: Arc::new(MemoryPages::new(vec![label.clone()], PagePlanes::None)),
             copies: 2,
             density: model.density.default,
             media: MediaType::Gap,
-            planes: PagePlanes::None,
             cut: None,
         };
         let control = JobControl::new();
@@ -562,11 +565,13 @@ fn every_registered_model_counts_the_copies_of_two_pages() {
             second.set(w - 1 - y, y, true);
         }
         let job = PrintRequest {
-            pages: vec![first.clone(), second.clone()],
+            pages: Arc::new(MemoryPages::new(
+                vec![first.clone(), second.clone()],
+                PagePlanes::None,
+            )),
             copies: 2,
             density: model.density.default,
             media: MediaType::Gap,
-            planes: PagePlanes::None,
             cut: None,
         };
         let control = JobControl::new();
@@ -646,11 +651,13 @@ fn two_colour_job_reaches_a_colour_printer_as_two_planes() {
     });
     let (black, red) = two_color_label();
     let job = PrintRequest {
-        pages: vec![black.clone()],
+        pages: Arc::new(MemoryPages::new(
+            vec![black.clone()],
+            PagePlanes::Red(vec![red.clone()]),
+        )),
         copies: 1,
         density: 3,
         media: MediaType::Gap,
-        planes: PagePlanes::Red(vec![red.clone()]),
         cut: None,
     };
     let report = drv.print(&job, &JobControl::new()).unwrap();
@@ -670,11 +677,13 @@ fn red_prints_black_on_a_printer_without_a_second_colour() {
     let (sim, mut drv) = connect_sim(SimConfig::b21_pro());
     let (black, red) = two_color_label();
     let job = PrintRequest {
-        pages: vec![black.clone()],
+        pages: Arc::new(MemoryPages::new(
+            vec![black.clone()],
+            PagePlanes::Red(vec![red.clone()]),
+        )),
         copies: 1,
         density: 3,
         media: MediaType::Gap,
-        planes: PagePlanes::Red(vec![red.clone()]),
         cut: None,
     };
     drv.print(&job, &JobControl::new()).unwrap();
@@ -689,7 +698,7 @@ fn red_prints_black_on_a_printer_without_a_second_colour() {
 
     // A plane count that does not match the pages is refused.
     let bad = PrintRequest {
-        planes: PagePlanes::Red(Vec::new()),
+        pages: Arc::new(MemoryPages::new(vec![black], PagePlanes::Red(Vec::new()))),
         ..job
     };
     assert!(matches!(
@@ -715,11 +724,13 @@ fn gray_job_reaches_the_printer_with_its_levels() {
         }
     }
     let job = PrintRequest {
-        pages: vec![Bitmap1::new(w, h)],
+        pages: Arc::new(MemoryPages::new(
+            vec![Bitmap1::new(w, h)],
+            PagePlanes::Gray(vec![gray.clone()]),
+        )),
         copies: 2,
         density: 3,
         media: MediaType::Gap,
-        planes: PagePlanes::Gray(vec![gray.clone()]),
         cut: None,
     };
     let report = drv.print(&job, &JobControl::new()).unwrap();
@@ -741,11 +752,13 @@ fn gray_falls_back_to_the_bitmap_when_the_task_has_no_gray_rows() {
     let mut page = Bitmap1::new(96, 10);
     page.set(5, 5, true);
     let job = PrintRequest {
-        pages: vec![page.clone()],
+        pages: Arc::new(MemoryPages::new(
+            vec![page.clone()],
+            PagePlanes::Gray(vec![Gray4::new(96, 10)]),
+        )),
         copies: 1,
         density: 3,
         media: MediaType::Gap,
-        planes: PagePlanes::Gray(vec![Gray4::new(96, 10)]),
         cut: None,
     };
     drv.print(&job, &JobControl::new()).unwrap();
@@ -762,11 +775,10 @@ fn half_cut_is_set_before_the_job() {
     let mut page = Bitmap1::new(96, 10);
     page.set(5, 5, true);
     let job = PrintRequest {
-        pages: vec![page],
+        pages: Arc::new(MemoryPages::new(vec![page], PagePlanes::None)),
         copies: 1,
         density: 2,
         media: MediaType::Gap,
-        planes: PagePlanes::None,
         cut: Some(CutMode::Half),
     };
     drv.print(&job, &JobControl::new()).unwrap();
@@ -815,11 +827,10 @@ use labely_printers::stream_sim::{StreamSim, StreamSimState};
 
 fn stream_job(label: &Bitmap1, copies: u16, density: u8) -> PrintRequest {
     PrintRequest {
-        pages: vec![label.clone()],
+        pages: Arc::new(MemoryPages::new(vec![label.clone()], PagePlanes::None)),
         copies,
         density,
         media: MediaType::Gap,
-        planes: PagePlanes::None,
         cut: None,
     }
 }
@@ -1035,8 +1046,10 @@ fn stream_printer_prints_red_dots_black_and_stops_when_cancelled() {
     let mut red = Bitmap1::new(64, 8);
     red.set(5, 5, true);
     let mut job = stream_job(&black, 1, 1);
-    job.pages.push(black.clone());
-    job.planes = PagePlanes::Red(vec![red.clone(), Bitmap1::new(64, 8)]);
+    job.pages = Arc::new(MemoryPages::new(
+        vec![black.clone(), black.clone()],
+        PagePlanes::Red(vec![red.clone(), Bitmap1::new(64, 8)]),
+    ));
     drv.print(&job, &JobControl::new()).unwrap();
     let pages = sim.pages().unwrap();
     assert_eq!(pages.len(), 2);
@@ -1102,4 +1115,132 @@ fn hub_opens_stream_printers_by_address() {
     assert!(matches!(err, DeviceError::NotFound(_)), "{err}");
     let err = hub.connect("tcp:127.0.0.1:1?speed=3").unwrap_err();
     assert!(matches!(err, DeviceError::NotFound(_)), "{err}");
+}
+
+/// Pages that record which were asked for; page `fail` is an error and asking for page
+/// `cancel` cancels the job.
+#[derive(Debug)]
+struct Watched {
+    pages: MemoryPages,
+    asked: std::sync::Mutex<Vec<usize>>,
+    fail: Option<usize>,
+    cancel: Option<(usize, Arc<JobControl>)>,
+}
+
+impl Watched {
+    fn job(
+        count: usize,
+        fail: Option<usize>,
+        cancel: Option<(usize, Arc<JobControl>)>,
+    ) -> (Arc<Self>, PrintRequest) {
+        let mut page = Bitmap1::new(64, 8);
+        page.set(3, 3, true);
+        let pages = Arc::new(Self {
+            pages: MemoryPages::new(vec![page; count], PagePlanes::None),
+            asked: std::sync::Mutex::new(Vec::new()),
+            fail,
+            cancel,
+        });
+        let job = PrintRequest {
+            pages: pages.clone(),
+            copies: 1,
+            density: 3,
+            media: MediaType::Gap,
+            cut: None,
+        };
+        (pages, job)
+    }
+
+    fn asked(&self) -> Vec<usize> {
+        self.asked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl labely_core::services::PageSource for Watched {
+    fn count(&self) -> usize {
+        self.pages.count()
+    }
+    fn planes(&self) -> labely_core::services::PlaneKind {
+        self.pages.planes()
+    }
+    fn page(&self, index: usize) -> Result<Arc<labely_core::services::PrintPage>, DeviceError> {
+        self.asked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(index);
+        if self.fail == Some(index) {
+            return Err(DeviceError::Other(format!("cannot render page {index}")));
+        }
+        if let Some((at, control)) = &self.cancel
+            && *at == index
+        {
+            control.cancel();
+        }
+        self.pages.page(index)
+    }
+}
+
+/// Issue #100: the drivers ask for a page when they are about to send it, so a job that is
+/// cancelled or fails half-way asks for no later page, and the printer is left idle.
+#[test]
+fn niimbot_asks_for_pages_one_at_a_time() {
+    use labely_core::services::PageSource;
+    let (sim, mut drv) = connect_sim(SimConfig::b21_pro());
+    let (pages, job) = Watched::job(3, None, None);
+    assert_eq!(
+        drv.print(&job, &JobControl::new()).unwrap().pages_printed,
+        3
+    );
+    assert_eq!((pages.asked(), sim.log().pages.len()), (vec![0, 1, 2], 3));
+
+    // A page that fails: the pages before it were sent, the ones after it never asked for.
+    let (sim, mut drv) = connect_sim(SimConfig::b21_pro());
+    let (pages, job) = Watched::job(4, Some(2), None);
+    let err = drv.print(&job, &JobControl::new()).unwrap_err();
+    assert_eq!(err, DeviceError::Other("cannot render page 2".into()));
+    assert_eq!((pages.asked(), sim.log().pages.len()), (vec![0, 1, 2], 2));
+    assert!(
+        sim.log().commands.contains(&0xF3),
+        "PrintEnd leaves it idle"
+    );
+    let (_, job) = Watched::job(1, None, None);
+    assert_eq!(
+        drv.print(&job, &JobControl::new()).unwrap().pages_printed,
+        1
+    );
+
+    // A cancel while page 1 is on its way: page 1 is not sent and page 2 not asked for.
+    let (sim, mut drv) = connect_sim(SimConfig::b21_pro());
+    let control = Arc::new(JobControl::new());
+    let (pages, job) = Watched::job(4, None, Some((1, control.clone())));
+    assert_eq!(
+        drv.print(&job, &control).unwrap_err(),
+        DeviceError::Cancelled
+    );
+    assert_eq!((pages.asked(), sim.log().pages.len()), (vec![0, 1], 1));
+    assert_eq!(pages.count(), 4);
+}
+
+#[test]
+fn stream_printer_asks_for_pages_one_at_a_time() {
+    let (sim, mut drv) = connect_stream("phomemo.m02");
+    let (pages, job) = Watched::job(4, Some(2), None);
+    let err = drv.print(&job, &JobControl::new()).unwrap_err();
+    assert_eq!(err, DeviceError::Other("cannot render page 2".into()));
+    assert_eq!(
+        (pages.asked(), sim.pages().unwrap().len()),
+        (vec![0, 1, 2], 2)
+    );
+
+    let (sim, mut drv) = connect_stream("phomemo.m02");
+    let control = Arc::new(JobControl::new());
+    let (pages, job) = Watched::job(4, None, Some((1, control.clone())));
+    assert_eq!(
+        drv.print(&job, &control).unwrap_err(),
+        DeviceError::Cancelled
+    );
+    assert_eq!((pages.asked(), sim.pages().unwrap().len()), (vec![0, 1], 1));
 }

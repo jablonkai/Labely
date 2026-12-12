@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use labely_core::Bitmap1;
 use labely_core::document::MediaType;
 use labely_core::services::{
-    CutMode, DeviceError, DeviceStatus, JobControl, PagePlanes, PrintReport, PrintRequest,
+    CutMode, DeviceError, DeviceStatus, JobControl, PagePlane, PrintReport, PrintRequest,
 };
 use labely_protocol::{RasterView, escpos, marklife, phomemo, tspl, zpl};
 use labely_transport::{Transport, TransportError};
@@ -151,20 +151,23 @@ impl StreamDriver {
         }
     }
 
-    /// The bytes of each step of the job, with the pages a step completes.
-    fn steps(&self, job: &PrintRequest) -> Result<Vec<(Vec<u8>, u32)>, DeviceError> {
+    /// Ask the job for page `index`; the bytes of each of its steps, with the pages a step
+    /// completes (`job.copies` in all).
+    fn steps(&self, job: &PrintRequest, index: usize) -> Result<Vec<(Vec<u8>, u32)>, DeviceError> {
         let copies = job.copies.max(1);
         let density = job
             .density
             .clamp(self.model.density.min, self.model.density.max);
         let mut steps = Vec::new();
-        for (i, page) in job.pages.iter().enumerate() {
+        {
+            let page = job.pages.page(index)?;
             // These printers have one colour: red dots print black.
-            let merged = match &job.planes {
-                PagePlanes::Red(red) => red.get(i).map(|r| union(page, r)),
-                PagePlanes::None | PagePlanes::Gray(_) => None,
+            let merged = match &page.plane {
+                PagePlane::Red(red) => Some(union(&page.bitmap, red)),
+                PagePlane::None | PagePlane::Gray(_) => None,
             };
-            let bitmap = prepare_for_head(merged.as_ref().unwrap_or(page), &self.model);
+            let bitmap = prepare_for_head(merged.as_ref().unwrap_or(&page.bitmap), &self.model);
+            drop(page);
             let raster = view(&bitmap)?;
             match self.language {
                 Language::EscPos { cut } => {
@@ -310,8 +313,15 @@ impl Driver for StreamDriver {
         control: &JobControl,
     ) -> Result<PrintReport, DeviceError> {
         let started = Instant::now();
-        let steps = self.steps(job)?;
-        let total: u32 = steps.iter().map(|(_, pages)| pages).sum();
+        let count = job.pages.count();
+        // The first page before the printer is asked anything: a job that cannot be
+        // printed at all leaves it alone.
+        let mut steps = if count == 0 {
+            Vec::new()
+        } else {
+            self.steps(job, 0)?
+        };
+        let total = count as u32 * u32::from(job.copies.max(1));
         control.set_progress(0, total);
         // The job itself gets no answer, so ask first whether the printer can print.
         let status = self.status()?;
@@ -328,21 +338,31 @@ impl Driver for StreamDriver {
             });
         }
         let mut printed = 0;
-        for (bytes, pages) in &steps {
-            if control.is_cancelled() {
-                return Err(DeviceError::Cancelled);
-            }
-            self.send(bytes)?;
-            if self.language == Language::MarklifeL11 {
-                let done = self.wait_for(MARKLIFE_DONE_TIMEOUT, |r| {
-                    marklife::is_done(r).then_some(())
-                })?;
-                if done.is_none() {
-                    debug!("no end-of-job byte from the printer");
+        for index in 0..count {
+            // The other pages one at a time, each asked for when the one before it is
+            // sent and the job is not cancelled.
+            if index > 0 {
+                if control.is_cancelled() {
+                    return Err(DeviceError::Cancelled);
                 }
+                steps = self.steps(job, index)?;
             }
-            printed += pages;
-            control.set_progress(printed, total);
+            for (bytes, pages) in &steps {
+                if control.is_cancelled() {
+                    return Err(DeviceError::Cancelled);
+                }
+                self.send(bytes)?;
+                if self.language == Language::MarklifeL11 {
+                    let done = self.wait_for(MARKLIFE_DONE_TIMEOUT, |r| {
+                        marklife::is_done(r).then_some(())
+                    })?;
+                    if done.is_none() {
+                        debug!("no end-of-job byte from the printer");
+                    }
+                }
+                printed += pages;
+                control.set_progress(printed, total);
+            }
         }
         Ok(PrintReport {
             pages_printed: printed,

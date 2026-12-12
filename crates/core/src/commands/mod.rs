@@ -40,6 +40,17 @@ pub(crate) fn doc_model(ctx: &Ctx<'_>, doc: &Document) -> Option<ModelInfo> {
 /// Binding values for the label at job position `n` (0-based) showing data row `row`
 /// (0-based). Data columns win over serials, serials over variables.
 pub fn binding_values(doc: &Document, row: Option<usize>, n: u64) -> BTreeMap<String, String> {
+    binding_values_at(doc, row, n, None)
+}
+
+/// [`binding_values`] with the date bindings taken at `now` instead of the document's clock,
+/// so every label of a print job shows the same time.
+pub(crate) fn binding_values_at(
+    doc: &Document,
+    row: Option<usize>,
+    n: u64,
+    now: Option<chrono::NaiveDateTime>,
+) -> BTreeMap<String, String> {
     let mut values = doc.variables.clone();
     for (name, spec) in &doc.serials {
         values.insert(name.clone(), spec.value(n));
@@ -49,7 +60,7 @@ pub fn binding_values(doc: &Document, row: Option<usize>, n: u64) -> BTreeMap<St
     }
     let names = bound_names(doc);
     if names.iter().any(|n| crate::datetime::is_date_binding(n)) {
-        let now = crate::datetime::clock(doc);
+        let now = now.unwrap_or_else(|| crate::datetime::clock(doc));
         for n in names {
             if crate::datetime::is_date_binding(&n)
                 && let Ok(v) = crate::datetime::eval(&n, now)

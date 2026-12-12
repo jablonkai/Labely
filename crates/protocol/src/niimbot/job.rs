@@ -269,37 +269,97 @@ pub fn build_pages(
     if pages.iter().any(|p| p.color() != color) {
         return Err(JobError::MixedPages);
     }
-    if !task.supports(color) {
-        return Err(JobError::Unsupported { task, color });
-    }
-    let total = (pages.len() as u32)
-        .checked_mul(u32::from(settings.copies))
-        .and_then(|t| u16::try_from(t).ok())
-        .ok_or(JobError::TooManyPages)?;
-
-    let mut steps = vec![
-        Step::exchange(request::set_label_type(settings.label_type)),
-        Step::exchange(request::set_density(settings.density)),
-    ];
-    if let Some(on) = settings.half_cut {
-        steps.push(Step::exchange(request::set_half_cut(on)));
-    }
-    steps.push(Step::exchange(request::print_start(match task {
-        PrintTask::D11V1 | PrintTask::B21V1 | PrintTask::B21L2b | PrintTask::D110 => PrintStart::V1,
-        PrintTask::H1s => PrintStart::V2 { total_pages: total },
-        PrintTask::B1 => PrintStart::V7 {
-            total_pages: total,
-            color,
-        },
-        PrintTask::D110mV4 => PrintStart::V9 {
-            total_pages: total,
-            color,
-            quality: settings.quality,
-            flag: 0,
-        },
-    })));
-
+    let plan = JobPlan::new(task, settings, color, pages.len())?;
+    let mut steps = plan.start();
     for (i, page) in pages.iter().enumerate() {
+        steps.extend(plan.page(i, page)?);
+    }
+    steps.extend(plan.end());
+    Ok(steps)
+}
+
+/// The step program of a job in parts, for a job whose pages arrive one at a time:
+/// [`JobPlan::start`], then [`JobPlan::page`] for every page in order, then
+/// [`JobPlan::end`]. Together they are the steps [`build_pages`] returns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JobPlan {
+    task: PrintTask,
+    settings: JobSettings,
+    color: ColorMode,
+    total: u16,
+}
+
+impl JobPlan {
+    /// A job of `pages` pages that all have `color`.
+    pub fn new(
+        task: PrintTask,
+        settings: &JobSettings,
+        color: ColorMode,
+        pages: usize,
+    ) -> Result<Self, JobError> {
+        if pages == 0 {
+            return Err(JobError::Empty);
+        }
+        if settings.copies == 0 {
+            return Err(JobError::NoCopies);
+        }
+        if !task.supports(color) {
+            return Err(JobError::Unsupported { task, color });
+        }
+        let total = u32::try_from(pages)
+            .ok()
+            .and_then(|p| p.checked_mul(u32::from(settings.copies)))
+            .and_then(|t| u16::try_from(t).ok())
+            .ok_or(JobError::TooManyPages)?;
+        Ok(Self {
+            task,
+            settings: *settings,
+            color,
+            total,
+        })
+    }
+
+    /// Pages the printer feeds: pages × copies.
+    pub fn total_pages(&self) -> u16 {
+        self.total
+    }
+
+    /// The steps before the first page.
+    pub fn start(&self) -> Vec<Step> {
+        let (task, settings, total, color) = (self.task, &self.settings, self.total, self.color);
+        let mut steps = vec![
+            Step::exchange(request::set_label_type(settings.label_type)),
+            Step::exchange(request::set_density(settings.density)),
+        ];
+        if let Some(on) = settings.half_cut {
+            steps.push(Step::exchange(request::set_half_cut(on)));
+        }
+        steps.push(Step::exchange(request::print_start(match task {
+            PrintTask::D11V1 | PrintTask::B21V1 | PrintTask::B21L2b | PrintTask::D110 => {
+                PrintStart::V1
+            }
+            PrintTask::H1s => PrintStart::V2 { total_pages: total },
+            PrintTask::B1 => PrintStart::V7 {
+                total_pages: total,
+                color,
+            },
+            PrintTask::D110mV4 => PrintStart::V9 {
+                total_pages: total,
+                color,
+                quality: settings.quality,
+                flag: 0,
+            },
+        })));
+        steps
+    }
+
+    /// The steps of page `i` (0-based), all its copies included.
+    pub fn page(&self, i: usize, page: &Page<'_>) -> Result<Vec<Step>, JobError> {
+        let (task, settings) = (self.task, &self.settings);
+        if page.color() != self.color {
+            return Err(JobError::MixedPages);
+        }
+        let mut steps = Vec::new();
         let (width, height) = page.size();
         let rows = u16::try_from(height).map_err(|_| JobError::TooLarge {
             page: i,
@@ -371,30 +431,36 @@ pub fn build_pages(
                 Step::exchange_until_true(request::page_end())
             });
         }
+        Ok(steps)
     }
 
-    match task {
-        PrintTask::D11V1 => steps.push(Step::WaitPageIndex {
-            total_pages: total,
-            stall_timeout_ms: 10_000,
-        }),
-        // B21: PrintEnd answers false until the last page is out. B21-L2B: PageEnd did.
-        PrintTask::B21V1 | PrintTask::B21L2b => {}
-        PrintTask::D110 | PrintTask::B1 | PrintTask::H1s | PrintTask::D110mV4 => {
-            steps.push(Step::WaitPages {
+    /// The steps after the last page.
+    pub fn end(&self) -> Vec<Step> {
+        let (task, total) = (self.task, self.total);
+        let mut steps = Vec::new();
+        match task {
+            PrintTask::D11V1 => steps.push(Step::WaitPageIndex {
                 total_pages: total,
-                interval_ms: 300,
                 stall_timeout_ms: 10_000,
-            });
+            }),
+            // B21: PrintEnd answers false until the last page is out. B21-L2B: PageEnd did.
+            PrintTask::B21V1 | PrintTask::B21L2b => {}
+            PrintTask::D110 | PrintTask::B1 | PrintTask::H1s | PrintTask::D110mV4 => {
+                steps.push(Step::WaitPages {
+                    total_pages: total,
+                    interval_ms: 300,
+                    stall_timeout_ms: 10_000,
+                });
+            }
         }
+        steps.push(if task == PrintTask::B21V1 {
+            Step::exchange_retry(request::print_end(), 600, 500)
+        } else {
+            Step::exchange_until_true(request::print_end())
+        });
+        steps.extend(after_print_end(task));
+        steps
     }
-    steps.push(if task == PrintTask::B21V1 {
-        Step::exchange_retry(request::print_end(), 600, 500)
-    } else {
-        Step::exchange_until_true(request::print_end())
-    });
-    steps.extend(after_print_end(task));
-    Ok(steps)
 }
 
 /// The packets that follow a PrintEnd of `task`.

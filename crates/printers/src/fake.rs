@@ -123,14 +123,15 @@ impl Driver for FakePrinter {
         let job_dir = self.dir.join(format!("job-{:04}", self.jobs));
         std::fs::create_dir_all(&job_dir).map_err(io)?;
         let copies = u32::from(job.copies.max(1));
-        let total = job.pages.len() as u32 * copies;
+        let count = job.pages.count();
+        let total = count as u32 * copies;
         control.set_progress(0, total);
         let mut pages = Vec::new();
-        for (i, page) in job.pages.iter().enumerate() {
+        for i in 0..count {
             if control.is_cancelled() {
                 break;
             }
-            let head = prepare_for_head(page, &self.model);
+            let head = prepare_for_head(&job.pages.page(i)?.bitmap, &self.model);
             let file = format!("page-{:02}.png", i + 1);
             write_png(&job_dir.join(&file), &head)?;
             pages.push(PageRecord {

@@ -1,15 +1,17 @@
 //! `device.*` and `print.submit`.
 
+use std::sync::Arc;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{DEFAULT_DPI, render_options_for};
+use super::DEFAULT_DPI;
 use crate::command::{Command, CommandError, CommandMeta, Ctx, ErrorCode};
 use crate::document::MediaType;
 use crate::jobs::{JobSpec, JobState};
 use crate::services::{
-    CutMode, DeviceInfo, DeviceSettings, DeviceStatus, GrayImage, ModelInfo, PagePlanes,
-    PrintRequest, RenderOutput,
+    CutMode, DeviceError, DeviceInfo, DeviceSettings, DeviceStatus, GrayImage, ModelInfo,
+    PagePlane, PageSource, PlaneKind, PrintPage, PrintRequest, RenderOutput,
 };
 
 /// Longest allowed scan.
@@ -525,6 +527,206 @@ fn gray_of(out: &RenderOutput, preview: Option<GrayImage>) -> crate::raster::Gra
     }
 }
 
+/// The pages of a print job, rendered when the driver asks for them (issue #100).
+///
+/// It holds the document as it was when the job was submitted and at most one rendered
+/// page: the one the driver is sending. A label with several copies of its own is rendered
+/// once and handed out again for every copy.
+struct JobPages {
+    doc: Arc<crate::document::Document>,
+    renderer: Arc<dyn crate::services::Renderer>,
+    dpi: u32,
+    grayscale: bool,
+    /// Some page has a red element, so every page comes with a red plane.
+    red: bool,
+    transform: PageTransform,
+    /// The clock of the date bindings, taken when the job was submitted.
+    now: chrono::NaiveDateTime,
+    /// Per label: data row, job position, times each of its pages is handed out, and the
+    /// index of its first page in the job.
+    labels: Vec<(Option<usize>, u64, usize, usize)>,
+    count: usize,
+    /// The page rendered last, by its distinct index.
+    last: std::sync::Mutex<Option<(usize, Arc<PrintPage>)>>,
+}
+
+impl std::fmt::Debug for JobPages {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JobPages")
+            .field("doc", &self.doc.name)
+            .field("count", &self.count)
+            .finish_non_exhaustive()
+    }
+}
+
+impl JobPages {
+    fn new(
+        doc: Arc<crate::document::Document>,
+        renderer: Arc<dyn crate::services::Renderer>,
+        dpi: u32,
+        grayscale: bool,
+        transform: PageTransform,
+        plan: &[(Option<usize>, u64, u16)],
+        uniform: bool,
+    ) -> Self {
+        let per_label = doc.pages.len();
+        let mut count = 0;
+        let labels = plan
+            .iter()
+            .map(|&(row, n, c)| {
+                let repeats = if uniform { 1 } else { usize::from(c) };
+                let first = count;
+                count += per_label * repeats;
+                (row, n, repeats, first)
+            })
+            .collect();
+        // As the renderer decides it: a page has a red plane when it has a visible red
+        // element.
+        let red = !grayscale
+            && doc.pages.iter().any(|p| {
+                p.elements
+                    .iter()
+                    .any(|e| !e.hidden && e.color == crate::document::InkColor::Red)
+            });
+        Self {
+            now: crate::datetime::clock(&doc),
+            doc,
+            renderer,
+            dpi,
+            grayscale,
+            red,
+            transform,
+            labels,
+            count,
+            last: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// Render the first page and keep it for the driver. The error is the message of a
+    /// document that cannot be rendered.
+    fn prime(&self) -> Result<(), String> {
+        self.get(0).map(drop)
+    }
+
+    /// Page `index` of the job: (label, page of the document).
+    fn locate(&self, index: usize) -> Option<(usize, usize)> {
+        if index >= self.count {
+            return None;
+        }
+        let label = self
+            .labels
+            .partition_point(|l| l.3 <= index)
+            .checked_sub(1)?;
+        let (_, _, repeats, first) = *self.labels.get(label)?;
+        Some((label, (index - first) / repeats.max(1)))
+    }
+
+    fn get(&self, index: usize) -> Result<Arc<PrintPage>, String> {
+        let (label, page) = self
+            .locate(index)
+            .ok_or_else(|| format!("the job has no page {index}"))?;
+        let key = label * self.doc.pages.len() + page;
+        let mut last = self
+            .last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((k, p)) = last.as_ref()
+            && *k == key
+        {
+            return Ok(p.clone());
+        }
+        // Drop the page before this one first: two are never held at once.
+        *last = None;
+        let rendered = Arc::new(self.render(label, page)?);
+        *last = Some((key, rendered.clone()));
+        Ok(rendered)
+    }
+
+    fn render(&self, label: usize, page: usize) -> Result<PrintPage, String> {
+        let (row, n, ..) = *self
+            .labels
+            .get(label)
+            .ok_or_else(|| format!("the job has no label {label}"))?;
+        let doc = &*self.doc;
+        let opts = crate::services::RenderOptions {
+            dpi: self.dpi,
+            page,
+            values: super::binding_values_at(doc, row, n, Some(self.now)),
+        };
+        let rendered = if self.grayscale {
+            self.renderer.render_with_preview(doc, &opts)
+        } else {
+            self.renderer.render(doc, &opts).map(|o| (o, None))
+        };
+        let (out, preview) = rendered.map_err(|e| {
+            let at = match row {
+                Some(r) => format!(" of record {}", r + 1),
+                None if self.labels.len() > 1 => format!(" of label {}", n + 1),
+                None => String::new(),
+            };
+            format!("cannot render page {page}{at}: {e}")
+        })?;
+        let t = &self.transform;
+        if self.grayscale {
+            let gray = t.apply_gray(gray_of(&out, preview));
+            return Ok(PrintPage {
+                bitmap: t.apply(out.bitmap),
+                plane: PagePlane::Gray(gray),
+            });
+        }
+        if !self.red {
+            return Ok(PrintPage {
+                bitmap: t.apply(out.bitmap),
+                plane: PagePlane::None,
+            });
+        }
+        let (black, red) = match out.red {
+            Some(red) => (without(out.bitmap, &red), red),
+            None => {
+                let blank = crate::raster::Bitmap1::new(out.bitmap.width(), out.bitmap.height());
+                (out.bitmap, blank)
+            }
+        };
+        Ok(PrintPage {
+            bitmap: t.apply(black),
+            plane: PagePlane::Red(t.apply(red)),
+        })
+    }
+}
+
+impl PageSource for JobPages {
+    fn count(&self) -> usize {
+        self.count
+    }
+
+    fn planes(&self) -> PlaneKind {
+        if self.grayscale {
+            PlaneKind::Gray
+        } else if self.red {
+            PlaneKind::Red
+        } else {
+            PlaneKind::None
+        }
+    }
+
+    /// A page that cannot be rendered fails the job; so does a renderer that panics,
+    /// without taking the driver and its connection with it.
+    fn page(&self, index: usize) -> Result<Arc<PrintPage>, DeviceError> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.get(index)))
+            .unwrap_or_else(|payload| {
+                let what = payload
+                    .downcast_ref::<&str>()
+                    .copied()
+                    .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                    .unwrap_or("no message");
+                Err(format!(
+                    "cannot render page {index} of the job: the renderer panicked: {what}"
+                ))
+            })
+            .map_err(DeviceError::Other)
+    }
+}
+
 /// Most distinct labels (records × pages, with per-record copies expanded) in one job.
 pub const MAX_JOB_LABELS: usize = 5000;
 
@@ -723,68 +925,26 @@ impl Command for PrintSubmit {
             )
             .with_param("copies_column"));
         }
-        let renderer = ctx.services().renderer.clone();
-        let mut pages = Vec::with_capacity(total);
-        let mut grays = Vec::with_capacity(if grayscale { total } else { 0 });
-        let mut reds: Vec<Option<crate::raster::Bitmap1>> = Vec::with_capacity(total);
-        for &(row, n, c) in &labels {
-            for page in 0..doc.pages.len() {
-                let opts = render_options_for(&doc, dpi, page, row, n);
-                let rendered = if grayscale {
-                    renderer.render_with_preview(&doc, &opts)
-                } else {
-                    renderer.render(&doc, &opts).map(|o| (o, None))
-                };
-                let (out, preview) = rendered.map_err(|e| {
-                    let at = row.map_or(String::new(), |r| format!(" of record {}", r + 1));
-                    CommandError::bad_params(format!("cannot render page {page}{at}: {e}"))
-                })?;
-                let reps = if uniform { 1 } else { c };
-                if grayscale {
-                    let gray = transform.apply_gray(gray_of(&out, preview));
-                    for _ in 1..reps {
-                        grays.push(gray.clone());
-                    }
-                    grays.push(gray);
-                }
-                let (black, red) = match out.red {
-                    Some(red) if !grayscale => (without(out.bitmap, &red), Some(red)),
-                    _ => (out.bitmap, None),
-                };
-                let red = red.map(|r| transform.apply(r));
-                let bitmap = transform.apply(black);
-                for _ in 1..reps {
-                    reds.push(red.clone());
-                }
-                reds.push(red);
-                for _ in 1..reps {
-                    pages.push(bitmap.clone());
-                }
-                pages.push(bitmap);
-            }
-        }
         let distinct = (labels.len() * doc.pages.len()) as u32;
-        let planes = if grayscale {
-            PagePlanes::Gray(grays)
-        } else if reds.iter().any(Option::is_some) {
-            PagePlanes::Red(
-                reds.into_iter()
-                    .zip(&pages)
-                    .map(|(r, b)| {
-                        r.unwrap_or_else(|| crate::raster::Bitmap1::new(b.width(), b.height()))
-                    })
-                    .collect(),
-            )
-        } else {
-            PagePlanes::None
-        };
+        let pages = JobPages::new(
+            doc.clone(),
+            ctx.services().renderer.clone(),
+            dpi,
+            grayscale,
+            transform,
+            &labels,
+            uniform,
+        );
+        // The first page is rendered here, so a document that cannot be rendered at all
+        // is refused before it is queued. The worker renders the other pages, each when
+        // the driver asks for it.
+        pages.prime().map_err(CommandError::bad_params)?;
         let request = PrintRequest {
-            pages,
             copies: if uniform { copies } else { 1 },
             density,
             media: doc.label.media,
-            planes,
             cut: p.cut,
+            pages: Arc::new(pages),
         };
         let spec = JobSpec {
             address: address.clone(),
@@ -792,7 +952,7 @@ impl Command for PrintSubmit {
             labels: distinct,
             copies,
             density,
-            pages_total: (request.pages.len() * usize::from(request.copies)) as u32,
+            pages_total: (request.pages.count() * usize::from(request.copies)) as u32,
             doc,
         };
         let queue = ctx.session().jobs().clone();

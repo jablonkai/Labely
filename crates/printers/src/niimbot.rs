@@ -4,11 +4,11 @@ use std::time::{Duration, Instant};
 
 use labely_core::document::MediaType;
 use labely_core::services::{
-    CutMode, DeviceError, DeviceSettings, DeviceStatus, JobControl, PagePlanes, PaperInfo,
-    PrintReport, PrintRequest,
+    CutMode, DeviceError, DeviceSettings, DeviceStatus, JobControl, PagePlane, PaperInfo,
+    PlaneKind, PrintPage, PrintReport, PrintRequest,
 };
 use labely_core::{Bitmap1, Gray4};
-use labely_protocol::niimbot::job::{self, JobSettings, Page, PrintTask, Retry, Step};
+use labely_protocol::niimbot::job::{self, JobPlan, JobSettings, Page, PrintTask, Retry, Step};
 use labely_protocol::niimbot::request::{
     self, ColorMode, HeartbeatType, InfoType, LabelType, SoundKind,
 };
@@ -48,12 +48,40 @@ pub struct NiimbotDriver {
     page_index: u16,
 }
 
-/// The pages of a job as they go to the head.
+/// A page of a job as it goes to the head.
 enum Prepared {
-    Mono(Vec<Bitmap1>),
-    /// Black and red plane of each page.
-    TwoColor(Vec<(Bitmap1, Bitmap1)>),
-    Gray(Vec<Gray4>),
+    Mono(Bitmap1),
+    /// The black and the red plane.
+    TwoColor(Bitmap1, Bitmap1),
+    Gray(Gray4),
+}
+
+/// Where a job stands between its steps.
+struct Run {
+    printed: u32,
+    /// The job has a wait step, which counts the pages. Without one every copy is sent
+    /// as a page: the answered PageEnds are counted.
+    counted: bool,
+    /// Between pages: before the job starts, and after PrintStart or a PageEnd has been
+    /// answered. A cancelled job stops here, never inside a page.
+    at_boundary: bool,
+}
+
+impl Run {
+    fn new(counted: bool) -> Self {
+        Self {
+            printed: 0,
+            counted,
+            at_boundary: true,
+        }
+    }
+}
+
+/// Whether `steps` wait for the printer to count the pages.
+fn has_wait(steps: &[Step]) -> bool {
+    steps
+        .iter()
+        .any(|s| matches!(s, Step::WaitPages { .. } | Step::WaitPageIndex { .. }))
 }
 
 impl std::fmt::Debug for NiimbotDriver {
@@ -232,72 +260,102 @@ impl NiimbotDriver {
         }
     }
 
-    /// Orient and fit the pages of `job` for the head, with the planes this printer can
-    /// print. Red dots go to the black plane when the printer or its task has no second
-    /// colour. Gray maps are used by every task that can send them, because no printer
-    /// reports whether it prints gray levels.
+    /// The planes this printer prints of a job with `planes`. Red dots go to the black
+    /// plane when the printer or its task has no second colour. Gray maps are used by
+    /// every task that can send them, because no printer reports whether it prints gray
+    /// levels.
+    fn color_mode(&self, planes: PlaneKind, task: PrintTask) -> ColorMode {
+        match planes {
+            PlaneKind::Red if self.color && task.supports(ColorMode::TwoColor) => {
+                ColorMode::TwoColor
+            }
+            PlaneKind::Gray if task.supports(ColorMode::Gray) => ColorMode::Gray,
+            PlaneKind::Red | PlaneKind::Gray | PlaneKind::None => ColorMode::Single,
+        }
+    }
+
+    /// Orient and fit `page` for the head, with the planes of `color`.
     fn prepare(
         &self,
-        job: &PrintRequest,
-        task: PrintTask,
+        page: &PrintPage,
+        color: ColorMode,
         model: &Model,
     ) -> Result<Prepared, DeviceError> {
         let fit = |b: &Bitmap1| prepare_for_head(b, model);
-        let same_count = |planes: usize| {
-            if planes == job.pages.len() {
-                Ok(())
-            } else {
-                Err(DeviceError::Other(format!(
-                    "the job has {planes} extra planes for {} pages",
-                    job.pages.len()
-                )))
+        let missing =
+            |plane: &str| DeviceError::Other(format!("a page of the job has no {plane} plane"));
+        Ok(match (color, &page.plane) {
+            (ColorMode::TwoColor, PagePlane::Red(red)) => {
+                Prepared::TwoColor(fit(&page.bitmap), fit(red))
             }
-        };
-        Ok(match &job.planes {
-            PagePlanes::Red(red) => {
-                same_count(red.len())?;
-                let both = job.pages.iter().zip(red);
-                if self.color && task.supports(ColorMode::TwoColor) {
-                    Prepared::TwoColor(both.map(|(b, r)| (fit(b), fit(r))).collect())
-                } else {
-                    Prepared::Mono(both.map(|(b, r)| fit(&union(b, r))).collect())
-                }
+            (ColorMode::TwoColor, _) => return Err(missing("red")),
+            (ColorMode::Gray, PagePlane::Gray(gray)) => {
+                Prepared::Gray(prepare_gray_for_head(gray, model))
             }
-            PagePlanes::Gray(gray) if task.supports(ColorMode::Gray) => {
-                same_count(gray.len())?;
-                Prepared::Gray(
-                    gray.iter()
-                        .map(|g| prepare_gray_for_head(g, model))
-                        .collect(),
-                )
+            (ColorMode::Gray, _) => return Err(missing("gray")),
+            (ColorMode::Single | ColorMode::Alt, PagePlane::Red(red)) => {
+                Prepared::Mono(fit(&union(&page.bitmap, red)))
             }
-            PagePlanes::Gray(_) | PagePlanes::None => {
-                Prepared::Mono(job.pages.iter().map(fit).collect())
-            }
+            (ColorMode::Single | ColorMode::Alt, _) => Prepared::Mono(fit(&page.bitmap)),
         })
     }
 
+    /// Ask the job for page `index` and build its steps.
+    fn page_steps(
+        &self,
+        job: &PrintRequest,
+        plan: &JobPlan,
+        index: usize,
+        color: ColorMode,
+        model: &Model,
+    ) -> Result<Vec<Step>, DeviceError> {
+        fn view(b: &Bitmap1) -> Result<RasterView<'_>, RasterError> {
+            RasterView::new(b.width(), b.height(), b.stride(), b.data())
+        }
+        let other = |e: RasterError| DeviceError::Other(e.to_string());
+        let prepared = self.prepare(&*job.pages.page(index)?, color, model)?;
+        let page = match &prepared {
+            Prepared::Mono(b) => Page::Mono(view(b).map_err(other)?),
+            Prepared::TwoColor(black, red) => Page::TwoColor {
+                black: view(black).map_err(other)?,
+                red: view(red).map_err(other)?,
+            },
+            Prepared::Gray(g) => {
+                Page::Gray(GrayView::new(g.width(), g.height(), g.data()).map_err(other)?)
+            }
+        };
+        plan.page(index, &page)
+            .map_err(|e| DeviceError::Other(e.to_string()))
+    }
+
+    /// Run a whole step program.
+    #[cfg(test)]
     fn run_steps(
         &mut self,
         steps: &[Step],
         control: &JobControl,
         total: u32,
     ) -> Result<u32, DeviceError> {
-        let gap = self.transport.packet_gap();
-        let mut printed = 0u32;
-        // Tasks without a wait step send every copy as a page: count the answered PageEnds.
-        let counted = steps
-            .iter()
-            .any(|s| matches!(s, Step::WaitPages { .. } | Step::WaitPageIndex { .. }));
+        let mut run = Run::new(has_wait(steps));
         self.page_index = 0;
-        // Stop between pages, never inside one: before the job starts, and after
-        // PrintStart or a PageEnd has been answered.
-        let mut at_boundary = true;
+        self.run(&mut run, steps, control, total)?;
+        Ok(run.printed)
+    }
+
+    /// Run the next `steps` of a job.
+    fn run(
+        &mut self,
+        run: &mut Run,
+        steps: &[Step],
+        control: &JobControl,
+        total: u32,
+    ) -> Result<(), DeviceError> {
+        let gap = self.transport.packet_gap();
         for step in steps {
-            if at_boundary && control.is_cancelled() {
+            if run.at_boundary && control.is_cancelled() {
                 return Err(DeviceError::Cancelled);
             }
-            at_boundary = matches!(
+            run.at_boundary = matches!(
                 step,
                 Step::Exchange { packet, .. }
                     if packet.cmd == cmd::PRINT_START || packet.cmd == cmd::PAGE_END
@@ -346,9 +404,9 @@ impl NiimbotDriver {
                             hint: "check labels and lid, then retry".into(),
                         });
                     }
-                    if !counted && packet.cmd == cmd::PAGE_END {
-                        printed += 1;
-                        control.set_progress(printed, total);
+                    if !run.counted && packet.cmd == cmd::PAGE_END {
+                        run.printed += 1;
+                        control.set_progress(run.printed, total);
                     }
                 }
                 Step::Sync { packet, expect } => {
@@ -388,7 +446,7 @@ impl NiimbotDriver {
                             control.set_progress(u32::from(page), total);
                         }
                     }
-                    printed = u32::from(page);
+                    run.printed = u32::from(page);
                 }
                 Step::WaitPages {
                     total_pages,
@@ -425,7 +483,7 @@ impl NiimbotDriver {
                             return Err(DeviceError::Cancelled);
                         }
                         if st.page >= *total_pages {
-                            printed = u32::from(st.page);
+                            run.printed = u32::from(st.page);
                             break;
                         }
                         if last_change.elapsed()
@@ -441,7 +499,7 @@ impl NiimbotDriver {
                 }
             }
         }
-        Ok(printed)
+        Ok(())
     }
 }
 
@@ -590,30 +648,7 @@ impl Driver for NiimbotDriver {
         })?;
         let task = self.resolve_task(&model)?;
         let density = job.density.clamp(model.density.min, model.density.max);
-        let prepared = self.prepare(job, task, &model)?;
-        fn view(b: &Bitmap1) -> Result<RasterView<'_>, RasterError> {
-            RasterView::new(b.width(), b.height(), b.stride(), b.data())
-        }
-        let pages = match &prepared {
-            Prepared::Mono(pages) => pages
-                .iter()
-                .map(|b| view(b).map(Page::Mono))
-                .collect::<Result<Vec<_>, _>>(),
-            Prepared::TwoColor(pages) => pages
-                .iter()
-                .map(|(black, red)| {
-                    Ok(Page::TwoColor {
-                        black: view(black)?,
-                        red: view(red)?,
-                    })
-                })
-                .collect(),
-            Prepared::Gray(pages) => pages
-                .iter()
-                .map(|g| GrayView::new(g.width(), g.height(), g.data()).map(Page::Gray))
-                .collect(),
-        }
-        .map_err(|e| DeviceError::Other(e.to_string()))?;
+        let color = self.color_mode(job.pages.planes(), task);
         let settings = JobSettings {
             density,
             label_type: label_type(job.media),
@@ -625,12 +660,34 @@ impl Driver for NiimbotDriver {
             },
             ..JobSettings::default()
         };
-        let steps = job::build_pages(task, &settings, &pages)
+        let count = job.pages.count();
+        let plan = JobPlan::new(task, &settings, color, count)
             .map_err(|e| DeviceError::Other(e.to_string()))?;
+        let end = plan.end();
+        // The first page before anything is sent: a job that cannot be printed at all
+        // leaves the printer alone.
+        let first = self.page_steps(job, &plan, 0, color, &model)?;
         self.drain_input();
-        let total = job.pages.len() as u32 * u32::from(settings.copies);
+        let total = u32::from(plan.total_pages());
         control.set_progress(0, total);
-        let printed = self.run_steps(&steps, control, total);
+        let mut run = Run::new(has_wait(&end));
+        self.page_index = 0;
+        let printed = (|| {
+            self.run(&mut run, &plan.start(), control, total)?;
+            self.run(&mut run, &first, control, total)?;
+            drop(first);
+            // The other pages one at a time, each asked for when the one before it is
+            // out and the job is not cancelled.
+            for index in 1..count {
+                if control.is_cancelled() {
+                    return Err(DeviceError::Cancelled);
+                }
+                let steps = self.page_steps(job, &plan, index, color, &model)?;
+                self.run(&mut run, &steps, control, total)?;
+            }
+            self.run(&mut run, &end, control, total)?;
+            Ok(run.printed)
+        })();
         if printed.is_err() {
             self.run_cleanup(&job::cleanup(task));
         }
