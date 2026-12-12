@@ -5,7 +5,7 @@ use labely_core::jobs::{JobInfo, JobState};
 use labely_i18n::Arg;
 use serde_json::{Value, json};
 
-use crate::app::{Dialog, LabelyApp};
+use crate::app::LabelyApp;
 use crate::{icons, theme};
 
 /// Jobs shown in the panel (newest first).
@@ -523,7 +523,7 @@ pub fn history_page(app: &mut LabelyApp, ui: &mut Ui) {
             });
     });
     if open_print {
-        app.ui.dialog = Some(Dialog::Print);
+        crate::dialogs::open_print(app);
     }
     if reload {
         let q = std::mem::take(&mut view.query);

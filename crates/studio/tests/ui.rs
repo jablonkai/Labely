@@ -4,7 +4,7 @@
 
 use egui::{Key, Modifiers, Pos2, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use labely_i18n::Lang;
 use labely_studio::{LabelyApp, StudioOptions};
 use serde_json::json;
@@ -1739,4 +1739,74 @@ fn ink_colour_only_for_a_two_colour_printer() {
     assert_eq!(color(&h), labely_core::InkColor::Black);
     h.run();
     assert!(h.query_by_label("Red").is_none());
+}
+
+#[test]
+fn print_dialog_has_no_printer_until_one_is_connected() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = LabelyApp::new(
+        None,
+        StudioOptions {
+            history_dir: Some(dir.path().join("history")),
+            ..options()
+        },
+    );
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 20}));
+    // No printer: the address is empty, not the fake printer, and Print does nothing.
+    labely_studio::menu::invoke(&mut app, "print.submit");
+    assert_eq!(app.ui.print.address, "");
+    let mut h = harness(app);
+    h.run();
+    assert!(
+        h.get_by_label("Print 1 label")
+            .accesskit_node()
+            .is_disabled()
+    );
+    h.get_by_label("Print 1 label").click();
+    h.run_steps(3);
+    assert!(h.state().ui.dialog.is_some());
+    assert!(h.state().session.jobs().list().is_empty());
+    assert!(h.state().session.services().devices.connected().is_empty());
+}
+
+#[test]
+fn print_dialog_preselects_the_connected_printer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = LabelyApp::new(
+        None,
+        StudioOptions {
+            history_dir: Some(dir.path().join("history")),
+            ..options()
+        },
+    );
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 20}));
+    for address in ["sim:niimbot.b21_pro", "sim:generic.escpos_80"] {
+        let env = app.run("device.connect", json!({"address": address}));
+        assert!(env.ok, "{:?}", env.error);
+    }
+    // The printer selected on the printers page wins over the first connected one.
+    app.ui.printer = Some("sim:generic.escpos_80".into());
+    labely_studio::menu::invoke(&mut app, "print.submit");
+    assert_eq!(app.ui.print.address, "sim:generic.escpos_80");
+    // A connected printer picked in the dialog is kept when it opens again.
+    app.ui.print.address = "sim:niimbot.b21_pro".into();
+    labely_studio::menu::invoke(&mut app, "print.submit");
+    assert_eq!(app.ui.print.address, "sim:niimbot.b21_pro");
+    // Once it is gone, the dialog moves to a printer that is connected.
+    let env = app.run(
+        "device.disconnect",
+        json!({"address": "sim:niimbot.b21_pro"}),
+    );
+    assert!(env.ok, "{:?}", env.error);
+    app.ui.printer = None;
+    labely_studio::menu::invoke(&mut app, "print.submit");
+    assert_eq!(app.ui.print.address, "sim:generic.escpos_80");
+
+    let mut h = harness(app);
+    h.run();
+    h.get_by_label("Print 1 label").click();
+    h.run_steps(3);
+    assert!(h.state().ui.dialog.is_none());
+    let job = h.state().session.jobs().list()[0].clone();
+    assert_eq!(job.address, "sim:generic.escpos_80", "{job:?}");
 }

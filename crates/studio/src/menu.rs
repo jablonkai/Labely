@@ -622,7 +622,7 @@ pub fn invoke(app: &mut LabelyApp, id: &str) {
             app.ui.show_check = true;
         }
         "render.preview" => app.ui.show_preview = !app.ui.show_preview,
-        "print.submit" => app.ui.dialog = Some(Dialog::Print),
+        "print.submit" => crate::dialogs::open_print(app),
         "job.history" => crate::jobs::open_history(app),
         "paper.list" => crate::paper::open_library(app, None),
         "paper.detect" => {
