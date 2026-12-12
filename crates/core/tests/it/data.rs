@@ -295,6 +295,266 @@ fn attach_xlsx_sheets_and_cells() {
     );
 }
 
+/// Records in a data source at the cap (`MAX_ROWS`).
+const CAP: usize = 10_000;
+
+/// CSV with a header, 3,000 spacer rows, then `records` records with a blank row after every
+/// fourth one. Spacers alternate between empty cells and whitespace cells.
+fn spaced_csv(records: usize) -> String {
+    let mut csv = String::from("name,sku\n");
+    for i in 0..3_000 {
+        csv.push_str(if i % 2 == 0 { ",\n" } else { " ,\t\n" });
+    }
+    for i in 1..=records {
+        csv.push_str(&format!("Item {i},S{i}\n"));
+        if i % 4 == 0 {
+            csv.push_str(",\n");
+        }
+    }
+    csv
+}
+
+#[test]
+fn csv_row_cap_counts_only_non_blank_records() {
+    let mut s = session_with_doc();
+
+    // Exactly at the cap: far more than `CAP` raw rows, and every record is kept.
+    let r = ok(&mut s, "data.attach_csv", json!({"text": spaced_csv(CAP)}));
+    assert_eq!(r["row_count"], CAP);
+    assert_eq!(r["preview"][0], json!(["Item 1", "S1"]));
+    let g = ok(&mut s, "data.get", json!({"from": CAP, "limit": 1}));
+    assert_eq!(
+        g["rows"],
+        json!([[format!("Item {CAP}"), format!("S{CAP}")]])
+    );
+
+    // One over: an error, not a silently shortened source. The old source stays.
+    let e = err(
+        &mut s,
+        "data.attach_csv",
+        json!({"text": spaced_csv(CAP + 1)}),
+    );
+    assert_eq!(e.code, ErrorCode::BadParams);
+    assert!(e.message.contains("at most 10000"), "{}", e.message);
+    assert_eq!(ok(&mut s, "data.get", json!({}))["row_count"], CAP);
+
+    // Well over, as in the report: 3,000 spacer rows and 12,000 records.
+    let e = err(
+        &mut s,
+        "data.attach_csv",
+        json!({"text": spaced_csv(12_000)}),
+    );
+    assert!(e.message.contains("at most 10000"), "{}", e.message);
+
+    // Without a header row every non-blank row is a record.
+    let body = |records| spaced_csv(records).replacen("name,sku\n", "", 1);
+    let r = ok(
+        &mut s,
+        "data.attach_csv",
+        json!({"text": body(CAP), "header": false}),
+    );
+    assert_eq!(r["row_count"], CAP);
+    let e = err(
+        &mut s,
+        "data.attach_csv",
+        json!({"text": body(CAP + 1), "header": false}),
+    );
+    assert!(e.message.contains("at most 10000"), "{}", e.message);
+
+    // From a file, the same.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("spaced.csv");
+    let path = path.to_str().unwrap();
+    let mut s = session_with_doc();
+    std::fs::write(path, spaced_csv(CAP)).unwrap();
+    let r = ok(&mut s, "data.attach_csv", json!({"path": path}));
+    assert_eq!(r["row_count"], CAP);
+    std::fs::write(path, spaced_csv(CAP + 1)).unwrap();
+    let e = err(&mut s, "data.attach_csv", json!({"path": path}));
+    assert!(e.message.contains("at most 10000"), "{}", e.message);
+}
+
+/// A minimal .xlsx: a ZIP archive of stored (uncompressed) parts, one sheet per `sheets`
+/// entry (name, `<sheetData>` content).
+fn xlsx(sheets: &[(&str, String)]) -> Vec<u8> {
+    const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const PKG: &str = "http://schemas.openxmlformats.org/package/2006";
+    const TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+    let (mut overrides, mut entries, mut rels) = (String::new(), String::new(), String::new());
+    let mut parts: Vec<(String, String)> = Vec::new();
+    for (i, (name, data)) in sheets.iter().enumerate() {
+        let n = i + 1;
+        overrides.push_str(&format!(
+            r#"<Override PartName="/xl/worksheets/sheet{n}.xml" ContentType="{TYPE}.worksheet+xml"/>"#
+        ));
+        entries.push_str(&format!(
+            r#"<sheet name="{name}" sheetId="{n}" r:id="rId{n}"/>"#
+        ));
+        rels.push_str(&format!(
+            r#"<Relationship Id="rId{n}" Type="{REL}/worksheet" Target="worksheets/sheet{n}.xml"/>"#
+        ));
+        parts.push((
+            format!("xl/worksheets/sheet{n}.xml"),
+            format!(r#"<worksheet xmlns="{MAIN}"><sheetData>{data}</sheetData></worksheet>"#),
+        ));
+    }
+    parts.push((
+        "[Content_Types].xml".to_owned(),
+        format!(
+            r#"<Types xmlns="{PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="{TYPE}.sheet.main+xml"/>{overrides}</Types>"#
+        ),
+    ));
+    parts.push((
+        "_rels/.rels".to_owned(),
+        format!(
+            r#"<Relationships xmlns="{PKG}/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>"#
+        ),
+    ));
+    parts.push((
+        "xl/workbook.xml".to_owned(),
+        format!(
+            r#"<workbook xmlns="{MAIN}" xmlns:r="{REL}"><sheets>{entries}</sheets></workbook>"#
+        ),
+    ));
+    parts.push((
+        "xl/_rels/workbook.xml.rels".to_owned(),
+        format!(r#"<Relationships xmlns="{PKG}/relationships">{rels}</Relationships>"#),
+    ));
+
+    let crc32 = |bytes: &[u8]| {
+        let mut crc = u32::MAX;
+        for b in bytes {
+            crc ^= u32::from(*b);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xEDB8_8320 & 0u32.wrapping_sub(crc & 1));
+            }
+        }
+        !crc
+    };
+    let (mut zip, mut central) = (Vec::new(), Vec::new());
+    for (name, body) in &parts {
+        let offset = zip.len() as u32;
+        // Version 2.0, no flags, stored, no timestamp; then CRC, both sizes and name length.
+        let mut head = vec![20, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        head.extend(crc32(body.as_bytes()).to_le_bytes());
+        head.extend((body.len() as u32).to_le_bytes());
+        head.extend((body.len() as u32).to_le_bytes());
+        head.extend((name.len() as u16).to_le_bytes());
+        head.extend([0, 0]);
+        zip.extend(*b"PK\x03\x04");
+        zip.extend(&head);
+        zip.extend(name.as_bytes());
+        zip.extend(body.as_bytes());
+        central.extend(*b"PK\x01\x02\x14\x00");
+        central.extend(&head);
+        central.extend([0; 10]);
+        central.extend(offset.to_le_bytes());
+        central.extend(name.as_bytes());
+    }
+    let central_offset = zip.len() as u32;
+    zip.extend(&central);
+    zip.extend(*b"PK\x05\x06\x00\x00\x00\x00");
+    zip.extend((parts.len() as u16).to_le_bytes());
+    zip.extend((parts.len() as u16).to_le_bytes());
+    zip.extend((central.len() as u32).to_le_bytes());
+    zip.extend(central_offset.to_le_bytes());
+    zip.extend([0, 0]);
+    zip
+}
+
+/// Sheet rows: an optional header in row 1, 3,000 absent rows, then `records` records. After
+/// every fourth record a row is blank: absent, or (every 1,000th) holding whitespace cells.
+fn spaced_sheet(records: usize, header: bool) -> String {
+    let text = |cell: &str, t: &str| {
+        format!(r#"<c r="{cell}" t="inlineStr"><is><t xml:space="preserve">{t}</t></is></c>"#)
+    };
+    let mut rows = String::new();
+    if header {
+        rows.push_str(&format!(
+            r#"<row r="1">{}{}</row>"#,
+            text("A1", "name"),
+            text("B1", "sku")
+        ));
+    }
+    let mut r = 3_002;
+    for i in 1..=records {
+        rows.push_str(&format!(
+            r#"<row r="{r}">{}<c r="B{r}"><v>{i}</v></c></row>"#,
+            text(&format!("A{r}"), &format!("Item {i}"))
+        ));
+        r += 1;
+        if i % 4 == 0 {
+            if i % 1_000 == 0 {
+                rows.push_str(&format!(
+                    r#"<row r="{r}">{}{}</row>"#,
+                    text(&format!("A{r}"), " "),
+                    text(&format!("B{r}"), "")
+                ));
+            }
+            r += 1;
+        }
+    }
+    rows
+}
+
+#[test]
+fn xlsx_row_cap_counts_only_non_blank_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("spaced.xlsx");
+    std::fs::write(
+        &path,
+        xlsx(&[
+            ("AtCap", spaced_sheet(CAP, true)),
+            ("OverCap", spaced_sheet(CAP + 1, true)),
+            ("Report", spaced_sheet(12_000, true)),
+            ("BareAtCap", spaced_sheet(CAP, false)),
+            ("BareOverCap", spaced_sheet(CAP + 1, false)),
+        ]),
+    )
+    .unwrap();
+    let path = path.to_str().unwrap();
+    let mut s = session_with_doc();
+
+    // Exactly at the cap: about 15,500 sheet rows, and every record is kept.
+    let r = ok(
+        &mut s,
+        "data.attach_xlsx",
+        json!({"path": path, "sheet": "AtCap"}),
+    );
+    assert_eq!(r["columns"], json!(["name", "sku"]));
+    assert_eq!(r["row_count"], CAP);
+    assert_eq!(r["preview"][0], json!(["Item 1", "1"]));
+    let g = ok(&mut s, "data.get", json!({"from": CAP, "limit": 1}));
+    assert_eq!(g["rows"], json!([[format!("Item {CAP}"), CAP.to_string()]]));
+
+    // Over the cap: an error, not a silently shortened source. The old source stays.
+    for sheet in ["OverCap", "Report"] {
+        let e = err(
+            &mut s,
+            "data.attach_xlsx",
+            json!({"path": path, "sheet": sheet}),
+        );
+        assert_eq!(e.code, ErrorCode::BadParams);
+        assert!(e.message.contains("at most 10000"), "{}", e.message);
+    }
+    assert_eq!(ok(&mut s, "data.get", json!({}))["row_count"], CAP);
+
+    // Without a header row every non-blank row is a record.
+    let r = ok(
+        &mut s,
+        "data.attach_xlsx",
+        json!({"path": path, "sheet": "BareAtCap", "header": false}),
+    );
+    assert_eq!(r["row_count"], CAP);
+    let e = err(
+        &mut s,
+        "data.attach_xlsx",
+        json!({"path": path, "sheet": "BareOverCap", "header": false}),
+    );
+    assert!(e.message.contains("at most 10000"), "{}", e.message);
+}
+
 #[test]
 fn date_bindings_use_the_pinned_clock() {
     let mut kit = test_kit();

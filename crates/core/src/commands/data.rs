@@ -16,6 +16,9 @@ pub const MAX_ROWS: usize = 10_000;
 pub const MAX_COLUMNS: usize = 256;
 /// Largest data file read.
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
+/// Most non-blank raw rows a reader keeps: a header row, [`MAX_ROWS`] records and one more,
+/// so that [`build_source`] sees the overflow and rejects it.
+const MAX_RAW_ROWS: usize = MAX_ROWS + 2;
 /// Rows returned in attach results.
 const PREVIEW_ROWS: usize = 5;
 
@@ -63,6 +66,11 @@ pub fn column_letter(mut i: usize) -> String {
     String::from_utf8(s).unwrap_or_default()
 }
 
+/// Whether every cell of a row is empty or whitespace. Such rows are not records.
+fn is_blank(row: &[String]) -> bool {
+    row.iter().all(|c| c.trim().is_empty())
+}
+
 /// Turn raw cells into a [`DataSource`]. Blank rows are dropped; header names are trimmed,
 /// made unique and stripped of braces. Returns warnings for the envelope.
 pub fn build_source(
@@ -71,10 +79,7 @@ pub fn build_source(
     origin: Option<String>,
 ) -> Result<(DataSource, Vec<String>), CommandError> {
     let mut warnings = Vec::new();
-    let mut rows: Vec<Vec<String>> = raw
-        .into_iter()
-        .filter(|r| r.iter().any(|c| !c.trim().is_empty()))
-        .collect();
+    let mut rows: Vec<Vec<String>> = raw.into_iter().filter(|r| !is_blank(r)).collect();
     let head = if header && !rows.is_empty() {
         Some(rows.remove(0))
     } else {
@@ -214,7 +219,8 @@ fn sniff_delimiter(text: &str) -> u8 {
         .unwrap_or(b',')
 }
 
-/// Parse CSV text into raw rows.
+/// Parse CSV text into raw rows. Blank rows are skipped, so they do not count towards the
+/// row cap; reading stops once the cap is exceeded.
 pub fn parse_csv(text: &str, delimiter: Option<u8>) -> Result<Vec<Vec<String>>, CommandError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut rdr = csv::ReaderBuilder::new()
@@ -225,8 +231,12 @@ pub fn parse_csv(text: &str, delimiter: Option<u8>) -> Result<Vec<Vec<String>>, 
     let mut rows = Vec::new();
     for (i, rec) in rdr.records().enumerate() {
         let rec = rec.map_err(|e| CommandError::bad_params(format!("CSV line {}: {e}", i + 1)))?;
-        rows.push(rec.iter().map(str::to_owned).collect());
-        if rows.len() > MAX_ROWS + 1 {
+        let row: Vec<String> = rec.iter().map(str::to_owned).collect();
+        if is_blank(&row) {
+            continue;
+        }
+        rows.push(row);
+        if rows.len() >= MAX_RAW_ROWS {
             break;
         }
     }
@@ -328,7 +338,8 @@ fn cell_text(c: &calamine::Data) -> String {
 /// Raw rows of one sheet, its name, and every sheet name.
 pub type Workbook = (Vec<Vec<String>>, String, Vec<String>);
 
-/// Read one sheet of a workbook (xlsx, xlsm, xls, ods) into raw rows.
+/// Read one sheet of a workbook (xlsx, xlsm, xls, ods) into raw rows. Blank rows are skipped,
+/// so they do not count towards the row cap; reading stops once the cap is exceeded.
 pub fn read_workbook(bytes: Vec<u8>, sheet: Option<&str>) -> Result<Workbook, CommandError> {
     use calamine::Reader;
     let mut wb =
@@ -355,8 +366,9 @@ pub fn read_workbook(bytes: Vec<u8>, sheet: Option<&str>) -> Result<Workbook, Co
     })?;
     let rows = range
         .rows()
-        .take(MAX_ROWS + 2)
-        .map(|r| r.iter().map(cell_text).collect())
+        .map(|r| r.iter().map(cell_text).collect::<Vec<String>>())
+        .filter(|r| !is_blank(r))
+        .take(MAX_RAW_ROWS)
         .collect();
     Ok((rows, name, sheets))
 }
