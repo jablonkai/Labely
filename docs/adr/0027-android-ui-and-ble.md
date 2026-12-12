@@ -26,7 +26,9 @@ templates and printing. The screens follow `design/labely-mobile.figcraft` (expo
     and fine location on 8–11. They are asked for when the user first searches or connects.
 - **Engine thread.** `Engine` runs every `execute` and `render_png` on one worker thread
   (`Dispatchers` from a single-thread executor), so commands keep their order and the UI thread
-  never blocks. Envelopes with `ok: false` become `CommandFailure` (code, message, hint), which
+  never blocks. `device.scan` and `device.connect` run on a second thread, and the engine
+  runs them without its session lock (issue #91), so edits and renders go on meanwhile.
+  Envelopes with `ok: false` become `CommandFailure` (code, message, hint), which
   the UI shows in a snackbar.
 - **State.** `LabelyApplication` owns the engine and an `AppState` with Compose state, so a
   rotation keeps the open document. No ViewModel or navigation library is added: there are

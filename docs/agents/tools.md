@@ -142,7 +142,8 @@ Print jobs go through a queue with one worker. `print.submit` waits for its job 
 with `wait: false` it returns `{job_id, state: "queued"}` at once. A paused queue finishes the
 running job and starts no new one; a waited `print.submit` on a paused queue fails with
 `bad_params`. `job.cancel` drops a queued job or stops the running one at the next label
-(state `cancelled`, error code `cancelled`). In the studio an agent's `job.wait` waits at most
+(state `cancelled`, error code `cancelled`); headless, it is served while another call's
+waited `print.submit` or `job.wait` is still running, and so are edits. In the studio an agent's `job.wait` waits at most
 2 s per call, so poll it. `job.*` commands are not gated by "Allow agents to print". The print
 history (`job.history*`) keeps every job that reached a printer, with a snapshot of the
 document; it is not limited by the file roots, and its writes cannot be undone.

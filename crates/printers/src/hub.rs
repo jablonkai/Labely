@@ -8,8 +8,8 @@
 //! On mobile, `ble:` goes through the shell's [`NativeBleHost`] ([`Hub::with_native_ble`],
 //! ADR-0025) instead of btleplug.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use labely_transport::callback::{CallbackTransport, NativeBleHost};
@@ -69,6 +69,28 @@ pub struct Hub {
     conns: Mutex<BTreeMap<String, (DeviceInfo, Shared)>>,
     /// Platform BLE stack; when set it replaces btleplug for `ble:` addresses and scans.
     native_ble: Option<Arc<dyn NativeBleHost>>,
+    /// Addresses a `connect` is opening right now. Callers no longer queue behind one
+    /// session lock, so a second connect to the same address waits here instead of opening
+    /// a second link.
+    opening: Mutex<BTreeSet<String>>,
+    opened: Condvar,
+    /// One scan at a time: the radio is shared.
+    scanning: Mutex<()>,
+}
+
+/// The right to open one address; gives it back when dropped.
+struct Opening<'a> {
+    hub: &'a Hub,
+    address: &'a str,
+}
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut set) = self.hub.opening.lock() {
+            set.remove(self.address);
+        }
+        self.hub.opened.notify_all();
+    }
 }
 
 impl std::fmt::Debug for Hub {
@@ -104,7 +126,21 @@ impl Hub {
             registry: Registry::builtin().clone(),
             conns: Mutex::default(),
             native_ble: None,
+            opening: Mutex::default(),
+            opened: Condvar::new(),
+            scanning: Mutex::default(),
         }
+    }
+
+    /// Wait until no other `connect` is opening `address`, then claim it.
+    fn claim<'a>(&'a self, address: &'a str) -> Result<Opening<'a>, DeviceError> {
+        let poisoned = || DeviceError::Other("device lock poisoned".into());
+        let mut set = locked(&self.opening)?;
+        while set.contains(address) {
+            set = self.opened.wait(set).map_err(|_| poisoned())?;
+        }
+        set.insert(address.to_owned());
+        Ok(Opening { hub: self, address })
     }
 
     /// Use the shell's BLE stack for `ble:` addresses and scans (Android, iOS).
@@ -394,6 +430,11 @@ impl DeviceHub for Hub {
         #[allow(unused_mut)]
         let mut out: Vec<DeviceInfo> = Vec::new();
         let _ = timeout_ms;
+        // The lock guards nothing but the turn, so a scan that panicked does not end scanning.
+        let _one_scan = self
+            .scanning
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(host) = &self.native_ble {
             out = self.scan_native_ble(host, timeout_ms)?;
         }
@@ -450,6 +491,8 @@ impl DeviceHub for Hub {
     }
 
     fn connect(&self, address: &str) -> Result<DeviceInfo, DeviceError> {
+        // A connect that waited here finds the connection the first one made.
+        let _turn = self.claim(address)?;
         if let Some((info, _)) = locked(&self.conns)?.get(address) {
             return Ok(info.clone());
         }

@@ -208,3 +208,97 @@ fn observer_sees_every_change_in_order() {
     kit.session.jobs().set_observer(None);
     ok(&mut kit.session, "print.submit", json!({}));
 }
+
+/// Run `id` on a shared session (as MCP and the phone engine do) and return its envelope.
+fn shared(
+    s: &std::sync::Mutex<labely_core::Session>,
+    id: &str,
+    params: Value,
+) -> labely_core::Envelope {
+    labely_core::execute_shared(s, id, params)
+}
+
+#[test]
+fn a_waited_print_does_not_hold_the_shared_session() {
+    let TestKit {
+        session, devices, ..
+    } = kit_with_label();
+    devices.hold_prints(true);
+    let session = std::sync::Arc::new(std::sync::Mutex::new(session));
+    let s2 = std::sync::Arc::clone(&session);
+    let print = std::thread::spawn(move || shared(&s2, "print.submit", json!({})));
+    assert!(devices.wait_held(), "the print reached the printer");
+    assert!(
+        session.try_lock().is_ok(),
+        "the session is unlocked while the print waits"
+    );
+
+    // An edit, a query and a wait with a timeout are served, and the edit is undoable.
+    let rect = json!({"x_mm": 10, "y_mm": 1, "width_mm": 5, "height_mm": 5});
+    assert!(shared(&session, "element.add_rect", rect).ok);
+    assert_eq!(
+        session
+            .lock()
+            .unwrap()
+            .doc(None)
+            .unwrap()
+            .elements()
+            .count(),
+        2
+    );
+    let j = shared(
+        &session,
+        "job.wait",
+        json!({"id": "job-1", "timeout_ms": 20}),
+    );
+    assert_eq!(state(&j.result.unwrap()), "printing");
+    assert!(session.lock().unwrap().can_undo(None));
+
+    // The cancel gets through and ends the waited print.
+    assert!(shared(&session, "job.cancel", json!({"id": "job-1"})).ok);
+    let env = print.join().unwrap();
+    assert_eq!(env.error.unwrap().code, ErrorCode::Cancelled);
+    assert!(devices.prints().is_empty());
+
+    // A waited print still reports its job when it is left to finish.
+    devices.hold_prints(false);
+    let done = shared(&session, "print.submit", json!({})).result.unwrap();
+    assert_eq!(state(&done), "done");
+    assert_eq!(done["job_id"], "job-2");
+}
+
+#[test]
+fn scan_and_connect_do_not_hold_the_shared_session() {
+    let TestKit {
+        session, devices, ..
+    } = kit_with_label();
+    let session = std::sync::Arc::new(std::sync::Mutex::new(session));
+    for (id, params) in [
+        ("device.scan", json!({})),
+        ("device.connect", json!({"address": FAKE_ADDRESS})),
+    ] {
+        devices.hold_io(true);
+        let s2 = std::sync::Arc::clone(&session);
+        let io = std::thread::spawn(move || shared(&s2, id, params));
+        assert!(devices.wait_held(), "{id} reached the printer");
+        assert!(
+            session.try_lock().is_ok(),
+            "the session is unlocked during {id}"
+        );
+        let rect = json!({"x_mm": 10, "y_mm": 1, "width_mm": 5, "height_mm": 5});
+        assert!(shared(&session, "element.add_rect", rect).ok, "{id}");
+        assert!(shared(&session, "render.preview", json!({})).ok, "{id}");
+        devices.hold_io(false);
+        assert!(io.join().unwrap().ok, "{id}");
+    }
+    assert_eq!(
+        session
+            .lock()
+            .unwrap()
+            .doc(None)
+            .unwrap()
+            .elements()
+            .count(),
+        3
+    );
+}

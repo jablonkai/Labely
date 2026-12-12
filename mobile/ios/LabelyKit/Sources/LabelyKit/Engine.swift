@@ -16,6 +16,8 @@ public struct CommandFailure: Error, LocalizedError, Equatable {
 /// The Rust engine behind one serial queue (ADR-0032), as `Engine` on Android (ADR-0027).
 /// Every edit is a command, so the shell holds no editing logic: it calls `call` and re-reads
 /// the document. Commands run in the order they are called and never on the main thread.
+/// A scan and a connect take seconds, so they run on a second queue and the engine serves
+/// edits and renders meanwhile.
 ///
 /// The engine pushes job and printer changes (ADR-0031): `job(_:)` follows one job and
 /// `devices` carries the printer events, so nothing polls.
@@ -27,6 +29,9 @@ public final class Engine: Sendable {
     public let dataDir: URL
     private let raw: LabelyEngine
     private let queue = DispatchQueue(label: "labely-engine", qos: .userInitiated)
+    private let deviceQueue = DispatchQueue(label: "labely-device", qos: .userInitiated)
+    /// Commands that wait for the radio; the engine runs them without its session lock.
+    private static let slowDevice: Set<String> = ["device.scan", "device.connect"]
     private let jobs = JobBoard()
 
     /// Printer events: `{"address", "connected", "device"?, "status"?, "lost"?}` after
@@ -57,12 +62,13 @@ public final class Engine: Sendable {
     @discardableResult
     public func call(_ id: String, _ params: JSON = [:]) async throws -> JSON {
         let text = params.text
-        return try await run { raw in try Engine.unwrap(raw.execute(id: id, paramsJson: text)) }
+        let lane = Engine.slowDevice.contains(id) ? deviceQueue : queue
+        return try await run(on: lane) { raw in try Engine.unwrap(raw.execute(id: id, paramsJson: text)) }
     }
 
     /// The exact 1-bit print raster of page 0 of the active (or `docId`) document.
     public func render(dpi: Int, docId: String? = nil) async throws -> CGImage {
-        let png = try await run { raw in
+        let png = try await run(on: queue) { raw in
             do {
                 return try raw.renderPng(docId: docId, dpi: UInt32(dpi), page: 0)
             } catch EngineError.Command(let code, let detail) {
@@ -101,7 +107,9 @@ public final class Engine: Sendable {
         return nil
     }
 
-    private func run<T: Sendable>(_ body: @escaping @Sendable (LabelyEngine) throws -> T) async throws -> T {
+    private func run<T: Sendable>(
+        on queue: DispatchQueue, _ body: @escaping @Sendable (LabelyEngine) throws -> T
+    ) async throws -> T {
         let raw = raw
         return try await withCheckedThrowingContinuation { c in
             queue.async { c.resume(with: Result { try body(raw) }) }

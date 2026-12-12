@@ -2825,6 +2825,7 @@ dependencies = [
  "getrandom 0.4.3",
  "labely-core",
  "labely-printers",
+ "labely-testkit",
  "reqwest",
  "rmcp",
  "serde",

@@ -324,8 +324,10 @@ struct HubState {
     paper: Option<PaperInfo>,
     /// While set, `print` blocks (until released or cancelled).
     hold: bool,
-    /// Prints currently blocked by `hold`.
+    /// Prints currently blocked by `hold`, and scans and connects blocked by `hold_io`.
     held: usize,
+    /// While set, `scan` and `connect` block (until released).
+    hold_io: bool,
     /// Media of each calibration, in order.
     calibrations: Vec<MediaType>,
     settings: DeviceSettings,
@@ -399,7 +401,25 @@ impl FakeDeviceHub {
         lock(&self.state).hold = hold;
     }
 
-    /// Wait (up to 5 s) until a print is blocked by [`Self::hold_prints`].
+    /// While `hold` is true, `scan` and `connect` block, as a real scan or a printer out of
+    /// range does, so tests can run other commands meanwhile.
+    pub fn hold_io(&self, hold: bool) {
+        lock(&self.state).hold_io = hold;
+    }
+
+    fn io_gate(&self) {
+        if !lock(&self.state).hold_io {
+            return;
+        }
+        lock(&self.state).held += 1;
+        while lock(&self.state).hold_io {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        lock(&self.state).held -= 1;
+    }
+
+    /// Wait (up to 5 s) until a print is blocked by [`Self::hold_prints`], or a scan or
+    /// connect by [`Self::hold_io`].
     pub fn wait_held(&self) -> bool {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while std::time::Instant::now() < until {
@@ -442,6 +462,7 @@ impl DeviceHub for FakeDeviceHub {
     }
 
     fn scan(&self, _timeout_ms: u64) -> Result<Vec<DeviceInfo>, DeviceError> {
+        self.io_gate();
         let connected = lock(&self.state).connected;
         Ok(vec![self.info(connected)])
     }
@@ -458,6 +479,7 @@ impl DeviceHub for FakeDeviceHub {
         if address != FAKE_ADDRESS {
             return Err(DeviceError::NotFound(address.to_owned()));
         }
+        self.io_gate();
         lock(&self.state).connected = true;
         Ok(self.info(true))
     }
