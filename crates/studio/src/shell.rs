@@ -405,15 +405,21 @@ fn rotate_selection(app: &mut LabelyApp, sel: &[ElementId]) {
     let Some(doc) = app.session.doc_arc(None) else {
         return;
     };
-    for id in sel {
-        if let Some(e) = doc.element(*id) {
+    // A locked element refuses the turn, which would undo the whole batch: leave it out
+    // unless nothing else is selected (then the refusal is the answer).
+    let all_locked = sel
+        .iter()
+        .all(|id| doc.element(*id).is_none_or(|e| e.locked));
+    let steps = sel
+        .iter()
+        .filter_map(|id| doc.element(*id))
+        .filter(|e| all_locked || !e.locked)
+        .map(|e| {
             let deg = (e.rotation_deg + 90.0).rem_euclid(360.0);
-            app.run_reporting(
-                "element.set_props",
-                json!({"id": id, "props": {"rotation_deg": deg}}),
-            );
-        }
-    }
+            json!({"id": e.id, "props": {"rotation_deg": deg}})
+        })
+        .collect();
+    app.run_each("element.set_props", steps);
 }
 
 // ---------- left rail ----------

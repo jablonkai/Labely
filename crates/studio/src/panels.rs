@@ -475,9 +475,10 @@ fn element_properties(app: &mut LabelyApp, ui: &mut Ui, e: &Element) {
             props.insert("spans".into(), json!(spans));
         }
         props.insert(key.clone(), value);
+        let coalesce = app.edit_key(&format!("prop-{}-{key}", e.id.0));
         app.run_reporting(
             "element.set_props",
-            json!({"id": e.id, "props": props, "coalesce": format!("prop-{}-{key}", e.id.0)}),
+            json!({"id": e.id, "props": props, "coalesce": coalesce}),
         );
     }
 }
@@ -609,9 +610,10 @@ fn crop_editor(
         } else {
             json!({"left": l / 100.0, "top": t / 100.0, "right": 1.0 - r / 100.0, "bottom": 1.0 - b / 100.0})
         };
+        let coalesce = app.edit_key(&format!("crop-{}", id.0));
         app.run_reporting(
             "element.set_props",
-            json!({"id": id, "props": {"crop": crop}, "coalesce": format!("crop-{}", id.0)}),
+            json!({"id": id, "props": {"crop": crop}, "coalesce": coalesce}),
         );
     }
 }
@@ -727,7 +729,7 @@ fn table_editor(
         };
         let mut p = json!({"id": id, "edit": op});
         if let Some(c) = coalesce {
-            p["coalesce"] = json!(c);
+            p["coalesce"] = json!(app.edit_key(&c));
         }
         app.run_reporting("element.table_edit", p);
     }

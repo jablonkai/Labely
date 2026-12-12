@@ -527,11 +527,12 @@ fn nudge(app: &mut LabelyApp, dx: f64, dy: f64) {
     let Some(doc) = app.session.doc_arc(None) else {
         return;
     };
+    let key = app.edit_key("nudge");
     for id in app.selection() {
         if let Some(e) = doc.element(id).filter(|e| !e.locked) {
             app.run(
                 "element.move",
-                json!({"id": id, "x_mm": e.x_mm + dx, "y_mm": e.y_mm + dy, "coalesce": "nudge"}),
+                json!({"id": id, "x_mm": e.x_mm + dx, "y_mm": e.y_mm + dy, "coalesce": key}),
             );
         }
     }
@@ -656,14 +657,12 @@ pub fn invoke(app: &mut LabelyApp, id: &str) {
             app.run_reporting("element.delete", json!({ "ids": ids }));
         }
         "element.duplicate" => {
-            let mut created = Vec::new();
-            for sel in app.selection() {
-                let env = app.run_reporting(
-                    "element.duplicate",
-                    json!({"id": sel, "dx_mm": 1.0, "dy_mm": 1.0}),
-                );
-                created.extend(env.created);
-            }
+            let steps = app
+                .selection()
+                .into_iter()
+                .map(|sel| json!({"id": sel, "dx_mm": 1.0, "dy_mm": 1.0}))
+                .collect();
+            let created = app.run_each("element.duplicate", steps);
             app.select(&created);
         }
         "element.group" => {
@@ -684,9 +683,12 @@ pub fn invoke(app: &mut LabelyApp, id: &str) {
         }
         "element.mirror" => mirror_selection(app, "horizontal"),
         "element.reorder" => {
-            for sel in app.selection() {
-                app.run_reporting("element.reorder", json!({"id": sel, "to": "front"}));
-            }
+            let steps = app
+                .selection()
+                .into_iter()
+                .map(|sel| json!({"id": sel, "to": "front"}))
+                .collect();
+            app.run_each("element.reorder", steps);
         }
         "data.attach_csv" | "data.attach_xlsx" => {
             let exts: &[&str] = if id == "data.attach_csv" {
@@ -769,18 +771,16 @@ pub fn insert_code_from_image(app: &mut LabelyApp, source: &Value) {
 /// Add a linked mirror copy of every selected element that is not itself a copy, and select
 /// the copies.
 pub fn mirror_selection(app: &mut LabelyApp, axis: &str) {
-    let mut created = Vec::new();
-    for id in app.selection() {
-        let is_copy = app
-            .session
-            .doc(None)
-            .and_then(|d| d.element(id))
-            .is_some_and(|e| e.mirror.is_some());
-        if !is_copy {
-            let env = app.run_reporting("element.mirror", json!({"id": id, "axis": axis}));
-            created.extend(env.created);
-        }
-    }
+    let Some(doc) = app.session.doc_arc(None) else {
+        return;
+    };
+    let steps: Vec<Value> = app
+        .selection()
+        .into_iter()
+        .filter(|id| doc.element(*id).is_some_and(|e| e.mirror.is_none()))
+        .map(|id| json!({"id": id, "axis": axis}))
+        .collect();
+    let created = app.run_each("element.mirror", steps);
     if !created.is_empty() {
         app.select(&created);
     }
