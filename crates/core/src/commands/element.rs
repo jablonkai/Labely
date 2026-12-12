@@ -176,8 +176,12 @@ pub(crate) fn validate_element(e: &Element) -> Result<(), CommandError> {
             positive("font_size_pt", t.font_size_pt)?;
             t.validate()
                 .map_err(|m| CommandError::bad_params(m).with_param("cells"))?;
-            if let Some(s) = t.cells.iter().flatten().find_map(|c| c.font_size_pt) {
-                positive("font_size_pt", s)?;
+            for (r, row) in t.cells.iter().enumerate() {
+                for (c, cell) in row.iter().enumerate() {
+                    if let Some(v) = cell.font_size_pt {
+                        positive(&format!("cells.{r}.{c}.font_size_pt"), v)?;
+                    }
+                }
             }
         }
         ElementKind::Icon(i) => {
@@ -1296,5 +1300,44 @@ impl Command for Reorder {
             return Ok(ReorderOutput { index: j });
         }
         Err(CommandError::internal("element vanished"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::TableProps;
+
+    /// JSON cannot carry NaN or infinity, so the non-finite cell sizes are checked here.
+    #[test]
+    fn non_finite_cell_font_sizes_are_refused() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -5.0, 0.0] {
+            let mut t = TableProps::new(2, 3);
+            t.cells[0][0].font_size_pt = Some(9.0);
+            t.cells[1][2].font_size_pt = Some(bad);
+            let e = Element {
+                id: ElementId(1),
+                name: None,
+                x_mm: 1.0,
+                y_mm: 1.0,
+                width_mm: 30.0,
+                height_mm: 20.0,
+                rotation_deg: 0.0,
+                locked: false,
+                hidden: false,
+                flip_h: false,
+                flip_v: false,
+                color: Default::default(),
+                group: None,
+                mirror: None,
+                kind: ElementKind::Table(t),
+            };
+            let err = validate_element(&e).err();
+            assert_eq!(
+                err.and_then(|e| e.param).as_deref(),
+                Some("cells.1.2.font_size_pt"),
+                "{bad}"
+            );
+        }
     }
 }
