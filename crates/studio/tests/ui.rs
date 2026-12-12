@@ -1655,6 +1655,51 @@ fn print_dialog_takes_copies_from_a_column() {
     assert_eq!(job.pages_total, 5, "2 + 3 copies: {job:?}");
 }
 
+/// The records field is read by core's parser (issue #81): an open range counts to the last
+/// record, and a record core refuses shows its reason and blocks the print.
+#[test]
+fn print_dialog_counts_records_like_core() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = LabelyApp::new(
+        None,
+        StudioOptions {
+            history_dir: Some(dir.path().join("history")),
+            ..options()
+        },
+    );
+    app.run(
+        "doc.new",
+        json!({"name": "Ranges", "width_mm": 30, "height_mm": 20}),
+    );
+    app.run("data.attach_csv", json!({"text": "name\nA\nB\nC\nD\nE\n"}));
+    app.ui.print.address = format!("fake:{}", dir.path().join("out").display());
+    app.ui.print.records = "9".into();
+    app.ui.dialog = Some(labely_studio::app::Dialog::Print);
+    let mut h = harness(app);
+    h.run();
+    // Out of range: core's reason is shown and the button is off.
+    assert!(h.query_by_label("record 9 is out of range 1–5").is_some());
+    assert!(
+        h.get_by_label("Print 0 labels")
+            .accesskit_node()
+            .is_disabled()
+    );
+    h.get_by_label("Print 0 labels").click();
+    h.run_steps(3);
+    assert!(h.state().session.jobs().list().is_empty());
+    // An open range, with an en dash: records 3, 4 and 5.
+    h.state_mut().ui.print.records = "3–".into();
+    h.run();
+    assert!(h.query_by_label("record 9 is out of range 1–5").is_none());
+    h.get_by_label("Print 3 labels").click();
+    settle_devices(&mut h);
+    h.run_steps(3);
+    let job = h.state().session.jobs().list()[0].clone();
+    h.state().session.jobs().wait(&job.id, None).unwrap();
+    let job = h.state().session.jobs().list()[0].clone();
+    assert_eq!(job.pages_total, 3, "records 3 to 5: {job:?}");
+}
+
 #[test]
 fn print_dialog_offers_cuts_only_on_a_cutter_printer() {
     let dir = tempfile::tempdir().unwrap();
