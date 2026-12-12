@@ -109,6 +109,8 @@ pub enum Gesture {
         current: egui::Pos2,
         base: Vec<ElementId>,
     },
+    /// The view is being dragged (middle button, or Space with the primary button).
+    Pan,
 }
 
 /// A status line message.
@@ -161,6 +163,8 @@ pub enum LeftTab {
 pub struct UiState {
     /// Screen points per mm.
     pub zoom: f32,
+    /// Offset of the label from its centred place on the canvas, screen points.
+    pub pan: egui::Vec2,
     pub fit_pending: bool,
     pub show_layers: bool,
     pub show_props: bool,
@@ -275,10 +279,25 @@ pub struct Workbook {
     pub header: bool,
 }
 
+impl UiState {
+    pub const ZOOM_RANGE: std::ops::RangeInclusive<f32> = 1.0..=80.0;
+
+    /// Multiply the zoom by `factor`, keeping the label point at `anchor` in place. `anchor`
+    /// is a screen offset from where the centred label's middle sits; zero is the middle of
+    /// the canvas.
+    pub fn zoom_about(&mut self, factor: f32, anchor: egui::Vec2) {
+        let zoom = (self.zoom * factor).clamp(*Self::ZOOM_RANGE.start(), *Self::ZOOM_RANGE.end());
+        self.pan = anchor - (anchor - self.pan) * (zoom / self.zoom);
+        self.zoom = zoom;
+        self.fitted = false;
+    }
+}
+
 impl Default for UiState {
     fn default() -> Self {
         Self {
             zoom: 8.0,
+            pan: egui::Vec2::ZERO,
             fit_pending: true,
             show_layers: true,
             show_props: true,

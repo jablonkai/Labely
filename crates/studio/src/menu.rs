@@ -288,12 +288,10 @@ fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
                 }
             });
             if ui.button(app.i18n.t("action-zoom-in")).clicked() {
-                app.ui.fitted = false;
-                app.ui.zoom = (app.ui.zoom * 1.25).min(80.0);
+                app.ui.zoom_about(1.25, egui::Vec2::ZERO);
             }
             if ui.button(app.i18n.t("action-zoom-out")).clicked() {
-                app.ui.fitted = false;
-                app.ui.zoom = (app.ui.zoom / 1.25).max(1.0);
+                app.ui.zoom_about(1.0 / 1.25, egui::Vec2::ZERO);
             }
             if ui.button(app.i18n.t("action-zoom-fit")).clicked() {
                 app.ui.fit_pending = true;

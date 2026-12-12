@@ -1059,8 +1059,7 @@ pub fn canvas_overlays(app: &mut LabelyApp, ui: &mut Ui, area: egui::Rect) {
     float().show(&mut child, |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         if icons::button_sized(ui, "minus", &app.i18n.t("action-zoom-out"), false, 24.0).clicked() {
-            app.ui.fitted = false;
-            app.ui.zoom = (app.ui.zoom / 1.25).max(1.0);
+            app.ui.zoom_about(1.0 / 1.25, egui::Vec2::ZERO);
         }
         let pct = format!("{:.0}%", app.ui.zoom / 8.0 * 100.0);
         if ui
@@ -1079,8 +1078,7 @@ pub fn canvas_overlays(app: &mut LabelyApp, ui: &mut Ui, area: egui::Rect) {
             app.ui.fit_pending = true;
         }
         if icons::button_sized(ui, "plus", &app.i18n.t("action-zoom-in"), false, 24.0).clicked() {
-            app.ui.fitted = false;
-            app.ui.zoom = (app.ui.zoom * 1.25).min(80.0);
+            app.ui.zoom_about(1.25, egui::Vec2::ZERO);
         }
         let grid = app.i18n.t("action-show-grid");
         if icons::button_sized(ui, "grid", &grid, app.ui.show_grid, 24.0).clicked() {

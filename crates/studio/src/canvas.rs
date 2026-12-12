@@ -244,8 +244,14 @@ fn ensure_smooth(app: &mut LabelyApp, ctx: &egui::Context, doc: &Arc<Document>, 
     let longest = doc.label.width_mm.max(doc.label.height_mm).max(1.0);
     // Quantise so small zoom steps reuse the texture (linear filtering covers the rest).
     let want = f64::from(px_per_mm) * 25.4 * 2.0;
-    let cap = SMOOTH_MAX_SIDE * 2.0 * 25.4 / longest;
-    let dpi = (want.min(cap) / 50.0).ceil().max(1.0) as u32 * 50;
+    // Zoomed far in, the render stops growing at what the GPU takes as one texture.
+    let side = SMOOTH_MAX_SIDE.min(ctx.input(|i| i.max_texture_side) as f64);
+    let cap = side * 2.0 * 25.4 / longest;
+    let dpi = if want <= cap {
+        (want / 50.0).ceil().max(1.0) as u32 * 50
+    } else {
+        (cap / 50.0).floor().max(1.0) as u32 * 50
+    };
     if app
         .smooth
         .as_ref()
@@ -435,6 +441,17 @@ fn rulers(painter: &egui::Painter, ui: &Ui, area: Rect, view: &View, units: Unit
     painter.line_segment([left.right_top(), left.right_bottom()], stroke);
 }
 
+/// Least width of the label, screen points, that panning leaves on the canvas.
+const KEEP_VISIBLE: f32 = 48.0;
+
+/// Move the view; a panned view is no longer the fitted one.
+fn pan_by(app: &mut LabelyApp, delta: Vec2) {
+    if delta != Vec2::ZERO {
+        app.ui.pan += delta;
+        app.ui.fitted = false;
+    }
+}
+
 /// Draw the canvas and handle its input.
 pub fn canvas(app: &mut LabelyApp, ui: &mut Ui) {
     let Some(doc) = app.session.doc_arc(None) else {
@@ -459,17 +476,47 @@ pub fn canvas(app: &mut LabelyApp, ui: &mut Ui) {
         app.ui.zoom = ((area.width() - 64.0) / lw)
             .min((area.height() - 130.0) / lh)
             .clamp(1.0, 80.0);
+        app.ui.pan = Vec2::ZERO;
         app.ui.fit_pending = false;
     }
-    if resp.hovered() {
-        let z = ui.input(|i| i.zoom_delta());
+    // Where the middle of the label sits with no pan.
+    let home = area.center() - vec2(0.0, 22.0);
+    // Navigation: zoom about the cursor, pan by scroll and by a middle-button or Space drag.
+    // Space typed into a focused text field is text, not the pan key.
+    let typing = ui.ctx().egui_wants_keyboard_input();
+    let (space, middle) = ui.input(|i| {
+        (
+            !typing && i.key_down(egui::Key::Space),
+            i.pointer.button_down(egui::PointerButton::Middle),
+        )
+    });
+    if resp.drag_started() && (middle || space) {
+        app.ui.gesture = Some(Gesture::Pan);
+    }
+    let panning = matches!(app.ui.gesture, Some(Gesture::Pan));
+    if panning && resp.dragged() {
+        pan_by(app, resp.drag_delta());
+    }
+    if resp.hovered() && (panning || app.ui.gesture.is_none()) {
+        let (z, scroll, pointer) =
+            ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta, i.pointer.hover_pos()));
         if z != 1.0 {
-            app.ui.fitted = false;
-            app.ui.zoom = (app.ui.zoom * z).clamp(1.0, 80.0);
+            app.ui
+                .zoom_about(z, pointer.map_or(Vec2::ZERO, |p| p - home));
+        }
+        if scroll != Vec2::ZERO {
+            pan_by(app, scroll);
         }
     }
     let zoom = app.ui.zoom;
-    let label = Rect::from_center_size(area.center() - vec2(0.0, 22.0), vec2(lw, lh) * zoom);
+    // Keep a strip of the label on the canvas, so it cannot be lost.
+    let reach = (area.size() + vec2(lw, lh) * zoom) / 2.0 - Vec2::splat(KEEP_VISIBLE);
+    let reach = reach.max(Vec2::ZERO);
+    app.ui.pan = app
+        .ui
+        .pan
+        .clamp(vec2(0.0, 22.0) - reach, vec2(0.0, 22.0) + reach);
+    let label = Rect::from_center_size(home + app.ui.pan, vec2(lw, lh) * zoom);
     let view = View {
         origin: label.min,
         zoom,
@@ -612,6 +659,7 @@ pub fn canvas(app: &mut LabelyApp, ui: &mut Ui) {
     // Input.
     let shift = ui.input(|i| i.modifiers.shift);
     if resp.drag_started()
+        && !panning
         && let Some(p) = ui
             .input(|i| i.pointer.press_origin())
             .or(resp.interact_pointer_pos())
@@ -619,6 +667,7 @@ pub fn canvas(app: &mut LabelyApp, ui: &mut Ui) {
         start_gesture(app, &doc, &view, single, p, shift);
     }
     if resp.dragged()
+        && !panning
         && let Some(p) = resp.interact_pointer_pos()
     {
         let alt = ui.input(|i| i.modifiers.alt);
@@ -661,6 +710,7 @@ pub fn canvas(app: &mut LabelyApp, ui: &mut Ui) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Copy);
     }
     if resp.clicked()
+        && !space
         && let Some(p) = resp.interact_pointer_pos()
     {
         let (x, y) = view.to_mm(p);
@@ -683,7 +733,11 @@ pub fn canvas(app: &mut LabelyApp, ui: &mut Ui) {
                 .chain(&[(0, -2)])
                 .any(|h| handle_pos(&view, &f, *h).distance(p) < 7.0)
         });
-        if near_handle || app.ui.gesture.is_some() {
+        if panning {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if space && app.ui.gesture.is_none() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        } else if near_handle || app.ui.gesture.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         } else if hit(&doc, x, y, zoom).is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
@@ -844,6 +898,7 @@ fn update_gesture(app: &mut LabelyApp, view: &View, p: Pos2, shift: bool, alt: b
         return;
     };
     match g {
+        Gesture::Pan => {}
         Gesture::Marquee { start, base, .. } => {
             let (x0, y0) = view.to_mm(start);
             let (x1, y1) = view.to_mm(p);
