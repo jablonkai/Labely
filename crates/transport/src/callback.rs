@@ -33,10 +33,13 @@ pub trait NativeBleHost: Send + Sync {
 
     /// Connect to `address` (without the `ble:` scheme). Notifications and the disconnect
     /// event must go to `sink`, which exists before the link so nothing is lost.
-    /// Returns the link and the device's advertised name.
+    /// Returns the link and the device's advertised name. `hub_address` is the full address
+    /// the connection is known by (`ble:<address>[?model=<id>]`), for reporting a dropped
+    /// link.
     fn connect(
         &self,
         address: &str,
+        hub_address: &str,
         sink: NotifySink,
     ) -> Result<(Arc<dyn NativeLink>, String), TransportError>;
 }

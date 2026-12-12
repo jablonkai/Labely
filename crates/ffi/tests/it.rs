@@ -346,3 +346,27 @@ fn reports_a_lost_link_and_reconnects() {
     assert_eq!(ble.connects.lock().unwrap().len(), 2);
     e.set_events(None);
 }
+
+/// Issue #73: the lost event carries the hub address, model option included, so the
+/// connection is found and removed.
+#[test]
+fn a_lost_link_with_a_model_option_is_forgotten() {
+    let dir = tempfile::tempdir().unwrap();
+    let ble = Arc::new(ShellBle::default());
+    let e = engine(Some(ble.clone()), dir.path());
+    let rx = listen(&e);
+    let address = "ble:AA:BB?model=niimbot.b21_pro";
+
+    run(&e, "device.connect", json!({"address": address}));
+    next(&rx, "device");
+    ble.links.lock().unwrap()[0].store(false, Ordering::Release);
+    let lost = next(&rx, "device");
+    assert_eq!(lost["address"], address, "{lost}");
+    assert_eq!(lost["lost"], true);
+
+    let devices = run(&e, "device.list", json!({}));
+    assert_eq!(devices["devices"], json!([]), "{devices}");
+    run(&e, "device.connect", json!({"address": address}));
+    assert_eq!(ble.connects.lock().unwrap().len(), 2);
+    e.set_events(None);
+}

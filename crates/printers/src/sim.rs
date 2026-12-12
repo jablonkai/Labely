@@ -376,6 +376,8 @@ pub struct SimBleHost {
     name: String,
     mtu: u32,
     last: Arc<Mutex<Option<Simulator>>>,
+    /// `open` flag of the most recent link.
+    last_link: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
 }
 
 impl SimBleHost {
@@ -388,6 +390,16 @@ impl SimBleHost {
             name: "B21_Pro-SIM".into(),
             mtu: 20,
             last: Arc::default(),
+            last_link: Mutex::default(),
+        }
+    }
+
+    /// Drop the most recent link, as a printer that powers off or goes out of range does.
+    pub fn drop_link(&self) {
+        if let Ok(link) = self.last_link.lock()
+            && let Some(open) = link.as_ref()
+        {
+            open.store(false, std::sync::atomic::Ordering::Release);
         }
     }
 
@@ -447,6 +459,7 @@ impl labely_transport::callback::NativeBleHost for SimBleHost {
     fn connect(
         &self,
         address: &str,
+        _hub_address: &str,
         sink: labely_transport::callback::NotifySink,
     ) -> Result<
         (Arc<dyn labely_transport::callback::NativeLink>, String),
@@ -480,6 +493,9 @@ impl labely_transport::callback::NativeBleHost for SimBleHost {
         }
         if let Ok(mut last) = self.last.lock() {
             *last = Some(sim);
+        }
+        if let Ok(mut last_link) = self.last_link.lock() {
+            *last_link = Some(Arc::clone(&open));
         }
         let link = SimLink {
             host,

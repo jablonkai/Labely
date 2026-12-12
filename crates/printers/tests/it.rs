@@ -330,6 +330,37 @@ fn native_ble_host_prints_through_simulator() {
     assert!(hub.connect("ble:OTHER").is_err());
 }
 
+/// Issue #73: a connection whose link dropped is removed from the hub, so the next scan
+/// shows the printer as not connected and `connect` opens a new link.
+#[test]
+fn hub_evicts_a_connection_whose_link_dropped() {
+    use labely_printers::sim::SimBleHost;
+    let host = std::sync::Arc::new(SimBleHost::b21_pro());
+    let hub = Hub::new().with_native_ble(host.clone());
+    // The hub key carries the model option.
+    let address = "ble:SIM-B21?model=niimbot.b21_pro";
+    hub.connect(address).unwrap();
+    hub.status(address).unwrap();
+
+    host.drop_link();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let err = hub.status(address).unwrap_err();
+    assert!(matches!(err, DeviceError::Disconnected), "{err:?}");
+    assert!(hub.connected().is_empty());
+    assert!(!hub.scan(100).unwrap()[0].connected);
+    // Not the cached connection: the new link answers.
+    assert!(hub.connect(address).unwrap().connected);
+    hub.status(address).unwrap();
+
+    // A dropped link reported from outside (the shell) is evicted without a driver call.
+    host.drop_link();
+    hub.evict(address);
+    assert!(hub.connected().is_empty());
+    hub.connect(address).unwrap();
+    hub.status(address).unwrap();
+    hub.disconnect(address).unwrap();
+}
+
 /// Every NIIMBOT model in the registry prints on a simulator set up for it: the task
 /// resolves, the job completes and the pages arrive as prepared for the head.
 #[test]

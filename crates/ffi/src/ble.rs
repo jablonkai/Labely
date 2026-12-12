@@ -86,7 +86,7 @@ pub trait NativeBleLink: Send + Sync {
 #[derive(Debug, uniffi::Object)]
 pub struct BleNotifySink {
     sink: NotifySink,
-    /// Engine address of the link (`ble:<id>`), for the lost-link event.
+    /// Hub address of the link (`ble:<id>[?model=<id>]`), for the lost-link event.
     address: String,
     /// Set once the link is closed or reported lost, so it is reported at most once and not
     /// at all after `device.disconnect`.
@@ -169,12 +169,13 @@ impl NativeBleHost for Host {
     fn connect(
         &self,
         address: &str,
+        hub_address: &str,
         sink: NotifySink,
     ) -> Result<(Arc<dyn NativeLink>, String), TransportError> {
         let closed = Arc::new(AtomicBool::new(false));
         let sink = Arc::new(BleNotifySink {
             sink,
-            address: format!("ble:{address}"),
+            address: hub_address.to_owned(),
             closed: Arc::clone(&closed),
             events: self.events.clone(),
         });

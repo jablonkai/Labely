@@ -31,7 +31,7 @@ pub trait DeviceEvents: Send + Sync {
 pub(crate) enum Event {
     Job(Box<JobInfo>),
     Device(Value),
-    /// The BLE link of this address dropped.
+    /// The BLE link of this hub address dropped.
     Lost(String),
 }
 
@@ -62,8 +62,9 @@ fn deliver(ev: Event, listener: &Listener, hub: &Weak<dyn DeviceHub>) {
         Event::Device(v) => (None, Some(v.to_string())),
         Event::Lost(address) => {
             // Forget the dead connection, so the next device.connect opens a new link.
+            // A print running on it cannot hold this up.
             if let Some(hub) = hub.upgrade() {
-                let _ = hub.disconnect(&address);
+                hub.evict(&address);
             }
             let v = json!({"address": address, "connected": false, "lost": true});
             (None, Some(v.to_string()))

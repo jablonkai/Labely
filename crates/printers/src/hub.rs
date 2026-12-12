@@ -124,6 +124,7 @@ impl Hub {
     fn open_native_ble(
         &self,
         host: &Arc<dyn NativeBleHost>,
+        address: &str,
         id: &str,
         model: Option<Model>,
     ) -> Result<Box<dyn Driver>, DeviceError> {
@@ -135,7 +136,7 @@ impl Hub {
                 name: String::new(),
             },
             |sink| {
-                let (link, n) = host.connect(id, sink)?;
+                let (link, n) = host.connect(id, address, sink)?;
                 name = n;
                 Ok::<_, labely_transport::TransportError>(link)
             },
@@ -258,7 +259,7 @@ impl Hub {
             "ble" => {
                 let (id, model) = self.target_and_model(address, rest)?;
                 match &self.native_ble {
-                    Some(host) => (self.open_native_ble(host, id, model)?, None),
+                    Some(host) => (self.open_native_ble(host, address, id, model)?, None),
                     None => (self.open_ble(id, model)?, None),
                 }
             }
@@ -343,6 +344,37 @@ impl Hub {
             .ok_or_else(|| {
                 DeviceError::Unavailable(format!("{address} is not connected; run device.connect"))
             })
+    }
+
+    /// Run `f` on the driver of `address`. `wait` waits for a running print instead of
+    /// reporting the printer busy. A connection whose link turns out to have dropped is
+    /// closed and forgotten, so the next `connect` opens a new link.
+    fn with_driver<T>(
+        &self,
+        address: &str,
+        wait: bool,
+        f: impl FnOnce(&mut dyn Driver) -> Result<T, DeviceError>,
+    ) -> Result<T, DeviceError> {
+        let c = self.conn(address)?;
+        let mut conn = if wait {
+            locked(&c)?
+        } else {
+            try_locked(&c, address)?
+        };
+        let result = f(conn.driver.as_mut());
+        if matches!(result, Err(DeviceError::Disconnected)) {
+            conn.driver.close();
+            drop(conn);
+            // Not a newer connection that took the address in the meantime.
+            if let Ok(mut conns) = self.conns.lock()
+                && conns
+                    .get(address)
+                    .is_some_and(|(_, cur)| Arc::ptr_eq(cur, &c))
+            {
+                conns.remove(address);
+            }
+        }
+        result
     }
 }
 
@@ -431,10 +463,21 @@ impl DeviceHub for Hub {
         Ok(())
     }
 
+    fn evict(&self, address: &str) {
+        let removed = match self.conns.lock() {
+            Ok(mut conns) => conns.remove(address),
+            Err(_) => None,
+        };
+        // A print holding the connection fails on the dead link and closes it itself.
+        if let Some((_, c)) = removed
+            && let Ok(mut conn) = c.try_lock()
+        {
+            conn.driver.close();
+        }
+    }
+
     fn status(&self, address: &str) -> Result<DeviceStatus, DeviceError> {
-        let c = self.conn(address)?;
-        let mut c = try_locked(&c, address)?;
-        c.driver.status()
+        self.with_driver(address, false, |d| d.status())
     }
 
     fn print(
@@ -443,21 +486,15 @@ impl DeviceHub for Hub {
         job: PrintRequest,
         control: &JobControl,
     ) -> Result<PrintReport, DeviceError> {
-        let c = self.conn(address)?;
-        let mut c = locked(&c)?;
-        c.driver.print(&job, control)
+        self.with_driver(address, true, |d| d.print(&job, control))
     }
 
     fn calibrate(&self, address: &str, media: MediaType) -> Result<(), DeviceError> {
-        let c = self.conn(address)?;
-        let mut c = try_locked(&c, address)?;
-        c.driver.calibrate(media)
+        self.with_driver(address, false, |d| d.calibrate(media))
     }
 
     fn settings(&self, address: &str) -> Result<DeviceSettings, DeviceError> {
-        let c = self.conn(address)?;
-        let mut c = try_locked(&c, address)?;
-        c.driver.settings()
+        self.with_driver(address, false, |d| d.settings())
     }
 
     fn set_settings(
@@ -465,9 +502,9 @@ impl DeviceHub for Hub {
         address: &str,
         patch: &DeviceSettings,
     ) -> Result<DeviceSettings, DeviceError> {
-        let c = self.conn(address)?;
-        let mut c = try_locked(&c, address)?;
-        c.driver.set_settings(patch)?;
-        c.driver.settings()
+        self.with_driver(address, false, |d| {
+            d.set_settings(patch)?;
+            d.settings()
+        })
     }
 }

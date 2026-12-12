@@ -29,8 +29,9 @@ shell callback calls back into the engine, and the CLI, MCP and studio must not 
   with the engine.
 - **Lost links.** `BleNotifySink::disconnected` reports a lost link once, and not after the
   engine closed the link itself. The dispatcher then removes the connection from the hub, so
-  the next `device.connect` opens a new link. If a print holds the connection, the removal is
-  skipped. The print fails, and `device.disconnect` clears the connection.
+  the next `device.connect` opens a new link. The event carries the hub address, model option
+  included. A print that holds the connection does not delay the removal: it fails on the
+  dead link. The hub also removes a connection when a driver call reports the link dropped.
 - **Android.** `Engine` keeps the latest state of each job in a `StateFlow`. `job(id)` and
   `finished(id)` replace the `job.get` polling in the editor and in `printLabel`, and no event
   can be missed between `print.submit` and the first read. `AppState` clears the printer when
