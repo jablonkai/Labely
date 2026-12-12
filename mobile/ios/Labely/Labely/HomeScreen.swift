@@ -1,7 +1,7 @@
 import LabelyKit
 import SwiftUI
 
-/// M1 · Kezdőlap: quick start, starter templates and recent labels.
+/// M1 · Kezdőlap: quick start, starter templates and every saved label, most recent first.
 struct HomeScreen: View {
     let state: AppState
     let onNewLabel: () -> Void
@@ -17,7 +17,8 @@ struct HomeScreen: View {
         let starters = state.templates.filter { $0.starter && matches(displayName($0)) }
         let recents = state.recents.filter { matches($0.name) }
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            // Lazy: the list holds every saved label, and a row renders its thumbnail when shown.
+            LazyVStack(alignment: .leading, spacing: 16) {
                 header
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L("home_greeting")).style(.body.with(color: Palette.muted))
@@ -77,6 +78,7 @@ struct HomeScreen: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu { recentMenu(r) }
+                        .task(id: r.path) { await state.loadThumb(r) }
                     }
                 }
             }

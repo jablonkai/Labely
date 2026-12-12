@@ -14,11 +14,14 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,6 +33,7 @@ import org.labely.app.engine.JobInfo
 import org.labely.app.engine.CommandFailure
 import org.labely.app.engine.Device
 import org.labely.app.engine.DeviceStatus
+import org.labely.app.engine.Doc
 import org.labely.app.engine.Engine
 import org.labely.app.engine.HistoryEntry
 import org.labely.app.engine.PrinterSettings
@@ -41,8 +45,18 @@ import org.labely.app.ui.templates.displayName
 
 enum class Tab { Home, Templates, History, Printers, Settings }
 
-/** A document the user opened or saved recently. */
+/** A saved label as Home lists it: its file with the name and size last read from it. */
 data class Recent(val path: String, val name: String, val widthMm: Double, val heightMm: Double)
+
+/**
+ * The Home list after a look at the label folder (#93): the [listed] labels whose file still
+ * [exists], in their order, then the [found] files that were not listed.
+ */
+fun mergeLabels(listed: List<Recent>, found: List<Recent>, exists: (String) -> Boolean): List<Recent> {
+    val kept = listed.filter { exists(it.path) }
+    val paths = kept.mapTo(HashSet()) { it.path }
+    return kept + found.filter { paths.add(it.path) }
+}
 
 /** A printer the user connected to before, remembered across launches. */
 data class KnownPrinter(val address: String, val name: String)
@@ -201,8 +215,21 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     var templates by mutableStateOf<List<Template>>(emptyList())
         private set
     val thumbs = mutableStateMapOf<String, ImageBitmap>()
+
+    /**
+     * Every label saved in [labelsDir], most recently used first (#93). The list is stored, so
+     * the name and size of a label are read from its file only once; [syncLabels] keeps it in
+     * step with the folder.
+     */
     var recents by mutableStateOf(loadRecents())
         private set
+
+    /** Paths of the label thumbnails in [thumbs], least recently shown first. */
+    private val labelThumbs = LinkedHashSet<String>()
+    private val thumbLock = Mutex()
+
+    /** Files in [labelsDir] the engine could not open; not tried again in this session. */
+    private val unreadable = HashSet<String>()
     var known by mutableStateOf(loadKnown())
         private set
     var history by mutableStateOf<List<HistoryEntry>>(emptyList())
@@ -290,6 +317,7 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         scope.launch {
             loadTemplates()
             refreshHistory()
+            syncLabels()
         }
     }
 
@@ -316,7 +344,6 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
             templates = Template.list(r)
             folders = r.optJSONArray("folders").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) } }
             for (t in templates) if (t.ref !in thumbs) thumbnail(t.ref) { engine.call("template.new", "ref" to t.ref) }
-            for (r in recents) if (r.path !in thumbs) thumbnail(r.path) { engine.call("doc.open", "path" to r.path) }
         }
     }
 
@@ -330,6 +357,39 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
                 engine.call("doc.close", "doc_id" to docId)
             }
         }
+    }
+
+    /**
+     * Load the thumbnail of [r] for a Home row that came on screen. One at a time, and a row
+     * that scrolled away before its turn gives it up, so a long list renders only what is shown.
+     */
+    suspend fun loadThumb(r: Recent) {
+        if (r.path in thumbs) return keepThumb(r.path, null)
+        thumbLock.withLock {
+            if (r.path in thumbs) return
+            withContext(NonCancellable) {
+                thumbnail(r.path) { engine.call("doc.open", "path" to r.path) }
+                keepThumb(r.path, null)
+            }
+        }
+    }
+
+    /** Count [path] as the label thumbnail shown last, with [image] if given, and drop the oldest over [MAX_LABEL_THUMBS]. */
+    private fun keepThumb(path: String, image: ImageBitmap?) {
+        if (image != null) thumbs[path] = image
+        if (path !in thumbs) return
+        labelThumbs.remove(path)
+        labelThumbs.add(path)
+        while (labelThumbs.size > MAX_LABEL_THUMBS) {
+            val oldest = labelThumbs.first()
+            labelThumbs.remove(oldest)
+            thumbs.remove(oldest)
+        }
+    }
+
+    private fun dropThumb(path: String) {
+        labelThumbs.remove(path)
+        thumbs.remove(path)
     }
 
     fun deleteTemplate(t: Template) = scope.launch {
@@ -497,7 +557,7 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     fun deleteRecent(r: Recent) = scope.launch {
         report {
             withContext(Dispatchers.IO) { File(r.path).delete() }
-            thumbs.remove(r.path)
+            dropThumb(r.path)
             recents = recents.filter { it.path != r.path }
             saveRecents()
         }
@@ -544,11 +604,49 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     /** Where a document without a path is saved. */
     fun newDocPath(): String = File(labelsDir, "${stamp()}.labely").path
 
+    /** Put [r] first in the Home list: it was just saved. */
     fun remember(r: Recent, preview: ImageBitmap?) {
-        recents = (listOf(r) + recents.filter { it.path != r.path }).take(MAX_RECENTS)
-        if (preview != null) thumbs[r.path] = preview
+        if (preview != null) keepThumb(r.path, preview)
+        // Every edit saves: write the list only when it changed.
+        if (recents.firstOrNull() == r) return
+        recents = listOf(r) + recents.filter { it.path != r.path }
         saveRecents()
     }
+
+    /**
+     * Make [recents] list every label in [labelsDir] (#93): entries whose file is gone are
+     * dropped, and files it does not list yet are read once for their name and size and added
+     * after the listed ones, newest first.
+     */
+    suspend fun syncLabels() {
+        val files = withContext(Dispatchers.IO) {
+            labelsDir.listFiles { f -> f.isFile && f.extension == "labely" }.orEmpty().sortedByDescending { it.lastModified() }.map { it.path }
+        }
+        val listed = recents.mapTo(HashSet()) { it.path }
+        val found = files.filter { it !in listed && it !in unreadable }.mapNotNull { path ->
+            labelInfo(path).also { if (it == null) unreadable += path }
+        }
+        // A label saved meanwhile is in `recents` but not in `files`: ask the disk about those.
+        val onDisk = files.toHashSet()
+        val merged = mergeLabels(recents, found) { it in onDisk || File(it).exists() }
+        if (merged != recents) {
+            for (r in recents) if (merged.none { it.path == r.path }) dropThumb(r.path)
+            recents = merged
+            saveRecents()
+        }
+    }
+
+    /** The name and size stored in the label file at [path], or null when it does not open. */
+    private suspend fun labelInfo(path: String): Recent? =
+        runCatching {
+            val docId = engine.call("doc.open", "path" to path).getString("doc_id")
+            try {
+                val d = Doc.from(engine.call("doc.get", "doc_id" to docId))
+                Recent(path, d.name, d.label.widthMm, d.label.heightMm)
+            } finally {
+                engine.call("doc.close", "doc_id" to docId)
+            }
+        }.getOrNull()
 
     private fun saveRecents() {
         prefs.edit {
@@ -603,6 +701,8 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         refreshJobs()
         refreshHistory()
         if (activity.value == null) refreshStatus()
+        // The label folder may have changed too (#93).
+        syncLabels()
     }
 
     fun cancelJob(id: String) = scope.launch { report { engine.call("job.cancel", "id" to id) } }
@@ -776,7 +876,8 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         const val SCANNING = "scan"
         const val THUMB_DPI = 203
         private const val SCAN_MS = 5000
-        private const val MAX_RECENTS = 12
+        /** Label thumbnails kept in memory; the Home rows load theirs as they come on screen. */
+        private const val MAX_LABEL_THUMBS = 64
         private const val MAX_KNOWN = 8
 
         private fun stamp(): String = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"))

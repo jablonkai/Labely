@@ -145,7 +145,7 @@ extension AppState {
     public func deleteRecent(_ r: Recent) {
         try? FileManager.default.removeItem(atPath: r.path)
         recents = recents.filter { $0.path != r.path }
-        thumbs[r.path] = nil
+        dropThumb(r.path)
         saveRecents()
     }
 
@@ -285,6 +285,8 @@ extension AppState {
             await refreshJobs()
             await refreshHistory()
             if !printing { await refreshStatus() }
+            // The label folder may have changed too (#93).
+            await syncLabels()
         }
     }
 
