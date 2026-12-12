@@ -167,6 +167,10 @@ public final class AppState {
         self.defaults = defaults
         self.debug = debug
         try? FileManager.default.createDirectory(at: labelsDir, withIntermediateDirectories: true)
+        // Picked files a killed app left half-opened (#112); nothing reads them this early.
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: labelsDir.path)) ?? [] where name.hasSuffix(Self.partSuffix) {
+            try? FileManager.default.removeItem(at: labelsDir.appendingPathComponent(name))
+        }
         recents = loadRecents()
         known = load([KnownPrinter].self, "known") ?? []
         allowAgentPrint = defaults.bool(forKey: "allow_agent_print")
@@ -318,16 +322,35 @@ public final class AppState {
         openWith { try await self.engine.call("job.history_open", ["id": JSON(h.id)]) }
     }
 
-    /// Copy a `.labely` file the user picked into app storage and open it. `url` may be
-    /// security-scoped (from the file importer).
+    /// Open a `.labely` file the user picked, as a copy in app storage (#112). `url` may be
+    /// security-scoped (from the file importer). The copy is made under a `.part` name, which
+    /// the Home list does not show, and the engine opens that. Only a file that opened is saved
+    /// as a label in `labelsDir` and listed in `recents`; the `.part` file is removed either
+    /// way, as the engine holds the document in memory once it is open.
     @discardableResult
     public func openFile(_ url: URL) -> Task<Void, Never> {
         openWith {
-            let target = self.newDocURL()
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            try FileManager.default.copyItem(at: url, to: target)
-            return try await self.engine.call("doc.open", ["path": JSON(target.path)])
+            let fm = FileManager.default
+            let part = self.labelsDir.appendingPathComponent(UUID().uuidString + Self.partSuffix)
+            defer { try? fm.removeItem(at: part) }
+            do {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                try fm.copyItem(at: url, to: part)
+            }
+            let opened = try await self.engine.call("doc.open", ["path": JSON(part.path)])
+            guard let docId = opened["doc_id"]?.string else { return opened }
+            let path = self.newDocURL().path
+            do {
+                try await self.engine.call("doc.save", ["doc_id": JSON(docId), "path": JSON(path)])
+                let d = try Doc.from(try await self.engine.call("doc.get", ["doc_id": JSON(docId)]))
+                self.remember(Recent(path: path, name: d.name, widthMm: d.label.widthMm, heightMm: d.label.heightMm), preview: nil)
+            } catch {
+                _ = try? await self.engine.call("doc.close", ["doc_id": JSON(docId)])
+                try? fm.removeItem(atPath: path)
+                throw error
+            }
+            return opened
         }
     }
 
@@ -356,6 +379,9 @@ public final class AppState {
             }
         }
     }
+
+    /// The ending of a picked file's copy until the engine has opened it; never a label.
+    nonisolated static let partSuffix = ".part"
 
     /// Where a document without a path is saved.
     func newDocURL() -> URL {
