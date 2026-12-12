@@ -1,4 +1,4 @@
-//! `labely-studio [FILE] [--no-mcp] [--mcp-port N] [--agent-root DIR]… [--lang en|hu]`
+//! `labely-studio [FILE] [--no-mcp] [--mcp-port N] [--agent-root DIR]… [--lang CODE]`
 
 // A release build on Windows is a GUI program, so the installed app opens no console window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -29,11 +29,12 @@ fn parse_args() -> Result<StudioOptions, String> {
                     .next()
                     .as_deref()
                     .and_then(labely_i18n::Lang::parse)
-                    .ok_or("--lang takes en or hu")?;
+                    .ok_or_else(|| format!("--lang takes {}", labely_i18n::Lang::codes()))?;
             }
             "-h" | "--help" => {
                 println!(
-                    "labely-studio [FILE] [--no-mcp] [--mcp-port N] [--agent-root DIR]... [--lang en|hu]"
+                    "labely-studio [FILE] [--no-mcp] [--mcp-port N] [--agent-root DIR]... [--lang {}]",
+                    labely_i18n::Lang::codes()
                 );
                 std::process::exit(0);
             }

@@ -94,13 +94,51 @@ impl Lang {
         }
     }
 
-    /// From `LABELY_LANG`, then `LC_ALL`, `LC_MESSAGES`, `LANG`; default English.
+    /// The language to follow when the user picked none: `LABELY_LANG`, then the effective
+    /// POSIX locale (the first non-empty of `LC_ALL`, `LC_MESSAGES` and `LANG`), then the
+    /// languages the operating system prefers (a desktop launch on macOS or Windows sets none
+    /// of the variables); default English. A `C` or `POSIX` locale is English, as scripts
+    /// set it to get untranslated output.
     pub fn detect() -> Lang {
-        ["LABELY_LANG", "LC_ALL", "LC_MESSAGES", "LANG"]
-            .iter()
-            .filter_map(|v| std::env::var(v).ok())
-            .find_map(|v| Lang::parse(&v))
+        let var = |name: &str| std::env::var(name).ok();
+        Lang::choose(
+            var("LABELY_LANG").as_deref(),
+            [var("LC_ALL"), var("LC_MESSAGES"), var("LANG")]
+                .iter()
+                .map(Option::as_deref),
+            sys_locale::get_locales(),
+        )
+    }
+
+    /// [`Lang::detect`] on given values: `labely` is `LABELY_LANG`, `posix` the POSIX
+    /// variables in order of precedence, and `os` the operating system's preferred languages.
+    /// The OS list counts only when no POSIX variable is set, or when the effective one names
+    /// a language Labely does not ship.
+    fn choose<'a>(
+        labely: Option<&str>,
+        posix: impl IntoIterator<Item = Option<&'a str>>,
+        os: impl IntoIterator<Item = String>,
+    ) -> Lang {
+        if let Some(lang) = labely.and_then(Lang::parse) {
+            return lang;
+        }
+        let effective = posix.into_iter().flatten().find(|v| !v.is_empty());
+        if let Some(value) = effective {
+            if is_c_locale(value) {
+                return Lang::En;
+            }
+            if let Some(lang) = Lang::parse(value) {
+                return lang;
+            }
+        }
+        os.into_iter()
+            .find_map(|l| Lang::parse(&l))
             .unwrap_or_default()
+    }
+
+    /// Every shipped language code, joined by `|`, for a command-line help text.
+    pub fn codes() -> String {
+        Lang::ALL.map(Lang::code).join("|")
     }
 
     fn sources(self) -> &'static [&'static str] {
@@ -239,6 +277,13 @@ impl I18n {
     }
 }
 
+/// Whether a POSIX locale value is the untranslated `C` or `POSIX` locale, with or without a
+/// codeset or modifier (`C.UTF-8`).
+fn is_c_locale(value: &str) -> bool {
+    let name = value.split(['.', '@']).next().unwrap_or("");
+    name == "C" || name == "POSIX"
+}
+
 /// A Fluent argument value.
 #[derive(Debug, Clone, Copy)]
 pub enum Arg<'a> {
@@ -324,5 +369,121 @@ mod tests {
         assert_eq!(Lang::parse("de_DE"), Some(Lang::De));
         assert_eq!(Lang::parse("pt_BR.UTF-8"), Some(Lang::PtBr));
         assert_eq!(Lang::parse("ja_JP"), None);
+    }
+
+    /// The OS preferred languages alone: no variable is set.
+    fn first(locales: &[&str]) -> Lang {
+        choose(None, [None, None, None], locales)
+    }
+
+    fn choose(labely: Option<&str>, posix: [Option<&str>; 3], os: &[&str]) -> Lang {
+        Lang::choose(labely, posix, os.iter().map(|l| (*l).to_owned()))
+    }
+
+    #[test]
+    fn os_locales_map_to_shipped_languages() {
+        // BCP 47 tags as macOS and Windows report them, and POSIX names.
+        assert_eq!(first(&["hu-HU"]), Lang::Hu);
+        assert_eq!(first(&["de-AT"]), Lang::De);
+        assert_eq!(first(&["es-419"]), Lang::Es);
+        assert_eq!(first(&["fr-CA"]), Lang::Fr);
+        assert_eq!(first(&["it-IT"]), Lang::It);
+        assert_eq!(first(&["nl-BE"]), Lang::Nl);
+        assert_eq!(first(&["pl-PL"]), Lang::Pl);
+        assert_eq!(first(&["ru-RU"]), Lang::Ru);
+        assert_eq!(first(&["en-GB"]), Lang::En);
+        assert_eq!(first(&["EN_us.UTF-8"]), Lang::En);
+        // Any Portuguese is pt-BR, the only Portuguese shipped.
+        assert_eq!(first(&["pt-PT"]), Lang::PtBr);
+        assert_eq!(first(&["pt"]), Lang::PtBr);
+        assert_eq!(first(&["pt-BR"]), Lang::PtBr);
+        // Script subtags and POSIX modifiers do not matter.
+        assert_eq!(first(&["ru-Cyrl-RU"]), Lang::Ru);
+        assert_eq!(first(&["de_DE@euro"]), Lang::De);
+        // A longer language code that starts like a shipped one is not that language.
+        assert_eq!(first(&["fil-PH"]), Lang::En);
+        assert_eq!(first(&["hup"]), Lang::En);
+        // Unknown languages are skipped, so the next preference is used.
+        assert_eq!(first(&["ja-JP", "hu-HU", "en-US"]), Lang::Hu);
+        assert_eq!(first(&["en-US", "hu-HU"]), Lang::En);
+        // Nothing shipped, or nothing at all: English.
+        assert_eq!(first(&["ja-JP", "zh-Hans-CN"]), Lang::En);
+        assert_eq!(first(&[]), Lang::En);
+    }
+
+    #[test]
+    fn variables_win_over_the_os_languages() {
+        let os = &["hu-HU", "en-US"];
+        // No variable, or only empty ones: the OS languages.
+        assert_eq!(choose(None, [None, None, None], os), Lang::Hu);
+        assert_eq!(choose(Some(""), [Some(""), None, Some("")], os), Lang::Hu);
+        // A shipped language in the effective POSIX variable wins.
+        assert_eq!(
+            choose(None, [None, None, Some("pl_PL.UTF-8")], os),
+            Lang::Pl
+        );
+        assert_eq!(
+            choose(None, [Some("de_DE"), Some("fr_FR"), Some("it_IT")], os),
+            Lang::De
+        );
+        assert_eq!(
+            choose(None, [Some(""), Some("fr_FR"), Some("it_IT")], os),
+            Lang::Fr
+        );
+        // `LABELY_LANG` beats the POSIX variables, even a `C` locale.
+        assert_eq!(
+            choose(Some("nl"), [Some("C"), None, Some("de_DE")], os),
+            Lang::Nl
+        );
+        // An unknown `LABELY_LANG` is ignored.
+        assert_eq!(
+            choose(Some("xx"), [None, None, Some("de_DE")], os),
+            Lang::De
+        );
+    }
+
+    #[test]
+    fn c_and_posix_locales_stay_english() {
+        let os = &["hu-HU"];
+        for c in ["C", "POSIX", "C.UTF-8", "C.utf8", "POSIX.UTF-8"] {
+            assert_eq!(
+                choose(None, [None, None, Some(c)], os),
+                Lang::En,
+                "LANG={c}"
+            );
+            assert_eq!(
+                choose(None, [Some(c), None, Some("hu_HU.UTF-8")], os),
+                Lang::En,
+                "LC_ALL={c}"
+            );
+        }
+        // Only the effective variable counts: `LANG=C` behind a set `LC_ALL` does not.
+        assert_eq!(choose(None, [Some("fr_FR"), None, Some("C")], os), Lang::Fr);
+        // Not the C locale: Catalan is a language Labely does not ship.
+        assert_eq!(
+            choose(None, [None, None, Some("ca_ES.UTF-8")], os),
+            Lang::Hu
+        );
+    }
+
+    #[test]
+    fn an_unshipped_posix_language_falls_back_to_the_os_languages() {
+        assert_eq!(
+            choose(None, [None, None, Some("ja_JP.UTF-8")], &["ja-JP", "hu-HU"]),
+            Lang::Hu
+        );
+        // The effective variable hides the ones behind it, as in POSIX.
+        assert_eq!(
+            choose(None, [Some("ja_JP"), None, Some("de_DE")], &["ja-JP"]),
+            Lang::En
+        );
+    }
+
+    #[test]
+    fn codes_lists_every_language() {
+        assert_eq!(Lang::codes(), "en|de|es|fr|hu|it|nl|pl|pt-BR|ru");
+        for code in Lang::codes().split('|') {
+            assert_eq!(Lang::parse(code).map(Lang::code), Some(code));
+        }
     }
 }

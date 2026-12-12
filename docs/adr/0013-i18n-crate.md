@@ -10,8 +10,10 @@ and error titles. Core must stay free of UI text.
 ## Decision
 - **Crate.** A new L0 crate, `labely-i18n`, with no workspace dependencies. It embeds
   `crates/i18n/locales/{en,hu}/{common,studio}.ftl`.
-- **API.** `I18n::new(Lang)`, `Lang::detect()` (`LABELY_LANG`, `LC_ALL`, `LC_MESSAGES`,
-  `LANG`), `t`, `t_args`, and `error_title(code)`. Lookups fall back to English, then to the
+- **API.** `I18n::new(Lang)`, `Lang::detect()` (`LABELY_LANG`, then the first non-empty of
+  `LC_ALL`, `LC_MESSAGES` and `LANG`, where `C` or `POSIX` means English; with none set, or
+  one naming a language that is not shipped, the operating system's preferred languages
+  through `sys-locale`), `t`, `t_args`, and `error_title(code)`. Lookups fall back to English, then to the
   key, and never panic. Bidi isolation marks are off.
 - **Departure from ADR-0009.** Frontends show `error_title(code)` next to the English
   `message`. They do this instead of core adding `message_l10n` to the envelope, because the
