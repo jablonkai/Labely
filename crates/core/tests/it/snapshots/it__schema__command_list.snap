@@ -256,7 +256,7 @@ expression: r
         "properties": {
           "atomic": {
             "default": true,
-            "description": "All or nothing (default true): any failure restores the state from before the batch,\nand success is one undo step. `print.*`, `device.*`, `doc.open`, `doc.close`,\n`history.*` and nested batches are refused.",
+            "description": "All or nothing (default true): any failure restores the state from before the batch,\nand success is one undo step. Steps that cannot be rolled back are refused: device\ncommands (`print.*`, `device.*`, `job.*` queue control, `paper.detect`), file and\nlibrary writes (`doc.save`, `export.*`, `template.*`, `paper.*` and `job.history_*`\nwrites), `doc.open`, `doc.close`, `history.*` and nested batches.",
             "type": "boolean"
           },
           "label": {

@@ -125,5 +125,18 @@ Step 0 fails with `not_found`, and step 1 still runs. Each step reports its own
 `{ok, result | error}` in `results`. In a non-atomic batch every successful step is its own
 undo step.
 
+## Save and export: after the batch, or non-atomic
+
+An atomic batch refuses `doc.save`, `export.*` and every other step it cannot roll back (the
+list is in [tools.md](tools.md#atomic-batches)). Build the label in an atomic batch, then save
+and export with single calls or a non-atomic batch:
+
+```json
+{"atomic": false, "steps": [
+  {"id": "doc.save", "params": {"path": "label.labely"}},
+  {"id": "export.png", "params": {"path": "label.png"}}
+]}
+```
+
 Data that is invalid for the symbology (for example letters in an EAN-13) is accepted when the
 element is added. `check` reports it as `encode_failed`, so run `check` before printing.

@@ -107,10 +107,11 @@ Call it before any other work, as `export.png` does.
 - Any `Err` from `run` restores the full session state, so you can mutate first and fail
   later without leaving a half-done edit.
 - What is *not* rolled back is anything outside the session: files written, printer I/O.
-  If the new command has such a side effect and changes session state, add it to
-  `refused_in_atomic` in `crates/core/src/commands/meta.rs` (today: `print.*`, `device.*`,
-  `history.*`, `doc.open`, `doc.close`, `command.batch`). Pure queries that write files
-  (`export.*`, `doc.save`) are allowed in batches.
+  If the new command has such a side effect, add it to `refused_in_atomic` in
+  `crates/core/src/commands/meta.rs`. Every `device` command is refused by its kind; file and
+  library writes (`doc.save`, `export.*`, `template.save`, `paper.add`, …) are listed by id.
+  The test `commands_without_rollback_are_refused_in_atomic_batches` fails for a new edit
+  that pushes no undo step until it is refused or listed there as session-only.
 - A successful atomic batch collapses into one undo step per document; nothing to do per command.
 
 ## 5. Register

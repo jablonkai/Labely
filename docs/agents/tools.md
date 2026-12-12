@@ -119,6 +119,21 @@ Hints:
 document command also takes an optional `doc_id`; the default is the active document. The JSON
 Schemas from `command_list` are the authority.
 
+### Atomic batches
+
+`command.batch` is atomic by default: a failing step restores the session, so it refuses every
+step that a rollback cannot take back, with `bad_params` on `steps.N.id` before any step runs:
+
+- device commands (kind `device`): `print.*`, `device.*`, `paper.detect`, and `job.wait`,
+  `.cancel`, `.pause`, `.resume`, `.clear`;
+- file writes: `doc.save`, `export.*`;
+- library writes: `template.save`, `.move`, `.duplicate`, `.delete`, `.folder`; `paper.add`,
+  `.delete`, `.link`, `.unlink`; `job.history_delete`, `job.history_clear`;
+- `doc.open`, `doc.close`, `history.*` and a nested `command.batch`.
+
+Run these on their own after the batch, or pass `atomic: false`, where every successful step
+stays. `font.add` is allowed; a font it loaded stays loaded when the batch fails.
+
 Template library writes (`template.save`, `.move`, `.duplicate`, `.delete`, `.folder`) are not
 journaled and cannot be undone. They address templates by reference inside the library
 directory, so they are not limited by the file roots; `export.*` paths are.

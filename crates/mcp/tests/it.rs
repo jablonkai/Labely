@@ -164,6 +164,22 @@ async fn agent_builds_previews_checks_and_prints() {
     .await;
     assert_eq!(envelope(&r)["ok"], true, "{:?}", envelope(&r));
 
+    // An atomic batch refuses steps it cannot roll back, before anything is written.
+    let r = call(
+        &client,
+        "command_batch",
+        json!({"steps": [
+            {"id": "doc.save", "params": {"path": root.join("b.labely")}},
+            {"id": "element.move", "params": {"id": 999, "x_mm": 1, "y_mm": 1}}
+        ]}),
+    )
+    .await;
+    assert_eq!(r.is_error, Some(true));
+    let env = envelope(&r);
+    assert_eq!(env["error"]["code"], "bad_params", "{env}");
+    assert_eq!(env["error"]["param"], "steps.0.id");
+    assert!(!root.join("b.labely").exists());
+
     // Generic tool, errors with hints, undo.
     let r = call(
         &client,

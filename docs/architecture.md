@@ -125,8 +125,10 @@ Binding: any string property may be a template "{{column}}", "{{serial}}", "{{no
   - Atomic by default: params are checked first, then the steps run, and any failure restores the
     state from before the batch. A successful batch is one undo step.
   - Later steps can use earlier results through references: `$N.path`, `$last.path` (escape `$$`).
-  - `print.*` and `device.*` are refused inside an atomic batch. Agents print after the batch
-    instead.
+  - Steps that cannot be rolled back are refused inside an atomic batch: device commands
+    (`print.*`, `device.*`, `job.*` queue control, `paper.detect`) and file and library writes
+    (`doc.save`, `export.*`, and the `template.*`, `paper.*` and `job.history_*` writes).
+    Agents save, export and print after the batch instead.
   - Limits: 128 steps, 4 MiB of results.
 - **Journal.** Every `journal` command is recorded as `{id, params}`. The journal gives CLI
   scripts, macros and replay tests.
