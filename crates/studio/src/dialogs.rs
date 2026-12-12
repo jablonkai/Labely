@@ -619,22 +619,17 @@ fn file_name(path: &str) -> String {
         .map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned())
 }
 
-/// Native save dialog for the export target.
+/// Ask for the export target.
 fn browse_export(app: &mut LabelyApp, f: &mut ExportForm) {
-    if !app.opts.native_dialogs {
-        app.set_status(app.i18n.t("status-no-dialogs"), true);
+    let Some(picker) = crate::files::picker(app) else {
         return;
-    }
+    };
     let ext = if f.pdf { "pdf" } else { "png" };
     let name = app
         .session
         .doc(None)
         .map_or_else(|| "label".to_owned(), |d| d.name.clone());
-    if let Some(path) = rfd::FileDialog::new()
-        .add_filter(ext.to_uppercase(), &[ext])
-        .set_file_name(format!("{name}.{ext}"))
-        .save_file()
-    {
+    if let Some(path) = picker.save(&ext.to_uppercase(), &[ext], &format!("{name}.{ext}")) {
         f.path = path.display().to_string();
     }
 }

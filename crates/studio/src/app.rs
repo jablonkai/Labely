@@ -47,6 +47,9 @@ pub struct StudioOptions {
     pub lang: Lang,
     /// Show native file dialogs (off in tests).
     pub native_dialogs: bool,
+    /// Asked for files in place of the native dialogs (tests); it also works with
+    /// `native_dialogs` off.
+    pub file_picker: Option<std::sync::Arc<dyn crate::files::FilePicker>>,
     /// MCP connection file; default `<app-data>/mcp-connection.json`.
     pub connection_file: Option<PathBuf>,
     /// Template library; default `<app-data>/templates`.
@@ -71,6 +74,7 @@ impl Default for StudioOptions {
             open: None,
             lang: Lang::detect(),
             native_dialogs: true,
+            file_picker: None,
             connection_file: None,
             template_dir: None,
             history_dir: None,
