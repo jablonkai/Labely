@@ -70,17 +70,17 @@ private fun ArrangeContent(ed: EditorState) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Segmented(NUDGE_STEPS.map { lengthText(it) }, step, Modifier.weight(1f)) { step = it }
         val d = NUDGE_STEPS[step]
-        Toggle(Ic.Left, false, movable) { ed.moveBy(-d, 0.0) }
-        Toggle(Ic.Up, false, movable) { ed.moveBy(0.0, -d) }
-        Toggle(Ic.Down, false, movable) { ed.moveBy(0.0, d) }
-        Toggle(Ic.Right, false, movable) { ed.moveBy(d, 0.0) }
+        Toggle(Ic.Left, stringResource(R.string.nudge_left), false, movable) { ed.moveBy(-d, 0.0) }
+        Toggle(Ic.Up, stringResource(R.string.nudge_up), false, movable) { ed.moveBy(0.0, -d) }
+        Toggle(Ic.Down, stringResource(R.string.nudge_down), false, movable) { ed.moveBy(0.0, d) }
+        Toggle(Ic.Right, stringResource(R.string.nudge_right), false, movable) { ed.moveBy(d, 0.0) }
     }
 
     if (one != null) {
         Heading(stringResource(R.string.arrange_rotation))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NumberField(stringResource(R.string.arrange_angle), one.rotationDeg, { ed.rotate(one.id, it) }, Modifier.weight(1f), "°")
-            Toggle(Ic.Rotate, false, !one.locked) { ed.rotate(one.id, one.rotationDeg + 90) }
+            Toggle(Ic.Rotate, stringResource(R.string.turn_90), false, !one.locked) { ed.rotate(one.id, one.rotationDeg + 90) }
         }
         Group { SwitchRow(stringResource(R.string.rotate_snap), stringResource(R.string.rotate_snap_sub), app.rotateSnap) { app.rotateSnap = it } }
     }

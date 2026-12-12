@@ -83,7 +83,7 @@ fun ScanSheet(onDismiss: () -> Unit, onCode: (FoundCode) -> Unit) {
                 Box(Modifier.align(Alignment.Center).size(260.dp, 180.dp).border(3.dp, Color.White, RoundedCornerShape(16.dp)))
             }
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(Ic.Close, onDismiss, Color.White)
+                IconButton(Ic.Close, stringResource(R.string.close), onDismiss, Color.White)
                 Text(stringResource(R.string.scan_title), style = Type.bodyStrong.copy(color = Color.White), modifier = Modifier.padding(start = 4.dp))
             }
             Column(

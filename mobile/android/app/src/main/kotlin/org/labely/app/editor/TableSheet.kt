@@ -122,12 +122,12 @@ fun TableSheet(ed: EditorState, id: Long, onDismiss: () -> Unit) {
             val size = if (cell.has("font_size_pt") && !cell.isNull("font_size_pt")) cell.optDouble("font_size_pt") else e.fontSizePt
             Stepper(mm(size), { setCell("font_size_pt" to (size - 1).coerceAtLeast(4.0)) }, { setCell("font_size_pt" to (size + 1).coerceAtMost(200.0)) })
             Box(Modifier.weight(1f))
-            Toggle(Ic.Bold, cell.optBoolean("bold")) { setCell("bold" to !cell.optBoolean("bold")) }
-            Toggle(Ic.Contrast, cell.optBoolean("invert")) { setCell("invert" to !cell.optBoolean("invert")) }
+            Toggle(Ic.Bold, stringResource(R.string.bold), cell.optBoolean("bold")) { setCell("bold" to !cell.optBoolean("bold")) }
+            Toggle(Ic.Contrast, stringResource(R.string.prop_invert), cell.optBoolean("invert")) { setCell("invert" to !cell.optBoolean("invert")) }
             val align = cell.optString("align").ifEmpty { e.raw.optString("align", "center") }
-            Toggle(Ic.TLeft, align == "left") { setCell("align" to "left") }
-            Toggle(Ic.TCenter, align == "center") { setCell("align" to "center") }
-            Toggle(Ic.TRight, align == "right") { setCell("align" to "right") }
+            Toggle(Ic.TLeft, stringResource(R.string.align_left), align == "left") { setCell("align" to "left") }
+            Toggle(Ic.TCenter, stringResource(R.string.align_center), align == "center") { setCell("align" to "center") }
+            Toggle(Ic.TRight, stringResource(R.string.align_right), align == "right") { setCell("align" to "right") }
         }
 
         Heading(stringResource(R.string.table_rows))

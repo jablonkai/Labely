@@ -83,8 +83,8 @@ fun DataPanel(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(Ic.More, onOptions, Palette.text2, size = 36.dp)
-            IconButton(Ic.ChevLeft, { ed.showRecord(ed.record - 1) }, Palette.text, size = 36.dp, enabled = ed.record > 1)
+            IconButton(Ic.More, stringResource(R.string.more), onOptions, Palette.text2, size = 36.dp)
+            IconButton(Ic.ChevLeft, stringResource(R.string.record_previous), { ed.showRecord(ed.record - 1) }, Palette.text, size = 36.dp, enabled = ed.record > 1)
             Text(
                 stringResource(R.string.record_of, if (count == 0) 0 else ed.record, count),
                 style = Type.bodyStrong,
@@ -92,7 +92,7 @@ fun DataPanel(
                 maxLines = 1,
                 modifier = Modifier.widthIn(min = 44.dp),
             )
-            IconButton(Ic.ChevRight, { ed.showRecord(ed.record + 1) }, Palette.text, size = 36.dp, enabled = ed.record < count)
+            IconButton(Ic.ChevRight, stringResource(R.string.record_next), { ed.showRecord(ed.record + 1) }, Palette.text, size = 36.dp, enabled = ed.record < count)
         }
         HorizontalDivider(color = Palette.border)
 

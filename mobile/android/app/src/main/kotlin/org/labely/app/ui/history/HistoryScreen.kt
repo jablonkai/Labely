@@ -50,8 +50,8 @@ fun HistoryScreen(state: AppState) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             LargeTitle(stringResource(R.string.tab_history), stringResource(R.string.history_sub)) {
-                IconButton(Ic.Printer, { queue = true }, Palette.primary, fill = Palette.primaryTint, size = 44.dp)
-                IconButton(Ic.Trash, { clearing = true }, Palette.red, size = 44.dp, enabled = state.history.isNotEmpty())
+                IconButton(Ic.Printer, stringResource(R.string.jobs_title), { queue = true }, Palette.primary, fill = Palette.primaryTint, size = 44.dp)
+                IconButton(Ic.Trash, stringResource(R.string.history_clear), { clearing = true }, Palette.red, size = 44.dp, enabled = state.history.isNotEmpty())
             }
         }
         if (active > 0 || state.queuePaused) {
@@ -81,7 +81,7 @@ fun HistoryScreen(state: AppState) {
                     ) {
                         if (h.state != "done") Text(name, style = Type.caption.copy(color = colours.first))
                         Box {
-                            IconButton(Ic.More, { menu = true }, size = 36.dp)
+                            IconButton(Ic.More, stringResource(R.string.more), { menu = true }, size = 36.dp)
                             DropdownMenu(menu, { menu = false }) {
                                 if (h.hasFile) {
                                     // A job that stopped part-way is printed again from the print sheet, where the rest is chosen.

@@ -78,8 +78,8 @@ fun DataSheet(ed: EditorState, onPick: () -> Unit, onImages: () -> Unit, onDismi
                     onClick = { serial = s },
                     leading = { IconTile(Ic.Hash) },
                 ) {
-                    IconButton(Ic.Plus, { ed.addBoundText(s.name); onDismiss() }, Palette.primary, size = 36.dp)
-                    IconButton(Ic.Trash, { ed.removeSerial(s.name) }, Palette.red, size = 36.dp)
+                    IconButton(Ic.Plus, stringResource(R.string.serial_add_text), { ed.addBoundText(s.name); onDismiss() }, Palette.primary, size = 36.dp)
+                    IconButton(Ic.Trash, stringResource(R.string.delete), { ed.removeSerial(s.name) }, Palette.red, size = 36.dp)
                 }
             }
         }

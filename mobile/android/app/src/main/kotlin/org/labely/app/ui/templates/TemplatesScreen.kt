@@ -89,7 +89,7 @@ fun TemplatesScreen(state: AppState, onNewLabel: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             LargeTitle(stringResource(R.string.tab_templates), stringResource(R.string.templates_sub)) {
-                IconButton(Ic.Plus, onNewLabel, Color.White, fill = Palette.primary, size = 52.dp)
+                IconButton(Ic.Plus, stringResource(R.string.new_label), onNewLabel, Color.White, fill = Palette.primary, size = 52.dp)
             }
         }
         item { SearchField(query, stringResource(R.string.templates_search)) { query = it } }
@@ -114,8 +114,8 @@ fun TemplatesScreen(state: AppState, onNewLabel: () -> Unit) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(pluralStringResource(R.plurals.templates_count, shown.size, shown.size), style = Type.bodyStrong.copy(color = Palette.muted), modifier = Modifier.weight(1f))
                 if (isFolder) {
-                    IconButton(Ic.Edit, { renameFolder = filter }, size = 36.dp)
-                    IconButton(Ic.Trash, { deleteFolder = filter }, Palette.red, size = 36.dp)
+                    IconButton(Ic.Edit, stringResource(R.string.folder_rename), { renameFolder = filter }, size = 36.dp)
+                    IconButton(Ic.Trash, stringResource(R.string.delete), { deleteFolder = filter }, Palette.red, size = 36.dp)
                 }
             }
         }
