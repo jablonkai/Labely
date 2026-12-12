@@ -83,7 +83,7 @@ impl std::fmt::Debug for StreamDriver {
 
 fn io_err(e: TransportError) -> DeviceError {
     match e {
-        TransportError::Disconnected => DeviceError::Unavailable("printer disconnected".into()),
+        TransportError::Disconnected => DeviceError::Disconnected,
         other => DeviceError::Other(other.to_string()),
     }
 }

@@ -245,10 +245,11 @@ impl From<DeviceError> for CommandError {
     fn from(e: DeviceError) -> Self {
         let message = e.to_string();
         match e {
-            DeviceError::NotFound(_) | DeviceError::Unavailable(_) | DeviceError::Timeout(_) => {
-                Self::new(ErrorCode::DeviceUnavailable, message)
-                    .with_hint("check the printer is on and in range, then run device.scan")
-            }
+            DeviceError::NotFound(_)
+            | DeviceError::Unavailable(_)
+            | DeviceError::Disconnected
+            | DeviceError::Timeout(_) => Self::new(ErrorCode::DeviceUnavailable, message)
+                .with_hint("check the printer is on and in range, then run device.scan"),
             DeviceError::Printer { hint, .. } => {
                 let e = Self::new(ErrorCode::DeviceError, message);
                 if hint.is_empty() {

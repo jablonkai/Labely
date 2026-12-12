@@ -325,6 +325,10 @@ pub enum DeviceError {
     NotFound(String),
     #[error("device unavailable: {0}")]
     Unavailable(String),
+    /// The link to a connected printer dropped. The hub forgets the connection, so the next
+    /// `connect` opens a new link.
+    #[error("device unavailable: printer disconnected")]
+    Disconnected,
     #[error("printer error: {message}")]
     Printer { message: String, hint: String },
     #[error("timed out: {0}")]
@@ -409,6 +413,11 @@ pub trait DeviceHub: Send + Sync {
     fn connected(&self) -> Vec<DeviceInfo>;
     fn connect(&self, address: &str) -> Result<DeviceInfo, DeviceError>;
     fn disconnect(&self, address: &str) -> Result<(), DeviceError>;
+    /// Forget the connection at `address` because its link dropped. Unlike
+    /// [`Self::disconnect`] it never fails and does not wait for a running print.
+    fn evict(&self, address: &str) {
+        let _ = self.disconnect(address);
+    }
     fn status(&self, address: &str) -> Result<DeviceStatus, DeviceError>;
     /// Print and block until done. Drivers report progress to `control` and stop with
     /// [`DeviceError::Cancelled`] at the next page boundary once it is cancelled.
