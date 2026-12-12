@@ -335,6 +335,25 @@ fn date_bindings_use_the_pinned_clock() {
             .any(|i| i["rule"] == "binding_invalid" && i["severity"] == "error"),
         "{issues}"
     );
+
+    // A format that needs a time zone is an invalid binding, not a panic (#70).
+    ok(
+        s,
+        "element.set_props",
+        json!({"id": t, "props": {"text": "{{now:%z}}"}}),
+    );
+    let issues = ok(s, "doc.check", json!({}))["issues"].clone();
+    assert!(
+        issues
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["rule"] == "binding_invalid" && i["severity"] == "error"),
+        "{issues}"
+    );
+    ok(s, "render.preview", json!({}));
+    let v = kit.renderer.rendered_values().pop().unwrap();
+    assert!(!v.contains_key("now:%z"), "{v:?}");
 }
 
 #[test]
