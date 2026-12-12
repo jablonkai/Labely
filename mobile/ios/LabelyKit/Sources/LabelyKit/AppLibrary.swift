@@ -114,7 +114,7 @@ extension AppState {
                 try await engine.call("doc.close", ["doc_id": JSON(docId)])
                 let renamed = Recent(path: r.path, name: name, widthMm: r.widthMm, heightMm: r.heightMm)
                 recents = recents.map { $0.path == r.path ? renamed : $0 }
-                save(recents, "recents")
+                saveRecents()
             }
         }
     }
@@ -146,7 +146,7 @@ extension AppState {
         try? FileManager.default.removeItem(atPath: r.path)
         recents = recents.filter { $0.path != r.path }
         thumbs[r.path] = nil
-        save(recents, "recents")
+        saveRecents()
     }
 
     // MARK: - Templates

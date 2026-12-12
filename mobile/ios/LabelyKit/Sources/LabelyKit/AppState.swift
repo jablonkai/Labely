@@ -310,11 +310,25 @@ public final class AppState {
     func remember(_ r: Recent, preview: CGImage?) {
         recents = Array(([r] + recents.filter { $0.path != r.path }).prefix(Self.maxRecents))
         if let preview { thumbs[r.path] = preview }
-        save(recents, "recents")
+        saveRecents()
     }
 
+    /// Store the recents with the file name as the path: the app's container, and with it the
+    /// absolute path of `labelsDir`, changes on an app update or a device restore.
+    func saveRecents() {
+        save(recents.map { Recent(path: Self.fileName($0.path), name: $0.name, widthMm: $0.widthMm, heightMm: $0.heightMm) }, "recents")
+    }
+
+    /// The stored recents, resolved against `labelsDir`. Entries saved with an absolute path
+    /// (before only the file name was stored) resolve by their file name too.
     private func loadRecents() -> [Recent] {
-        (load([Recent].self, "recents") ?? []).filter { FileManager.default.fileExists(atPath: $0.path) }
+        (load([Recent].self, "recents") ?? [])
+            .map { Recent(path: labelsDir.appendingPathComponent(Self.fileName($0.path)).path, name: $0.name, widthMm: $0.widthMm, heightMm: $0.heightMm) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    private static func fileName(_ path: String) -> String {
+        URL(fileURLWithPath: path).lastPathComponent
     }
 
     // MARK: - History
