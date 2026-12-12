@@ -22,10 +22,6 @@ public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unch
     /// permission prompt.
     private static let stateTimeout: TimeInterval = 60
 
-    /// `Unavailable` details the assistant maps to its Bluetooth error (ADR-0033).
-    static let permissionDenied = "Bluetooth permission not granted"
-    static let poweredOff = "Bluetooth is off"
-
     override public init() {
         super.init()
     }
@@ -83,7 +79,8 @@ public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unch
         return link
     }
 
-    /// The central once Bluetooth is on; otherwise `Unavailable`.
+    /// The central once Bluetooth is on; otherwise `PoweredOff`, `PermissionDenied` or
+    /// `Unavailable`.
     private func ready() throws -> CBCentralManager {
         let deadline = DispatchTime.now() + Self.stateTimeout
         while true {
@@ -98,9 +95,9 @@ public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unch
             case .poweredOn:
                 return central
             case .unauthorized:
-                throw BleError.Unavailable(detail: Self.permissionDenied)
+                throw BleError.PermissionDenied(detail: "Bluetooth permission not granted")
             case .poweredOff:
-                throw BleError.Unavailable(detail: Self.poweredOff)
+                throw BleError.PoweredOff(detail: "Bluetooth is off")
             case .unsupported:
                 throw BleError.Unavailable(detail: "no Bluetooth on this device")
             default:

@@ -25,8 +25,17 @@ import org.labely.ffi.EngineConfig
 import org.labely.ffi.LabelyEngine
 import org.labely.ffi.NativeBle
 
-/** A command that came back with `ok: false`. [code] is the stable error code. */
-class CommandFailure(val code: String, message: String, val hint: String?, val accepted: List<String> = emptyList()) : Exception(message)
+/**
+ * A command that came back with `ok: false`. [code] is the stable error code and [reason],
+ * when the engine gives one, the stable cause within it (`bluetooth_off`, `template_exists`).
+ */
+class CommandFailure(
+    val code: String,
+    message: String,
+    val hint: String?,
+    val accepted: List<String> = emptyList(),
+    val reason: String? = null,
+) : Exception(message)
 
 /**
  * The Rust engine behind a single worker thread (ADR-0027). Every edit is a command, so the
@@ -140,6 +149,7 @@ class Engine(dataDir: String, ble: NativeBle?) : AutoCloseable {
             err.optString("message"),
             err.optString("hint").ifEmpty { null },
             err.optJSONArray("accepted").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) } },
+            err.optString("reason").ifEmpty { null },
         )
     }
 

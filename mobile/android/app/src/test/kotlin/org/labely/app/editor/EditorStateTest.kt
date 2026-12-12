@@ -210,6 +210,8 @@ class EditorStateTest {
         val e = ed.selected!!
         val bad = onMain { ed.applyCode(e, "ean13", "12AB") }
         assertNotNull(bad.error)
+        // The issue's detail, not its "element N cannot be encoded: …" sentence.
+        assertFalse(bad.error, bad.error!!.contains("cannot be encoded"))
         assertEquals(e.data, ed.selected!!.data)
         assertEquals("code128", ed.selected!!.symbology)
 

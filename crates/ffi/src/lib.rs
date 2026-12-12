@@ -48,7 +48,12 @@ pub struct EngineConfig {
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum EngineError {
     #[error("{code}: {detail}")]
-    Command { code: String, detail: String },
+    Command {
+        code: String,
+        detail: String,
+        /// The error's stable `reason`, when it has one.
+        reason: Option<String>,
+    },
 }
 
 impl From<CommandError> for EngineError {
@@ -56,6 +61,7 @@ impl From<CommandError> for EngineError {
         Self::Command {
             code: e.code.as_str().to_owned(),
             detail: e.message,
+            reason: e.reason.map(|r| r.as_str().to_owned()),
         }
     }
 }

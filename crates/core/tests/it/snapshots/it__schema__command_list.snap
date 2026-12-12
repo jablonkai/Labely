@@ -217,6 +217,44 @@ expression: r
                         "string",
                         "null"
                       ]
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "description": "The stable cause of a [`CommandError`] within its [`ErrorCode`]. It tells failures with\nthe same code apart, so no client has to match on the message text (ADR-0004).",
+                          "oneOf": [
+                            {
+                              "const": "template_exists",
+                              "description": "`bad_params`: a library template with that name is already there.",
+                              "type": "string"
+                            },
+                            {
+                              "const": "folder_exists",
+                              "description": "`bad_params`: a template folder with that name is already there.",
+                              "type": "string"
+                            },
+                            {
+                              "const": "bluetooth_off",
+                              "description": "`device_unavailable`: Bluetooth is switched off.",
+                              "type": "string"
+                            },
+                            {
+                              "const": "bluetooth_permission",
+                              "description": "`device_unavailable`: the app may not use Bluetooth.",
+                              "type": "string"
+                            },
+                            {
+                              "const": "not_found",
+                              "description": "`device_unavailable`: there is no device at the address.",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Stable cause within `code`. Set only where a client has to tell two failures with\nthe same code apart."
                     }
                   },
                   "required": [
@@ -3264,6 +3302,13 @@ expression: r
             "items": {
               "description": "One `doc.check` finding.",
               "properties": {
+                "detail": {
+                  "description": "The cause on its own, without the sentence around it. `encode_failed` has it: what\nthe encoder said about the data.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "element_id": {
                   "description": "Stable element id, unique within a document.",
                   "format": "uint64",
@@ -14391,6 +14436,44 @@ expression: r
                         "string",
                         "null"
                       ]
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "description": "The stable cause of a [`CommandError`] within its [`ErrorCode`]. It tells failures with\nthe same code apart, so no client has to match on the message text (ADR-0004).",
+                          "oneOf": [
+                            {
+                              "const": "template_exists",
+                              "description": "`bad_params`: a library template with that name is already there.",
+                              "type": "string"
+                            },
+                            {
+                              "const": "folder_exists",
+                              "description": "`bad_params`: a template folder with that name is already there.",
+                              "type": "string"
+                            },
+                            {
+                              "const": "bluetooth_off",
+                              "description": "`device_unavailable`: Bluetooth is switched off.",
+                              "type": "string"
+                            },
+                            {
+                              "const": "bluetooth_permission",
+                              "description": "`device_unavailable`: the app may not use Bluetooth.",
+                              "type": "string"
+                            },
+                            {
+                              "const": "not_found",
+                              "description": "`device_unavailable`: there is no device at the address.",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Stable cause within `code`. Set only where a client has to tell two failures with\nthe same code apart."
                     }
                   },
                   "required": [
@@ -14586,6 +14669,44 @@ expression: r
                   "string",
                   "null"
                 ]
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "description": "The stable cause of a [`CommandError`] within its [`ErrorCode`]. It tells failures with\nthe same code apart, so no client has to match on the message text (ADR-0004).",
+                    "oneOf": [
+                      {
+                        "const": "template_exists",
+                        "description": "`bad_params`: a library template with that name is already there.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "folder_exists",
+                        "description": "`bad_params`: a template folder with that name is already there.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "bluetooth_off",
+                        "description": "`device_unavailable`: Bluetooth is switched off.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "bluetooth_permission",
+                        "description": "`device_unavailable`: the app may not use Bluetooth.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "not_found",
+                        "description": "`device_unavailable`: there is no device at the address.",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Stable cause within `code`. Set only where a client has to tell two failures with\nthe same code apart."
               }
             },
             "required": [
@@ -14776,6 +14897,44 @@ expression: r
                   "string",
                   "null"
                 ]
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "description": "The stable cause of a [`CommandError`] within its [`ErrorCode`]. It tells failures with\nthe same code apart, so no client has to match on the message text (ADR-0004).",
+                    "oneOf": [
+                      {
+                        "const": "template_exists",
+                        "description": "`bad_params`: a library template with that name is already there.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "folder_exists",
+                        "description": "`bad_params`: a template folder with that name is already there.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "bluetooth_off",
+                        "description": "`device_unavailable`: Bluetooth is switched off.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "bluetooth_permission",
+                        "description": "`device_unavailable`: the app may not use Bluetooth.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "not_found",
+                        "description": "`device_unavailable`: there is no device at the address.",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Stable cause within `code`. Set only where a client has to tell two failures with\nthe same code apart."
               }
             },
             "required": [
@@ -14975,6 +15134,44 @@ expression: r
                   "string",
                   "null"
                 ]
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "description": "The stable cause of a [`CommandError`] within its [`ErrorCode`]. It tells failures with\nthe same code apart, so no client has to match on the message text (ADR-0004).",
+                    "oneOf": [
+                      {
+                        "const": "template_exists",
+                        "description": "`bad_params`: a library template with that name is already there.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "folder_exists",
+                        "description": "`bad_params`: a template folder with that name is already there.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "bluetooth_off",
+                        "description": "`device_unavailable`: Bluetooth is switched off.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "bluetooth_permission",
+                        "description": "`device_unavailable`: the app may not use Bluetooth.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "not_found",
+                        "description": "`device_unavailable`: there is no device at the address.",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Stable cause within `code`. Set only where a client has to tell two failures with\nthe same code apart."
               }
             },
             "required": [

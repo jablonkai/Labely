@@ -320,7 +320,7 @@ abstract class LabelyFunctions : AppFunctionService() {
                 "forbidden" -> AppFunctionDeniedException(msg)
                 "disabled" -> AppFunctionNotSupportedException(msg)
                 "device_unavailable" ->
-                    if (msg.contains("permission", ignoreCase = true) || msg.contains("Bluetooth is off")) {
+                    if (e.reason == "bluetooth_permission" || e.reason == "bluetooth_off") {
                         AppFunctionPermissionRequiredException("$msg; ask the user to turn Bluetooth on and open Labely once to allow it")
                     } else {
                         AppFunctionAppUnknownException("$msg; ask the user to switch the printer on and bring it close")

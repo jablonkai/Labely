@@ -425,6 +425,12 @@ pub enum DeviceError {
     NotFound(String),
     #[error("device unavailable: {0}")]
     Unavailable(String),
+    /// Unavailable for a cause that clients tell apart: the error's `reason`.
+    #[error("device unavailable: {message}")]
+    UnavailableFor {
+        reason: UnavailableReason,
+        message: String,
+    },
     /// The link to a connected printer dropped. The hub forgets the connection, so the next
     /// `connect` opens a new link.
     #[error("device unavailable: printer disconnected")]
@@ -440,7 +446,38 @@ pub enum DeviceError {
     Other(String),
 }
 
+/// Why a device is unavailable, where the cause is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UnavailableReason {
+    /// Bluetooth is switched off.
+    BluetoothOff,
+    /// The app may not use Bluetooth.
+    BluetoothPermission,
+    /// There is no device at the address.
+    NotFound,
+}
+
+impl From<UnavailableReason> for crate::command::Reason {
+    fn from(r: UnavailableReason) -> Self {
+        match r {
+            UnavailableReason::BluetoothOff => Self::BluetoothOff,
+            UnavailableReason::BluetoothPermission => Self::BluetoothPermission,
+            UnavailableReason::NotFound => Self::NotFound,
+        }
+    }
+}
+
 impl DeviceError {
+    /// The stable `reason` of the command error this becomes, if it has one.
+    pub fn reason(&self) -> Option<crate::command::Reason> {
+        match self {
+            Self::NotFound(_) => Some(crate::command::Reason::NotFound),
+            Self::UnavailableFor { reason, .. } => Some((*reason).into()),
+            _ => None,
+        }
+    }
+
     /// The error for a driver call that panicked, from the payload `catch_unwind` returned.
     pub fn from_panic(payload: &(dyn std::any::Any + Send)) -> Self {
         let what = payload

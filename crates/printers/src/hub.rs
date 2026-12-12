@@ -20,7 +20,7 @@ use labely_core::address::split_query;
 use labely_core::document::MediaType;
 use labely_core::services::{
     DeviceError, DeviceHub, DeviceInfo, DeviceSettings, DeviceStatus, JobControl, ModelInfo,
-    PrintReport, PrintRequest,
+    PrintReport, PrintRequest, UnavailableReason,
 };
 
 use crate::driver::Driver;
@@ -114,6 +114,22 @@ fn locked<T>(m: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, DeviceError> 
         .map_err(|_| DeviceError::Other("device lock poisoned".into()))
 }
 
+/// A transport that cannot be opened or scanned. Where the transport knows the cause, the
+/// error keeps it as its `reason`.
+fn unavailable(e: labely_transport::TransportError) -> DeviceError {
+    use labely_transport::TransportError;
+    let reason = match &e {
+        TransportError::BluetoothOff(_) => UnavailableReason::BluetoothOff,
+        TransportError::BluetoothPermission(_) => UnavailableReason::BluetoothPermission,
+        TransportError::NotFound(_) => UnavailableReason::NotFound,
+        _ => return DeviceError::Unavailable(e.to_string()),
+    };
+    DeviceError::UnavailableFor {
+        reason,
+        message: e.to_string(),
+    }
+}
+
 /// Lock a connection without waiting: it is busy while a job prints on it.
 fn try_locked<'a>(
     m: &'a Mutex<Connection>,
@@ -184,7 +200,7 @@ impl Hub {
                 Ok::<_, labely_transport::TransportError>(link)
             },
         )
-        .map_err(|e| DeviceError::Unavailable(e.to_string()))?;
+        .map_err(unavailable)?;
         let model = model.or_else(|| self.registry.guess_by_name(&name).cloned());
         Ok(driver_for(Box::new(t), model))
     }
@@ -196,7 +212,7 @@ impl Hub {
     ) -> Result<Vec<DeviceInfo>, DeviceError> {
         let found = host
             .scan(Duration::from_millis(timeout_ms), &self.ble_prefixes())
-            .map_err(|e| DeviceError::Unavailable(e.to_string()))?;
+            .map_err(unavailable)?;
         Ok(found
             .into_iter()
             .map(|d| DeviceInfo {
@@ -312,8 +328,8 @@ impl Hub {
             }
             "tcp" => {
                 let (host, model) = self.target_and_model(address, rest)?;
-                let t = labely_transport::tcp::open(host, TCP_CONNECT_TIMEOUT)
-                    .map_err(|e| DeviceError::Unavailable(e.to_string()))?;
+                let t =
+                    labely_transport::tcp::open(host, TCP_CONNECT_TIMEOUT).map_err(unavailable)?;
                 (driver_for(Box::new(t), model), None)
             }
             other => {
@@ -348,8 +364,7 @@ impl Hub {
 
     #[cfg(feature = "ble")]
     fn open_ble(&self, id: &str, model: Option<Model>) -> Result<Box<dyn Driver>, DeviceError> {
-        let t = labely_transport::ble::open(id, Duration::from_secs(15))
-            .map_err(|e| DeviceError::Unavailable(e.to_string()))?;
+        let t = labely_transport::ble::open(id, Duration::from_secs(15)).map_err(unavailable)?;
         let model = model.or_else(|| {
             self.registry
                 .guess_by_name(&labely_transport::Transport::info(&t).name)
@@ -372,7 +387,7 @@ impl Hub {
         model: Option<Model>,
     ) -> Result<Box<dyn Driver>, DeviceError> {
         let t = labely_transport::serial::open(path, labely_transport::serial::DEFAULT_BAUD)
-            .map_err(|e| DeviceError::Unavailable(e.to_string()))?;
+            .map_err(unavailable)?;
         Ok(driver_for(Box::new(t), model))
     }
 
@@ -458,7 +473,7 @@ impl DeviceHub for Hub {
                 std::time::Duration::from_millis(timeout_ms),
                 &prefixes,
             )
-            .map_err(|e| DeviceError::Unavailable(e.to_string()))?;
+            .map_err(unavailable)?;
             for d in found {
                 let model = self.registry.guess_by_name(&d.info.name).map(Model::info);
                 out.push(DeviceInfo {

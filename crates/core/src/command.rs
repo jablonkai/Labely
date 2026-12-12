@@ -255,12 +255,63 @@ impl ErrorCode {
     }
 }
 
+/// The stable cause of a [`CommandError`] within its [`ErrorCode`]. It tells failures with
+/// the same code apart, so no client has to match on the message text (ADR-0004).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    /// `bad_params`: a library template with that name is already there.
+    TemplateExists,
+    /// `bad_params`: a template folder with that name is already there.
+    FolderExists,
+    /// `device_unavailable`: Bluetooth is switched off.
+    BluetoothOff,
+    /// `device_unavailable`: the app may not use Bluetooth.
+    BluetoothPermission,
+    /// `device_unavailable`: there is no device at the address.
+    NotFound,
+}
+
+impl Reason {
+    const ALL: [Self; 5] = [
+        Self::TemplateExists,
+        Self::FolderExists,
+        Self::BluetoothOff,
+        Self::BluetoothPermission,
+        Self::NotFound,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TemplateExists => "template_exists",
+            Self::FolderExists => "folder_exists",
+            Self::BluetoothOff => "bluetooth_off",
+            Self::BluetoothPermission => "bluetooth_permission",
+            Self::NotFound => "not_found",
+        }
+    }
+}
+
+/// Read a `reason`, taking one this build does not know as none: a newer peer may send it.
+fn known_reason<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Reason>, D::Error> {
+    let text = Option::<String>::deserialize(d)?;
+    Ok(text.and_then(|t| Reason::ALL.into_iter().find(|r| r.as_str() == t)))
+}
+
 /// A command failure; serialised as the envelope's `error` object.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, thiserror::Error)]
 #[error("{message}")]
 pub struct CommandError {
     pub code: ErrorCode,
     pub message: String,
+    /// Stable cause within `code`. Set only where a client has to tell two failures with
+    /// the same code apart.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "known_reason"
+    )]
+    pub reason: Option<Reason>,
     /// Offending param path, e.g. `width_mm` or `props.font_size_pt`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub param: Option<String>,
@@ -277,6 +328,7 @@ impl CommandError {
         Self {
             code,
             message: message.into(),
+            reason: None,
             param: None,
             accepted: None,
             hint: None,
@@ -302,6 +354,11 @@ impl CommandError {
     pub fn no_document() -> Self {
         Self::new(ErrorCode::NoDocument, "no document is open")
             .with_hint("run doc.new or doc.open first")
+    }
+
+    pub fn with_reason(mut self, reason: Reason) -> Self {
+        self.reason = Some(reason);
+        self
     }
 
     pub fn with_param(mut self, param: impl Into<String>) -> Self {
@@ -330,9 +387,17 @@ impl From<DeviceError> for CommandError {
         match e {
             DeviceError::NotFound(_)
             | DeviceError::Unavailable(_)
+            | DeviceError::UnavailableFor { .. }
             | DeviceError::Disconnected
-            | DeviceError::Timeout(_) => Self::new(ErrorCode::DeviceUnavailable, message)
-                .with_hint("check the printer is on and in range, then run device.scan"),
+            | DeviceError::Timeout(_) => {
+                let reason = e.reason();
+                let e = Self::new(ErrorCode::DeviceUnavailable, message)
+                    .with_hint("check the printer is on and in range, then run device.scan");
+                match reason {
+                    Some(reason) => e.with_reason(reason),
+                    None => e,
+                }
+            }
             DeviceError::Printer { hint, .. } => {
                 let e = Self::new(ErrorCode::DeviceError, message);
                 if hint.is_empty() {

@@ -402,6 +402,15 @@ fn doc_check_rules() {
     assert!(!has("code_unreadable", Some(6)));
     for i in r["issues"].as_array().unwrap() {
         assert!(!i["hint"].as_str().unwrap().is_empty());
+        // Only `encode_failed` has a detail: the encoder's reason, which its message ends with.
+        match i["rule"].as_str().unwrap() {
+            "encode_failed" => {
+                let detail = i["detail"].as_str().unwrap();
+                assert!(!detail.is_empty());
+                assert!(i["message"].as_str().unwrap().ends_with(detail), "{i}");
+            }
+            _ => assert!(i.get("detail").is_none(), "{i}"),
+        }
     }
 }
 

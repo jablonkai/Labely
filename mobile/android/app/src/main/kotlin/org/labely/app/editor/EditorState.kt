@@ -600,7 +600,7 @@ class EditorState(val app: AppState, val docId: String) {
                 "data" to data, "symbology" to symbology,
             )
             val issue = Issue.list(engine.call("doc.check", "doc_id" to scratch)).firstOrNull { it.rule == "encode_failed" }
-            return issue?.message?.let { if (it.startsWith("element ")) it.substringAfter(": ") else it }
+            return issue?.let { it.detail ?: it.message }
         } finally {
             engine.call("doc.close", "doc_id" to scratch)
         }

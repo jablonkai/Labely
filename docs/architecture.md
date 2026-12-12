@@ -115,8 +115,8 @@ Binding: any string property may be a template "{{column}}", "{{serial}}", "{{no
   `Session::adopt_unsaved`, with which the studio brings back a recovery copy (ADR-0046).
 - **Envelope.**
   - Success: `{ok:true, result, changed, created, warnings}`.
-  - Failure: `{ok:false, error:{code, message, param?, accepted?, hint?}}`, with the stable codes
-    from prior-art §4.2 item 9.
+  - Failure: `{ok:false, error:{code, message, reason?, param?, accepted?, hint?}}`, with the
+    stable codes from prior-art §4.2 item 9.
 - **API version.** `API_VERSION`, with a schema-hash test that fails until the version is bumped.
 - **Undo.** One `Arc<Document>` snapshot per `Edit` command (cap: 200 steps or a byte budget).
   - `coalesce` merges slider drags and typing into one step.

@@ -73,6 +73,12 @@ pub enum TransportError {
     Unsupported(String),
     #[error("bluetooth: {0}")]
     Bluetooth(String),
+    /// Bluetooth is switched off.
+    #[error("bluetooth: {0}")]
+    BluetoothOff(String),
+    /// The app may not use Bluetooth.
+    #[error("bluetooth: {0}")]
+    BluetoothPermission(String),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("{0}")]

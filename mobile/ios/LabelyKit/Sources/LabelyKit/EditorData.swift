@@ -290,9 +290,7 @@ extension EditorState {
     public func codeIssue(_ id: Int64) async -> String? {
         guard let r = try? await engine.call("doc.check", ["doc_id": JSON(docId)]) else { return nil }
         guard let issue = CheckIssue.list(r).first(where: { $0.rule == "encode_failed" && $0.elementId == id }) else { return nil }
-        // "element 3 cannot be encoded: <reason>"
-        if let cut = issue.message.range(of: "cannot be encoded: ") { return String(issue.message[cut.upperBound...]) }
-        return issue.message
+        return issue.detail ?? issue.message
     }
 
     /// The reason `data` cannot be encoded as `symbology` in the frame of `e`, or `nil`.
@@ -312,8 +310,7 @@ extension EditorState {
             let check = try await engine.call("doc.check", ["doc_id": JSON(scratch)])
             _ = try? await engine.call("doc.close", ["doc_id": JSON(scratch)])
             guard let issue = CheckIssue.list(check).first(where: { $0.rule == "encode_failed" }) else { return nil }
-            if let cut = issue.message.range(of: "cannot be encoded: ") { return String(issue.message[cut.upperBound...]) }
-            return issue.message
+            return issue.detail ?? issue.message
         } catch {
             _ = try? await engine.call("doc.close", ["doc_id": JSON(scratch)])
             throw error

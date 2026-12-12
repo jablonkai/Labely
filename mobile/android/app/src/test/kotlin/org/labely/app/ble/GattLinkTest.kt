@@ -201,7 +201,7 @@ class GattLinkTest {
         failsWith<BleException.Failed>("write could not start") { link.write(byteArrayOf(2)) }
 
         gatt.onWrite = { throw SecurityException("revoked") }
-        failsWith<BleException.Unavailable>("Bluetooth permission") { link.write(byteArrayOf(3)) }
+        failsWith<BleException.PermissionDenied>("Bluetooth permission") { link.write(byteArrayOf(3)) }
 
         gatt.onWrite = { gatt.events.onCharacteristicWrite(OK); true }
         link.write(byteArrayOf(4))
@@ -354,7 +354,7 @@ class GattLinkTest {
     @Test
     fun aRevokedPermissionIsUnavailable() {
         gatt.onConnect = { throw SecurityException("revoked") }
-        failsWith<BleException.Unavailable>("Bluetooth permission") { GattLink.open(gatt, sink, noWait) }
+        failsWith<BleException.PermissionDenied>("Bluetooth permission") { GattLink.open(gatt, sink, noWait) }
     }
 
     @Test

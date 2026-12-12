@@ -217,7 +217,7 @@ pins it. Pin it for reproducible previews and tests.
 | `render_failed` | error | The page could not be rendered. |
 | `text_overflow` | error | The text does not fit its box. |
 | `text_shrunk` | info, or warning below 5 pt | The text was auto-shrunk. |
-| `encode_failed` | error | The data is invalid for the symbology. |
+| `encode_failed` | error | The data is invalid for the symbology. The issue's `detail` field has the encoder's reason on its own. |
 | `module_too_narrow` | warning | The narrowest bar or module is under 2 dots. |
 | `quiet_zone` | warning | There is not enough blank space around the code: 10 modules for 1D, 4 for QR. |
 | `code_unreadable` | warning | The code does not decode back from the rendered raster. |

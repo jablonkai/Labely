@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use labely_ffi::{
-    BleDevice, BleError, BleNotifySink, DeviceEvents, EngineConfig, LabelyEngine, NativeBle,
-    NativeBleLink,
+    BleDevice, BleError, BleNotifySink, DeviceEvents, EngineConfig, EngineError, LabelyEngine,
+    NativeBle, NativeBleLink,
 };
 use labely_printers::sim::{SimConfig, Simulator};
 use labely_transport::Transport;
@@ -110,8 +110,24 @@ impl NativeBle for ShellBle {
     ) -> Result<Arc<dyn NativeBleLink>, BleError> {
         self.connects.lock().unwrap().push(id.clone());
         self.gate();
-        if id != "AA:BB" {
-            return Err(BleError::NotFound { detail: id });
+        match id.as_str() {
+            "AA:BB" => {}
+            "OFF" => {
+                return Err(BleError::PoweredOff {
+                    detail: "Bluetooth is off".into(),
+                });
+            }
+            "DENIED" => {
+                return Err(BleError::PermissionDenied {
+                    detail: "Bluetooth permission not granted".into(),
+                });
+            }
+            "BROKEN" => {
+                return Err(BleError::Unavailable {
+                    detail: "no Bluetooth on this device".into(),
+                });
+            }
+            _ => return Err(BleError::NotFound { detail: id }),
         }
         let (sim, t) = Simulator::start(SimConfig::b21_pro());
         self.sims.lock().unwrap().push(sim);
@@ -263,9 +279,29 @@ fn errors_come_back_as_envelopes() {
         fail["error"]["message"].as_str().unwrap().contains("CC:DD"),
         "{fail}"
     );
+    assert_eq!(fail["error"]["code"], "device_unavailable");
+    assert_eq!(fail["error"]["reason"], "not_found", "{fail}");
     assert_eq!(*ble.connects.lock().unwrap(), vec!["CC:DD".to_string()]);
 
-    assert!(e.render_png(None, 203, 0).is_err());
+    // What the shell says about Bluetooth reaches the envelope as the error's reason.
+    for (id, reason) in [
+        ("OFF", json!("bluetooth_off")),
+        ("DENIED", json!("bluetooth_permission")),
+        ("BROKEN", Value::Null),
+    ] {
+        let fail: Value = serde_json::from_str(&e.execute(
+            "device.connect".into(),
+            json!({"address": format!("ble:{id}")}).to_string(),
+        ))
+        .unwrap();
+        assert_eq!(fail["error"]["code"], "device_unavailable", "{fail}");
+        assert_eq!(fail["error"]["reason"], reason, "{fail}");
+    }
+
+    // The typed helpers carry the reason too; this failure has none.
+    let EngineError::Command { code, reason, .. } = e.render_png(None, 203, 0).unwrap_err();
+    assert_eq!(code, "no_document");
+    assert_eq!(reason, None);
 }
 
 #[test]

@@ -4,11 +4,20 @@ import ImageIO
 import LabelyFFI
 import Synchronization
 
-/// A command that came back with `ok: false`. `code` is the stable error code.
+/// A command that came back with `ok: false`. `code` is the stable error code and `reason`,
+/// when the engine gives one, the stable cause within it (`bluetooth_off`, `template_exists`).
 public struct CommandFailure: Error, LocalizedError, Equatable {
     public let code: String
     public let message: String
     public let hint: String?
+    public let reason: String?
+
+    public init(code: String, message: String, hint: String?, reason: String? = nil) {
+        self.code = code
+        self.message = message
+        self.hint = hint
+        self.reason = reason
+    }
 
     public var errorDescription: String? { message.isEmpty ? code : message }
 }
@@ -71,8 +80,8 @@ public final class Engine: Sendable {
         let png = try await run(on: queue) { raw in
             do {
                 return try raw.renderPng(docId: docId, dpi: UInt32(dpi), page: 0)
-            } catch EngineError.Command(let code, let detail) {
-                throw CommandFailure(code: code, message: detail, hint: nil)
+            } catch EngineError.Command(let code, let detail, let reason) {
+                throw CommandFailure(code: code, message: detail, hint: nil, reason: reason)
             }
         }
         return try Self.image(png)
@@ -123,10 +132,12 @@ public final class Engine: Sendable {
         }
         let err = env["error"] ?? [:]
         let hint = err["hint"]?.string
+        let reason = err["reason"]?.string
         throw CommandFailure(
             code: err["code"]?.string ?? "internal",
             message: err["message"]?.string ?? "",
-            hint: hint?.isEmpty == false ? hint : nil
+            hint: hint?.isEmpty == false ? hint : nil,
+            reason: reason?.isEmpty == false ? reason : nil
         )
     }
 }

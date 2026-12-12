@@ -21,6 +21,10 @@ struct JSONTests {
         #expect(throws: CommandFailure(code: "bad_params", message: "nope", hint: "try")) {
             try Engine.unwrap(#"{"ok": false, "error": {"code": "bad_params", "message": "nope", "hint": "try"}}"#)
         }
+        // The stable reason comes with the failure, so nothing matches on the message.
+        #expect(throws: CommandFailure(code: "device_unavailable", message: "gone", hint: nil, reason: "bluetooth_off")) {
+            try Engine.unwrap(#"{"ok": false, "error": {"code": "device_unavailable", "message": "gone", "reason": "bluetooth_off"}}"#)
+        }
     }
 }
 
