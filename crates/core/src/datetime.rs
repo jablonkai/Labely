@@ -1,5 +1,7 @@
 //! Date and time bindings: `{{now}}`, `{{now:%d.%m.%Y}}`, `{{now+30d:%Y-%m-%d}}` (ADR-0015).
 
+use std::fmt::Write as _;
+
 use chrono::{Duration, Months, NaiveDate, NaiveDateTime};
 
 use crate::document::Document;
@@ -62,7 +64,12 @@ pub fn eval(name: &str, now: NaiveDateTime) -> Result<String, String> {
     let items: Vec<_> = chrono::format::StrftimeItems::new(fmt)
         .parse()
         .map_err(|_| format!("`{fmt}` is not a valid date format"))?;
-    Ok(t.format_with_items(items.iter()).to_string())
+    // `%z`, `%Z`, `%:z` and `%+` parse, but a naive time has no offset to print: `Display`
+    // fails on them, and `to_string()` would panic.
+    let mut out = String::new();
+    write!(out, "{}", t.format_with_items(items.iter()))
+        .map_err(|_| format!("`{fmt}` needs a time zone, which a date binding does not have"))?;
+    Ok(out)
 }
 
 /// `+3d`, `-2h`, `+1M`; units s, m (minutes), h, d, w, M (months), y.
@@ -124,6 +131,16 @@ mod tests {
         assert!(eval("now+d", at()).is_err());
         assert!(eval("now:%Q", at()).is_err());
         assert!(check("now:%Y").is_ok());
+    }
+
+    #[test]
+    fn timezone_formats_are_errors_not_panics() {
+        for fmt in ["%z", "%Z", "%:z", "%+", "%Y-%m-%d %z"] {
+            let name = format!("now:{fmt}");
+            let err = eval(&name, at()).unwrap_err();
+            assert!(err.contains("time zone"), "{fmt}: {err}");
+            assert!(check(&name).is_err(), "{fmt}");
+        }
     }
 
     #[test]
