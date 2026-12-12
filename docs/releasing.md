@@ -54,6 +54,18 @@ Every secret is optional. Without it the step is skipped and the package is not 
 The App Store Connect key needs the Admin role, because Xcode creates the distribution
 certificate and the profile with it.
 
+A secret is set as `env:` on the one step that signs, never in `GITHUB_ENV`, and that step
+removes the key file it wrote (`upload.jks`, `AuthKey.p8`) when it ends. So no other step and
+no post step of an action sees a signing secret. Keep it that way when you change a workflow.
+
+## Third-party actions
+
+An action that is not GitHub's own (`actions/*`) is pinned to a full commit SHA, with the
+version in a comment: `uses: owner/action@<40-character SHA> # v1.2.3`. To update one, take
+the commit of the new version tag from the repository of the action
+(`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`) and change the SHA and the comment in
+every workflow. `ci.yml` and `advisories.yml` run with a read-only token.
+
 ## Changing the release workflow
 
 `.github/workflows/release.yml` is generated. Change `dist-workspace.toml`, run `dist generate`,

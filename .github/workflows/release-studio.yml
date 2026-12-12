@@ -46,16 +46,22 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config libxkbcommon-dev libwayland-dev libfuse2
       - name: Install toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install cargo-packager
         run: cargo install --locked cargo-packager@0.11.8
       # The release builds the CLI archives in the dist jobs, so it needs no dist here.
       - name: Install dist
         if: ${{ !inputs.plan }}
         run: cargo install --locked cargo-dist@0.34.0
+      - name: Studio packages
+        if: runner.os != 'macOS'
+        run: cargo xtask package
+      # The signing secrets are in the environment of this step only: nothing goes into
+      # GITHUB_ENV, and the key file is removed when the step ends, so no other step and no
+      # post step of an action sees them.
       # An unset secret is an empty string, and cargo-packager takes an empty variable as a
-      # value. So the variables are only set when the secrets are there.
-      - name: macOS signing and notarisation
+      # value. So the variables are only exported when the secrets are there.
+      - name: Studio packages (macOS, signed and notarised)
         if: runner.os == 'macOS'
         shell: bash
         env:
@@ -66,27 +72,24 @@ jobs:
           API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
           API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
         run: |
+          trap 'rm -f "$RUNNER_TEMP/AuthKey.p8"' EXIT
           if [ -z "$CERTIFICATE" ] || [ -z "$SIGNING_IDENTITY" ]; then
             echo "::notice::No Developer ID certificate: the studio is not signed."
-            exit 0
+          else
+            APPLE_CERTIFICATE=$(printf '%s' "$CERTIFICATE" | tr -d '\n')
+            export APPLE_CERTIFICATE
+            export APPLE_CERTIFICATE_PASSWORD="$CERTIFICATE_PASSWORD"
+            export LABELY_SIGNING_IDENTITY="$SIGNING_IDENTITY"
+            if [ -z "$API_KEY" ] || [ -z "$API_KEY_ID" ] || [ -z "$API_ISSUER_ID" ]; then
+              echo "::notice::No App Store Connect key: the studio is not notarised."
+            else
+              printf '%s\n' "$API_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+              export APPLE_API_KEY="$API_KEY_ID"
+              export APPLE_API_ISSUER="$API_ISSUER_ID"
+              export APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+            fi
           fi
-          {
-            echo "APPLE_CERTIFICATE=$(printf '%s' "$CERTIFICATE" | tr -d '\n')"
-            echo "APPLE_CERTIFICATE_PASSWORD=$CERTIFICATE_PASSWORD"
-            echo "LABELY_SIGNING_IDENTITY=$SIGNING_IDENTITY"
-          } >> "$GITHUB_ENV"
-          if [ -z "$API_KEY" ] || [ -z "$API_KEY_ID" ] || [ -z "$API_ISSUER_ID" ]; then
-            echo "::notice::No App Store Connect key: the studio is not notarised."
-            exit 0
-          fi
-          printf '%s\n' "$API_KEY" > "$RUNNER_TEMP/AuthKey.p8"
-          {
-            echo "APPLE_API_KEY=$API_KEY_ID"
-            echo "APPLE_API_ISSUER=$API_ISSUER_ID"
-            echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8"
-          } >> "$GITHUB_ENV"
-      - name: Studio packages
-        run: cargo xtask package
+          cargo xtask package
       - name: CLI archive
         if: ${{ !inputs.plan }}
         run: dist build --artifacts=local --target ${{ matrix.target }}
