@@ -1305,6 +1305,163 @@ fn window_close_asks_before_stopping_print_jobs() {
     h.state().session.jobs().cancel(&job).unwrap();
 }
 
+/// Stands in for the native file dialogs: answers "save" requests from a script and notes
+/// the file names the studio suggested.
+#[derive(Debug, Default)]
+struct ScriptedPicker {
+    answers: std::sync::Mutex<std::collections::VecDeque<Option<std::path::PathBuf>>>,
+    asked: std::sync::Mutex<Vec<String>>,
+}
+
+impl ScriptedPicker {
+    /// The next save dialog returns `path`; `None` is the user cancelling it.
+    fn answer(&self, path: Option<&std::path::Path>) {
+        self.answers
+            .lock()
+            .unwrap()
+            .push_back(path.map(std::path::Path::to_path_buf));
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+impl labely_studio::files::FilePicker for ScriptedPicker {
+    fn open(&self, _exts: &[&str]) -> Option<std::path::PathBuf> {
+        None
+    }
+
+    fn open_many(&self, _exts: &[&str]) -> Option<Vec<std::path::PathBuf>> {
+        None
+    }
+
+    fn save(&self, _filter: &str, _exts: &[&str], file_name: &str) -> Option<std::path::PathBuf> {
+        self.asked.lock().unwrap().push(file_name.to_owned());
+        self.answers
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("a save dialog nobody scripted")
+    }
+}
+
+fn picker_harness() -> (Harness<'static, LabelyApp>, std::sync::Arc<ScriptedPicker>) {
+    let picker = std::sync::Arc::new(ScriptedPicker::default());
+    let mut h = harness(LabelyApp::new(
+        None,
+        StudioOptions {
+            file_picker: Some(picker.clone()),
+            ..options()
+        },
+    ));
+    h.run();
+    (h, picker)
+}
+
+/// Issue #103: Save and Save As ask for a file through the injected picker.
+#[test]
+fn save_as_asks_for_a_file_and_writes_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second) = (dir.path().join("a.labely"), dir.path().join("b.labely"));
+    let (mut h, picker) = picker_harness();
+    new_doc(&mut h, "Shelf");
+    add_rect(&mut h);
+
+    // A cancelled dialog saves nothing; the document's name is the suggested file name.
+    picker.answer(None);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+    h.run();
+    assert_eq!(picker.asked(), ["Shelf.labely"]);
+    assert!(h.state().session.is_dirty(None));
+    assert_eq!(h.state().session.doc_path(None), None);
+
+    // Save on a document without a file asks too, and writes to the picked file.
+    picker.answer(Some(&first));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    h.run();
+    assert_eq!(picker.asked().len(), 2);
+    assert!(first.is_file());
+    assert!(!h.state().session.is_dirty(None));
+    assert_eq!(h.state().session.doc_path(None), Some(first.as_path()));
+
+    // With a file, Save writes there without asking.
+    add_rect(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    h.run();
+    assert_eq!(picker.asked().len(), 2);
+    assert!(!h.state().session.is_dirty(None));
+
+    // Save As asks again and moves the document to the new file.
+    picker.answer(Some(&second));
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+    h.run();
+    assert_eq!(picker.asked().len(), 3);
+    assert!(second.is_file());
+    assert_eq!(h.state().session.doc_path(None), Some(second.as_path()));
+}
+
+/// Issue #103: "Save" in the unsaved-changes dialog of a document that never had a file.
+#[test]
+fn closing_saves_a_new_document_to_the_picked_file() {
+    use labely_studio::app::Dialog;
+    let dir = tempfile::tempdir().unwrap();
+    let (tab_file, quit_file) = (dir.path().join("tab.labely"), dir.path().join("q.labely"));
+    let (mut h, picker) = picker_harness();
+    new_doc(&mut h, "Kept");
+    add_rect(&mut h);
+    let kept = h.state().session.active_doc_id().unwrap().to_owned();
+    new_doc(&mut h, "Closed");
+    add_rect(&mut h);
+
+    // Closing the tab: a cancelled dialog keeps the document, a picked file saves and closes.
+    picker.answer(None);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::W);
+    h.run();
+    h.get_by_label("Save").click();
+    h.run();
+    assert_eq!(h.state().ui.dialog, None);
+    assert_eq!(h.state().session.doc_ids().count(), 2);
+    assert!(h.state().session.is_dirty(None));
+    picker.answer(Some(&tab_file));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::W);
+    h.run();
+    h.get_by_label("Save").click();
+    h.run();
+    assert!(tab_file.is_file());
+    assert_eq!(h.state().session.doc_ids().collect::<Vec<_>>(), [&kept]);
+
+    // Closing the window: a cancelled dialog keeps the window and the changes.
+    picker.answer(None);
+    assert!(close_window(&mut h));
+    assert_eq!(
+        h.state().ui.dialog,
+        Some(Dialog::ConfirmClose(kept.clone()))
+    );
+    h.get_by_label("Save").click();
+    h.run();
+    assert_eq!(h.state().ui.quit, None);
+    assert!(h.state().session.is_dirty(Some(&kept)));
+    // A picked file saves the document, and the window closes.
+    picker.answer(Some(&quit_file));
+    assert!(close_window(&mut h));
+    h.get_by_label("Save").click();
+    h.run();
+    assert!(quit_file.is_file());
+    assert!(!h.state().session.is_dirty(Some(&kept)));
+    assert!(h.state().ui.quit.as_ref().is_some_and(|q| q.confirmed));
+    assert!(!close_window(&mut h));
+    assert_eq!(
+        picker.asked(),
+        [
+            "Closed.labely",
+            "Closed.labely",
+            "Kept.labely",
+            "Kept.labely"
+        ]
+    );
+}
+
 #[test]
 fn recent_files_are_remembered() {
     let dir = tempfile::tempdir().unwrap();

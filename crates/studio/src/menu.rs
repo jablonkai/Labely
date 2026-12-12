@@ -608,14 +608,10 @@ pub fn invoke(app: &mut LabelyApp, id: &str) {
         }
         "export.png" | "export.pdf" => export(app, id),
         "data.attach_images" => {
-            if !app.opts.native_dialogs {
-                app.set_status(app.i18n.t("status-no-dialogs"), true);
+            let Some(picker) = crate::files::picker(app) else {
                 return;
-            }
-            let Some(paths) = rfd::FileDialog::new()
-                .add_filter("", &["png", "jpg", "jpeg", "bmp", "webp"])
-                .pick_files()
-            else {
+            };
+            let Some(paths) = picker.open_many(&["png", "jpg", "jpeg", "bmp", "webp"]) else {
                 return;
             };
             if app.run_reporting(id, json!({ "paths": paths })).ok {
@@ -997,19 +993,14 @@ pub fn save_as(app: &mut LabelyApp) {
     if app.session.active_doc_id().is_none() {
         return;
     }
-    if !app.opts.native_dialogs {
-        app.set_status(app.i18n.t("status-no-dialogs"), true);
+    let Some(picker) = crate::files::picker(app) else {
         return;
-    }
+    };
     let name = app
         .session
         .doc(None)
         .map_or_else(|| "label".to_owned(), |d| d.name.clone());
-    if let Some(path) = rfd::FileDialog::new()
-        .add_filter("Labely", &["labely"])
-        .set_file_name(format!("{name}.labely"))
-        .save_file()
-    {
+    if let Some(path) = picker.save("Labely", &["labely"], &format!("{name}.labely")) {
         let env = app.run_reporting("doc.save", json!({ "path": path }));
         if env.ok {
             app.set_status(app.i18n.t("status-saved"), false);
@@ -1024,11 +1015,7 @@ fn export(app: &mut LabelyApp, id: &str) {
 }
 
 pub fn pick_file(app: &mut LabelyApp, exts: &[&str]) -> Option<std::path::PathBuf> {
-    if !app.opts.native_dialogs {
-        app.set_status(app.i18n.t("status-no-dialogs"), true);
-        return None;
-    }
-    rfd::FileDialog::new().add_filter("", exts).pick_file()
+    crate::files::picker(app)?.open(exts)
 }
 
 /// Search for printers, off the UI thread; the result lands in `ui.scanned`.
