@@ -4,6 +4,7 @@
 pub mod app;
 pub mod canvas;
 pub mod data;
+pub mod devices;
 pub mod dialogs;
 pub mod home;
 mod icon_paths;

@@ -281,6 +281,8 @@ print.submit ─▶ DeviceHub ─▶ PrinterSession (worker thread per printer, 
     canvas shows the exact print raster (cached per document `Arc`).
   - **Edits:** every edit goes through `app.run(id, params)`. MCP calls reach the UI thread over a
     channel with a deadline and are deferred while a gesture or dialog is open.
+  - **Printer I/O:** the user's scan, connect, status and paper detection run the same
+    `device.*` commands on a worker thread (`devices.rs`); the frame loop polls for the result.
   - **Layout:** canvas, layers, properties, data, printer/queue panels and a command palette.
   - **Generated UI:** menus and shortcuts come from `CommandMeta`.
   - **Tests:** egui_kittest interaction tests through the AccessKit tree, without image

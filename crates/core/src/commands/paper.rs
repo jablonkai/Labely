@@ -9,6 +9,7 @@ use super::doc::validate_label;
 use crate::command::{Command, CommandError, CommandMeta, Ctx};
 use crate::document::{LabelSpec, MediaType};
 use crate::paper::{CUSTOM_PREFIX, Paper, UserPapers};
+use crate::services::DeviceStatus;
 use crate::session::Session;
 
 /// Longest paper name, in characters.
@@ -478,33 +479,44 @@ impl Command for PaperDetect {
             Some(id) => Some(ctx.doc(Some(id))?.label.clone()),
             None => ctx.doc(None).ok().map(|d| d.label.clone()),
         };
-        let Some(info) = status.paper else {
-            return Ok(DetectOutput {
-                address,
-                rfid: false,
-                barcode: None,
-                media: None,
-                remaining: None,
-                paper: None,
-                matches_label: None,
-            });
-        };
-        let lib = ctx.session().user_papers()?;
-        let paper = lib.by_barcode(&info.barcode).map(|x| entry(&lib, x));
-        let matches_label = label.as_ref().map(|l| match &paper {
-            Some(e) => e.paper.matches(l),
-            None => info.media.is_none_or(|m| m == l.media),
-        });
-        Ok(DetectOutput {
-            address,
-            rfid: true,
-            remaining: Some(info.total.saturating_sub(info.used)),
-            barcode: Some(info.barcode),
-            media: info.media,
-            paper,
-            matches_label,
-        })
+        detect_output(ctx.session(), address, status, label.as_ref())
     }
+}
+
+/// What `paper.detect` returns for a `status` already read from the printer at `address`,
+/// compared with `label`. For frontends that read the status off their UI thread.
+pub fn detect_output(
+    session: &Session,
+    address: String,
+    status: DeviceStatus,
+    label: Option<&LabelSpec>,
+) -> Result<DetectOutput, CommandError> {
+    let Some(info) = status.paper else {
+        return Ok(DetectOutput {
+            address,
+            rfid: false,
+            barcode: None,
+            media: None,
+            remaining: None,
+            paper: None,
+            matches_label: None,
+        });
+    };
+    let lib = session.user_papers()?;
+    let paper = lib.by_barcode(&info.barcode).map(|x| entry(&lib, x));
+    let matches_label = label.map(|l| match &paper {
+        Some(e) => e.paper.matches(l),
+        None => info.media.is_none_or(|m| m == l.media),
+    });
+    Ok(DetectOutput {
+        address,
+        rfid: true,
+        remaining: Some(info.total.saturating_sub(info.used)),
+        barcode: Some(info.barcode),
+        media: info.media,
+        paper,
+        matches_label,
+    })
 }
 
 /// The paper linked to `barcode` in the session's library (errors read as unknown).

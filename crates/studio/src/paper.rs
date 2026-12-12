@@ -269,39 +269,27 @@ pub fn library(app: &mut LabelyApp, ui: &mut Ui, v: &mut PaperView) -> bool {
 
 /// Read the loaded paper of `address` (default: the single connected printer) into
 /// `app.ui.detected`. Quiet: a printer without RFID is not an error.
+/// The printer is read off the UI thread; the result arrives in a later frame.
 pub fn detect(app: &mut LabelyApp, address: Option<&str>) {
-    let mut p = json!({});
-    if let Some(a) = address {
-        p["address"] = json!(a);
-    }
-    let env = app.run("paper.detect", p);
-    app.ui.detected = env.result.filter(|r| r["rfid"] == true);
+    start_detect(app, address, false);
+}
+
+fn start_detect(app: &mut LabelyApp, address: Option<&str>, apply: bool) {
+    crate::devices::start(
+        app,
+        crate::devices::Task::Detect {
+            address: address.map(str::to_owned),
+            apply,
+            tell: false,
+        },
+    );
 }
 
 /// [`detect`], then apply a recognised paper that differs from the label when the user turned
 /// "Use the detected paper automatically" on (ADR-0041). The edit is one undo step. Called
 /// where a roll is read on purpose: on connect and from Print → Detect paper.
 pub fn detect_and_apply(app: &mut LabelyApp, address: Option<&str>) {
-    detect(app, address);
-    if !app.prefs.auto_apply_paper {
-        return;
-    }
-    let Some(d) = app.ui.detected.clone() else {
-        return;
-    };
-    let (Some(id), false) = (d["paper"]["id"].as_str(), d["matches_label"] != false) else {
-        return;
-    };
-    if app.run_reporting("paper.apply", json!({"id": id})).ok {
-        app.ui.fit_pending = true;
-        detect(app, d["address"].as_str());
-        let name = d["paper"]["name"].as_str().unwrap_or(id);
-        app.set_status(
-            app.i18n
-                .t_args("status-paper-applied", &[("name", Arg::Str(name))]),
-            false,
-        );
-    }
+    start_detect(app, address, true);
 }
 
 /// Loaded-paper banner for the printers panel: offers to use a linked paper that differs

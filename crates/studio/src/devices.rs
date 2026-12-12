@@ -1,0 +1,383 @@
+//! Printer I/O off the UI thread: scan, connect, status and paper detection.
+//!
+//! These talk to the printer over BLE or serial and can take seconds (a scan) or a whole
+//! transport timeout (a printer out of range). Each [`Task`] runs the same `device.*` command
+//! as before, on a worker thread with a session of its own that shares the app's services;
+//! [`poll`] picks the result up in the frame loop, as `jobs::watch` does for the print queue.
+
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+use egui::{Context, RichText, Ui};
+use labely_core::services::DeviceStatus;
+use labely_core::{Envelope, Session};
+use labely_i18n::Arg;
+use serde_json::{Value, json};
+
+use crate::app::{Dialog, LabelyApp};
+use crate::dialogs::PrintForm;
+
+/// How long "Search for printers" scans, milliseconds.
+const SCAN_MS: u64 = 3000;
+
+/// What follows a connect that worked.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AfterConnect {
+    /// Show the printer on the printers page.
+    pub select: bool,
+    /// Empty the typed address of the printers page, when it still names this printer.
+    pub clear_manual: bool,
+    /// Read the loaded paper, and apply it when the user turned that on (ADR-0041).
+    pub detect: bool,
+    /// Queue this print, if the print dialog is still open.
+    pub print: Option<PrintForm>,
+}
+
+/// One piece of printer I/O.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Task {
+    /// `device.scan` into `ui.scanned`.
+    Scan,
+    /// `device.connect`, then `device.status`; a failure shows the troubleshooting tips.
+    Connect { address: String, then: AfterConnect },
+    /// `device.status` into `ui.device_status`. Quiet.
+    Status { address: String },
+    /// Read the loaded paper of `address` (default: the single connected printer) into
+    /// `ui.detected`. Quiet: a printer without RFID is not an error, unless `tell` asks for
+    /// a status line then.
+    Detect {
+        address: Option<String>,
+        /// Apply a recognised paper that differs from the label, when the user turned
+        /// "Use the detected paper automatically" on.
+        apply: bool,
+        tell: bool,
+    },
+}
+
+/// A finished task: the envelope of its command, and for a connect that of the status read
+/// after it.
+struct Done {
+    id: u64,
+    env: Envelope,
+    status: Option<Envelope>,
+}
+
+/// The tasks in flight and the channel their results come back on.
+pub struct DeviceWork {
+    tx: Sender<Done>,
+    rx: Receiver<Done>,
+    running: Vec<(u64, Task)>,
+    next_id: u64,
+    /// The UI context, known from the first frame on: a worker wakes the idle window with it.
+    wake: Arc<OnceLock<Context>>,
+}
+
+impl Default for DeviceWork {
+    fn default() -> Self {
+        let (tx, rx) = channel();
+        Self {
+            tx,
+            rx,
+            running: Vec::new(),
+            next_id: 0,
+            wake: Arc::default(),
+        }
+    }
+}
+
+impl std::fmt::Debug for DeviceWork {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceWork")
+            .field("running", &self.running)
+            .finish_non_exhaustive()
+    }
+}
+
+impl DeviceWork {
+    /// Some printer I/O is in flight.
+    pub fn busy(&self) -> bool {
+        !self.running.is_empty()
+    }
+
+    /// A scan is in flight.
+    pub fn scanning(&self) -> bool {
+        self.running.iter().any(|(_, t)| *t == Task::Scan)
+    }
+
+    /// Address of a connect in flight.
+    pub fn connecting(&self) -> Option<&str> {
+        self.running.iter().find_map(|(_, t)| match t {
+            Task::Connect { address, .. } => Some(address.as_str()),
+            _ => None,
+        })
+    }
+
+    /// A connect in flight will queue a print when it is through.
+    pub fn connecting_to_print(&self) -> bool {
+        self.running
+            .iter()
+            .any(|(_, t)| matches!(t, Task::Connect { then, .. } if then.print.is_some()))
+    }
+
+    /// The same I/O is already in flight: a second click must not start it again.
+    fn duplicate(&self, task: &Task) -> bool {
+        self.running.iter().any(|(_, t)| match (t, task) {
+            (Task::Scan, Task::Scan) => true,
+            (Task::Connect { address: a, .. }, Task::Connect { address: b, .. })
+            | (Task::Status { address: a }, Task::Status { address: b }) => a == b,
+            (
+                Task::Detect {
+                    address: a,
+                    apply: x,
+                    tell: s,
+                },
+                Task::Detect {
+                    address: b,
+                    apply: y,
+                    tell: u,
+                },
+            ) => a == b && x == y && s == u,
+            _ => false,
+        })
+    }
+}
+
+/// Run the commands of `task`; called on the worker thread.
+fn work(session: &mut Session, task: &Task) -> (Envelope, Option<Envelope>) {
+    match task {
+        Task::Scan => (
+            session.execute("device.scan", json!({ "timeout_ms": SCAN_MS })),
+            None,
+        ),
+        Task::Connect { address, .. } => {
+            let env = session.execute("device.connect", json!({ "address": address }));
+            let status = env
+                .ok
+                .then(|| session.execute("device.status", json!({ "address": address })));
+            (env, status)
+        }
+        Task::Status { address } => (
+            session.execute("device.status", json!({ "address": address })),
+            None,
+        ),
+        Task::Detect { address, .. } => {
+            let mut p = json!({});
+            if let Some(a) = address {
+                p["address"] = json!(a);
+            }
+            (session.execute("device.status", p), None)
+        }
+    }
+}
+
+/// Start `task` on a worker thread; its result arrives in a later frame. A task that is
+/// already in flight is not started twice.
+pub fn start(app: &mut LabelyApp, task: Task) {
+    if app.devices.duplicate(&task) {
+        return;
+    }
+    app.devices.next_id += 1;
+    let id = app.devices.next_id;
+    // The worker's own session: same services (so the same hub and connections) and the
+    // same policy, no documents.
+    let mut session =
+        Session::with_policy(app.session.services().clone(), app.session.policy().clone());
+    let tx = app.devices.tx.clone();
+    let wake = Arc::clone(&app.devices.wake);
+    let job = task.clone();
+    let spawned = std::thread::Builder::new()
+        .name("labely-device".to_owned())
+        .spawn(move || {
+            let (env, status) = work(&mut session, &job);
+            // The app is gone when the window closed meanwhile; nobody wants the result.
+            let _ = tx.send(Done { id, env, status });
+            if let Some(ctx) = wake.get() {
+                ctx.request_repaint();
+            }
+        });
+    match spawned {
+        Ok(_) => app.devices.running.push((id, task)),
+        Err(e) => app.set_status(e.to_string(), true),
+    }
+}
+
+/// Take the results that arrived since the last frame. While a task runs, keep repainting so
+/// the busy mark moves and a result is never missed.
+pub fn poll(app: &mut LabelyApp, ctx: &Context) {
+    let _ = app.devices.wake.set(ctx.clone());
+    while let Ok(done) = app.devices.rx.try_recv() {
+        finish(app, done);
+    }
+    if app.devices.busy() {
+        ctx.request_repaint_after(Duration::from_millis(100));
+    }
+}
+
+/// Block until every task in flight has finished and its result is applied, or `timeout`
+/// passed; true when nothing is left. For tests and scripts: the frame loop uses [`poll`].
+pub fn wait(app: &mut LabelyApp, timeout: Duration) -> bool {
+    let until = Instant::now() + timeout;
+    while app.devices.busy() {
+        let left = until.saturating_duration_since(Instant::now());
+        match app.devices.rx.recv_timeout(left) {
+            Ok(done) => finish(app, done),
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+/// Put a command failure in the status line, as `LabelyApp::run_reporting` does.
+fn report(app: &mut LabelyApp, env: &Envelope) {
+    if let Some(e) = &env.error {
+        let text = format!("{}: {}", app.i18n.error_title(e.code.as_str()), e.message);
+        app.set_status(text, true);
+    }
+}
+
+/// Apply the result of a finished task to the view state.
+fn finish(app: &mut LabelyApp, done: Done) {
+    let Some(at) = app
+        .devices
+        .running
+        .iter()
+        .position(|(id, _)| *id == done.id)
+    else {
+        return;
+    };
+    let (_, task) = app.devices.running.remove(at);
+    match task {
+        Task::Scan => {
+            report(app, &done.env);
+            if let Some(Value::Array(devs)) =
+                done.env.result.as_ref().and_then(|r| r.get("devices"))
+            {
+                app.ui.scanned = devs.clone();
+            }
+        }
+        Task::Connect { address, then } => {
+            report(app, &done.env);
+            if !done.env.ok {
+                app.ui.connect_failed = Some(address);
+                app.ui.show_printers = true;
+                return;
+            }
+            app.ui.connect_failed = None;
+            if let Some(status) = &done.status {
+                set_status(app, &address, status);
+            }
+            if then.select {
+                app.ui.printer = Some(address.clone());
+            }
+            if then.clear_manual
+                && labely_core::address::with_model(
+                    app.ui.manual_address.trim(),
+                    &app.ui.manual_model,
+                ) == address
+            {
+                app.ui.manual_address.clear();
+                app.ui.manual_model.clear();
+            }
+            if then.detect
+                && let Some(status) = &done.status
+            {
+                set_detected(app, status, true);
+            }
+            // A print dialog closed meanwhile means the user changed their mind.
+            if let Some(form) = then.print
+                && app.ui.dialog == Some(Dialog::Print)
+                && crate::dialogs::submit_connected(app, &form)
+            {
+                app.ui.dialog = app.ui.dialog_next.take();
+            }
+        }
+        Task::Status { address } => set_status(app, &address, &done.env),
+        Task::Detect { apply, tell, .. } => {
+            set_detected(app, &done.env, apply);
+            if tell && app.ui.detected.is_none() {
+                app.set_status(app.i18n.t("status-no-rfid"), false);
+            }
+        }
+    }
+}
+
+/// Remember a `device.status` result (battery, lid, labels); a failed read forgets the last.
+fn set_status(app: &mut LabelyApp, address: &str, env: &Envelope) {
+    match env.result.as_ref().filter(|_| env.ok) {
+        Some(r) => {
+            app.ui
+                .device_status
+                .insert(address.to_owned(), r["status"].clone());
+        }
+        None => {
+            app.ui.device_status.remove(address);
+        }
+    }
+}
+
+/// What `paper.detect` says about the `device.status` result `env` and the active label;
+/// `None` without an RFID tag or when the read failed.
+fn detected(app: &LabelyApp, env: &Envelope) -> Option<Value> {
+    let r = env.result.as_ref().filter(|_| env.ok)?;
+    let address = r["address"].as_str()?.to_owned();
+    let status: DeviceStatus = serde_json::from_value(r["status"].clone()).ok()?;
+    let label = app.session.doc(None).map(|d| &d.label);
+    let out =
+        labely_core::commands::paper::detect_output(&app.session, address, status, label).ok()?;
+    serde_json::to_value(out).ok().filter(|v| v["rfid"] == true)
+}
+
+/// Set `ui.detected` from a status read. With `apply`, a recognised paper that differs from
+/// the label is applied when the user turned "Use the detected paper automatically" on
+/// (ADR-0041); the edit is one undo step.
+fn set_detected(app: &mut LabelyApp, env: &Envelope, apply: bool) {
+    app.ui.detected = detected(app, env);
+    if !(apply && app.prefs.auto_apply_paper) {
+        return;
+    }
+    let Some(d) = app.ui.detected.clone() else {
+        return;
+    };
+    let (Some(id), false) = (d["paper"]["id"].as_str(), d["matches_label"] != false) else {
+        return;
+    };
+    if app.run_reporting("paper.apply", json!({ "id": id })).ok {
+        app.ui.fit_pending = true;
+        // The roll is the same; only its match with the label changed.
+        app.ui.detected = detected(app, env);
+        let name = d["paper"]["name"].as_str().unwrap_or(id);
+        app.set_status(
+            app.i18n
+                .t_args("status-paper-applied", &[("name", Arg::Str(name))]),
+            false,
+        );
+    }
+}
+
+/// Text for the I/O in flight: the connect first, then the scan, then a read.
+pub fn busy_text(app: &LabelyApp) -> Option<String> {
+    let w = &app.devices;
+    if let Some(address) = w.connecting() {
+        return Some(
+            app.i18n
+                .t_args("status-connecting", &[("address", Arg::Str(address))]),
+        );
+    }
+    if w.scanning() {
+        return Some(app.i18n.t("status-scanning"));
+    }
+    w.busy().then(|| app.i18n.t("status-reading-printer"))
+}
+
+/// A spinner and [`busy_text`] while printer I/O is in flight; nothing otherwise.
+pub fn busy_mark(app: &LabelyApp, ui: &mut Ui) {
+    if let Some(text) = busy_text(app) {
+        ui.add(egui::Spinner::new().size(12.0));
+        ui.label(
+            RichText::new(text)
+                .size(11.5)
+                .color(crate::theme::pal().text2),
+        );
+    }
+}

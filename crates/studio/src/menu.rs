@@ -7,6 +7,7 @@ use labely_i18n::{I18n, Lang};
 use serde_json::{Value, json};
 
 use crate::app::{Dialog, LabelyApp};
+use crate::devices::{self, AfterConnect, Task};
 use crate::dialogs::NewDocForm;
 
 /// Label colours shown on the canvas (not printed): i18n key and RGB.
@@ -627,10 +628,14 @@ pub fn invoke(app: &mut LabelyApp, id: &str) {
         "paper.list" => crate::paper::open_library(app, None),
         "paper.detect" => {
             app.ui.show_printers = true;
-            crate::paper::detect_and_apply(app, None);
-            if app.ui.detected.is_none() {
-                app.set_status(app.i18n.t("status-no-rfid"), false);
-            }
+            devices::start(
+                app,
+                Task::Detect {
+                    address: None,
+                    apply: true,
+                    tell: true,
+                },
+            );
         }
         "device.calibrate" => crate::paper::open_device(app, None),
         "device.scan" => {
@@ -926,35 +931,17 @@ pub fn attach_data(
     };
 }
 
-/// Connect to `address` and read its status; on failure the printers panel shows
-/// troubleshooting tips.
-pub fn connect(app: &mut LabelyApp, address: &str) -> bool {
-    let ok = app
-        .run_reporting("device.connect", json!({ "address": address }))
-        .ok;
-    if ok {
-        app.ui.connect_failed = None;
-        refresh_status(app, address);
-    } else {
-        app.ui.connect_failed = Some(address.to_owned());
-        app.ui.show_printers = true;
-    }
-    ok
+/// Connect to `address` and read its status, off the UI thread; `then` follows a connect
+/// that worked. On failure the printers panel shows troubleshooting tips.
+pub fn connect(app: &mut LabelyApp, address: &str, then: AfterConnect) {
+    let address = address.to_owned();
+    devices::start(app, Task::Connect { address, then });
 }
 
-/// Read and remember a connected printer's status (battery, lid, labels).
+/// Read and remember a connected printer's status (battery, lid, labels), off the UI thread.
 pub fn refresh_status(app: &mut LabelyApp, address: &str) {
-    let env = app.run("device.status", json!({ "address": address }));
-    match env.result.filter(|_| env.ok) {
-        Some(r) => {
-            app.ui
-                .device_status
-                .insert(address.to_owned(), r["status"].clone());
-        }
-        None => {
-            app.ui.device_status.remove(address);
-        }
-    }
+    let address = address.to_owned();
+    devices::start(app, Task::Status { address });
 }
 
 /// File → Add Font: load a font file now and at every start.
@@ -1038,11 +1025,9 @@ pub fn pick_file(app: &mut LabelyApp, exts: &[&str]) -> Option<std::path::PathBu
     rfd::FileDialog::new().add_filter("", exts).pick_file()
 }
 
+/// Search for printers, off the UI thread; the result lands in `ui.scanned`.
 pub fn scan(app: &mut LabelyApp) {
-    let env = app.run_reporting("device.scan", json!({"timeout_ms": 3000}));
-    if let Some(Value::Array(devs)) = env.result.as_ref().and_then(|r| r.get("devices")).cloned() {
-        app.ui.scanned = devs;
-    }
+    devices::start(app, Task::Scan);
 }
 
 #[cfg(test)]

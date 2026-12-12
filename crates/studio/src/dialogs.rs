@@ -442,10 +442,14 @@ fn new_doc(app: &mut LabelyApp, ui: &mut Ui, f: &mut NewDocForm) -> bool {
                                 if crate::home::chip(ui, &app.i18n.t("newdoc-read-paper"), false)
                                     .clicked()
                                 {
-                                    crate::paper::detect(app, Some(&d.address));
-                                    if app.ui.detected.is_none() {
-                                        app.set_status(app.i18n.t("status-no-rfid"), false);
-                                    }
+                                    crate::devices::start(
+                                        app,
+                                        crate::devices::Task::Detect {
+                                            address: Some(d.address.clone()),
+                                            apply: false,
+                                            tell: true,
+                                        },
+                                    );
                                 }
                             }
                         }
@@ -1163,8 +1167,9 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
             let label = app
                 .i18n
                 .t_args("action-print-n", &[("count", Arg::Num(total as f64))]);
-            // No printer, no print.
-            let has_printer = !form.address.trim().is_empty();
+            // No printer, no print; and one print per click while the printer connects.
+            let connecting = app.devices.connecting_to_print();
+            let has_printer = !form.address.trim().is_empty() && !connecting;
             let print = ui
                 .add_enabled_ui(has_printer, |ui| {
                     icons::text_button(
@@ -1231,7 +1236,9 @@ fn save_offsets(app: &mut LabelyApp, form: &PrintForm) {
     app.save_prefs();
 }
 
-/// Queue the print job; true when it was queued.
+/// Queue the print job; true when it was queued. A printer that is not connected yet is
+/// connected first, off the UI thread: the job is queued when that is through and the dialog
+/// is still open, and the dialog closes then.
 fn submit(
     app: &mut LabelyApp,
     form: &PrintForm,
@@ -1240,10 +1247,19 @@ fn submit(
     if form.address.trim().is_empty() {
         return false;
     }
-    let connected = connected.iter().any(|d| d.address == form.address);
-    if !(connected || crate::menu::connect(app, &form.address)) {
+    if !connected.iter().any(|d| d.address == form.address) {
+        let then = crate::devices::AfterConnect {
+            print: Some(form.clone()),
+            ..Default::default()
+        };
+        crate::menu::connect(app, &form.address, then);
         return false;
     }
+    submit_connected(app, form)
+}
+
+/// Queue the print job on the form's printer, which is connected; true when it was queued.
+pub(crate) fn submit_connected(app: &mut LabelyApp, form: &PrintForm) -> bool {
     let mut p = json!({"address": form.address, "copies": form.copies, "wait": false});
     if form.density > 0 {
         p["density"] = json!(form.density);

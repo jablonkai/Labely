@@ -364,6 +364,9 @@ status-settings-saved = Zapisano ustawienia drukarki.
 status-calibrated = Kalibracja zakończona.
 status-pick-printer = Najpierw podłącz drukarkę albo wybierz ją w panelu drukarek.
 status-no-rfid = Drukarka nie zgłasza papieru z RFID.
+status-scanning = Szukanie drukarek…
+status-connecting = Łączenie z { $address }…
+status-reading-printer = Odczytywanie drukarki…
 
 ## Shell (slice 3.6b)
 cmd-doc-rotate-label = Obróć papier etykiety
