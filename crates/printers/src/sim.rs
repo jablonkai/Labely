@@ -59,6 +59,9 @@ pub struct SimConfig {
     pub head_dots: u16,
     /// Report a second colour in the status data (B5 byte 10).
     pub color: bool,
+    /// Result byte of the Connect reply (protocol.md §3, C1/C2 row): 3 = connected,
+    /// 0 = disconnected.
+    pub connect_result: u8,
 }
 
 impl SimConfig {
@@ -73,6 +76,7 @@ impl SimConfig {
             page_index_events: false,
             head_dots: 591,
             color: false,
+            connect_result: 3,
         }
     }
 
@@ -90,6 +94,7 @@ impl SimConfig {
             page_index_events: model.task == "d11_v1",
             head_dots: u16::try_from(model.head_dots).unwrap_or(u16::MAX),
             color: false,
+            connect_result: 3,
         }
     }
 }
@@ -189,7 +194,7 @@ fn run(
                 }
             }
             let ok = match p.cmd {
-                cmd::CONNECT => reply(&peer, cmd::CONNECT_RESP, &[3]),
+                cmd::CONNECT => reply(&peer, cmd::CONNECT_RESP, &[cfg.connect_result]),
                 cmd::STATUS_DATA => {
                     let mut b = [0u8; 13];
                     b[11] = (cfg.version_code / 100) as u8;
@@ -406,6 +411,8 @@ pub struct SimBleHost {
     last: Arc<Mutex<Option<Simulator>>>,
     /// `open` flag of the most recent link.
     last_link: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
+    refuse_connect: std::sync::atomic::AtomicBool,
+    links_opened: std::sync::atomic::AtomicUsize,
 }
 
 impl SimBleHost {
@@ -419,6 +426,8 @@ impl SimBleHost {
             mtu: 20,
             last: Arc::default(),
             last_link: Mutex::default(),
+            refuse_connect: std::sync::atomic::AtomicBool::new(false),
+            links_opened: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
@@ -434,6 +443,26 @@ impl SimBleHost {
     /// What the most recently connected simulator observed.
     pub fn log(&self) -> Option<SimLog> {
         self.last.lock().ok()?.as_ref().map(Simulator::log)
+    }
+
+    /// Make the printer refuse the Connect request of later links (or accept it again), so
+    /// the protocol handshake fails on an open link.
+    pub fn set_refuse_connect(&self, refuse: bool) {
+        self.refuse_connect
+            .store(refuse, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Number of links opened so far.
+    pub fn links_opened(&self) -> usize {
+        self.links_opened.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Whether the most recent link is still open (`false` when there was none).
+    pub fn link_open(&self) -> bool {
+        self.last_link.lock().is_ok_and(|link| {
+            link.as_ref()
+                .is_some_and(|open| open.load(std::sync::atomic::Ordering::Acquire))
+        })
     }
 }
 
@@ -498,7 +527,12 @@ impl labely_transport::callback::NativeBleHost for SimBleHost {
         if address != self.address {
             return Err(labely_transport::TransportError::NotFound(address.into()));
         }
-        let (sim, transport) = Simulator::start(self.config.clone());
+        let mut config = self.config.clone();
+        if self.refuse_connect.load(Ordering::Acquire) {
+            config.connect_result = 0;
+        }
+        self.links_opened.fetch_add(1, Ordering::AcqRel);
+        let (sim, transport) = Simulator::start(config);
         let host = Arc::new(Mutex::new(transport));
         let open = Arc::new(AtomicBool::new(true));
         // Pump simulator replies into the sink, as GATT notifications would arrive.

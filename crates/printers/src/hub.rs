@@ -279,7 +279,14 @@ impl Hub {
                 )));
             }
         };
-        let id = driver.connect()?;
+        let id = match driver.connect() {
+            Ok(id) => id,
+            Err(e) => {
+                // Free the link: a printer that failed the handshake must not stay occupied.
+                driver.close();
+                return Err(e);
+            }
+        };
         let info = DeviceInfo {
             address: address.to_owned(),
             name: id.name,

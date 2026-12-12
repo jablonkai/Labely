@@ -77,7 +77,8 @@ impl fmt::Debug for NotifySink {
     }
 }
 
-/// [`Transport`] over a [`NativeLink`].
+/// [`Transport`] over a [`NativeLink`]. Dropping it closes the link, so a transport that
+/// is given up without [`Transport::close`] does not keep the device occupied.
 pub struct CallbackTransport {
     info: TransportInfo,
     link: Arc<dyn NativeLink>,
@@ -141,6 +142,21 @@ impl CallbackTransport {
     fn is_open(&self) -> bool {
         self.open.load(Ordering::Acquire)
     }
+
+    /// Mark the transport closed and tear the native link down, once.
+    fn close_link(&mut self) {
+        self.open.store(false, Ordering::Release);
+        if !self.closed {
+            self.closed = true;
+            self.link.close();
+        }
+    }
+}
+
+impl Drop for CallbackTransport {
+    fn drop(&mut self) {
+        self.close_link();
+    }
 }
 
 impl fmt::Debug for CallbackTransport {
@@ -185,11 +201,7 @@ impl Transport for CallbackTransport {
     }
 
     fn close(&mut self) {
-        self.open.store(false, Ordering::Release);
-        if !self.closed {
-            self.closed = true;
-            self.link.close();
-        }
+        self.close_link();
     }
 }
 
@@ -202,6 +214,7 @@ mod tests {
     struct FakeLink {
         writes: Mutex<Vec<Vec<u8>>>,
         closed: AtomicBool,
+        closes: std::sync::atomic::AtomicUsize,
         fail: AtomicBool,
     }
 
@@ -218,6 +231,7 @@ mod tests {
         }
         fn close(&self) {
             self.closed.store(true, Ordering::Relaxed);
+            self.closes.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -280,6 +294,27 @@ mod tests {
         assert!(!link.closed.load(Ordering::Relaxed));
         t.close();
         assert!(link.closed.load(Ordering::Relaxed));
+    }
+
+    /// Issue #87: a transport that is dropped without `close` still closes the native link,
+    /// and one that was closed is not closed again.
+    #[test]
+    fn drop_closes_the_link_once() {
+        let (t, _sink, link) = setup();
+        drop(t);
+        assert_eq!(link.closes.load(Ordering::Relaxed), 1);
+
+        let (mut t, _sink, link) = setup();
+        t.close();
+        drop(t);
+        assert_eq!(link.closes.load(Ordering::Relaxed), 1);
+
+        // The builder moves the transport; that must not close it.
+        let (t, _sink, link) = setup();
+        let t = t.with_packet_gap(Duration::ZERO);
+        assert_eq!(link.closes.load(Ordering::Relaxed), 0);
+        drop(t);
+        assert_eq!(link.closes.load(Ordering::Relaxed), 1);
     }
 
     #[test]
