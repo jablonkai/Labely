@@ -168,6 +168,45 @@ struct StateTests {
         #expect(app.message == .printerLost)
     }
 
+    /// The roll read from a printer goes with its connection (#110), however it ends.
+    @Test func theDetectedRollIsClearedWhenThePrinterDisconnects() async throws {
+        let other = "sim:niimbot.d110"
+        func connectAndDetect() async throws {
+            await app.connect(AppState.simAddress, name: "Sim").value
+            _ = await app.detectPaper()
+            try #require(app.printer != nil && app.detected != nil)
+        }
+
+        // The user disconnects.
+        try await connectAndDetect()
+        await app.disconnect().value
+        #expect(app.printer == nil && app.detected == nil)
+
+        // The link drops, or the engine evicts the connection.
+        try await connectAndDetect()
+        app.onDeviceEvent(["address": .string("sim:other"), "connected": .bool(false)])
+        #expect(app.detected != nil)
+        app.onDeviceEvent(["address": .string(AppState.simAddress), "connected": .bool(false), "lost": .bool(true)])
+        #expect(app.printer == nil && app.detected == nil)
+
+        // Another printer is connected: the roll of the first one is not offered for it.
+        try await connectAndDetect()
+        await app.connect(other, name: "").value
+        #expect(app.printer?.address == other && app.detected == nil)
+        await app.disconnect().value
+
+        // The connect to another printer fails: the first one is disconnected all the same.
+        try await connectAndDetect()
+        await app.connect("sim:no.such_model", name: "").value
+        #expect(app.printer == nil && app.detected == nil)
+
+        // A status read finds the printer gone.
+        try await connectAndDetect()
+        _ = try await app.engine.call("device.disconnect", ["address": JSON(AppState.simAddress)])
+        await app.refreshStatus()
+        #expect(app.printer == nil && app.detected == nil)
+    }
+
     @Test func failuresBecomeMessages() async {
         await app.connect("sim:no.such_model", name: "").value
         #expect(app.printer == nil)

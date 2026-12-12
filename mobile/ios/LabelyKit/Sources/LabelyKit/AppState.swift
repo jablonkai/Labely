@@ -203,8 +203,7 @@ public final class AppState {
     func onDeviceEvent(_ e: JSON) {
         guard let p = printer, e["address"]?.string == p.address else { return }
         if e["connected"]?.bool != true {
-            printer = nil
-            printerStatus = nil
+            if dropPrinter() { Task { await loadTemplates() } }
             if e["lost"]?.bool == true { message = .printerLost }
         } else if e["status"] != nil {
             printerStatus = DeviceStatus.from(e)
@@ -497,8 +496,18 @@ public final class AppState {
 
     func disconnectQuietly(_ address: String) async {
         _ = try? await engine.call("device.disconnect", ["address": JSON(address)])
+        if dropPrinter() { await loadTemplates() }
+    }
+
+    /// The connection ended: drop the printer and the roll read from it, so the new-label and
+    /// paper sheets stop offering that roll (#110). True when the templates were listed for
+    /// the roll and need re-reading.
+    private func dropPrinter() -> Bool {
+        let hadRoll = detected?.paper != nil
         printer = nil
         printerStatus = nil
+        detected = nil
+        return hadRoll
     }
 
     public func refreshStatus() async {
@@ -506,8 +515,7 @@ public final class AppState {
         do {
             printerStatus = DeviceStatus.from(try await engine.call("device.status", ["address": JSON(p.address)]))
         } catch let e as CommandFailure where e.code == "device_unavailable" || e.code == "not_found" {
-            printer = nil
-            printerStatus = nil
+            if dropPrinter() { await loadTemplates() }
         } catch {}
     }
 
