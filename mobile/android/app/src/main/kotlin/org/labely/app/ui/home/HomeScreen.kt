@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +62,7 @@ import org.labely.app.ui.theme.LabelyColors
 import org.labely.app.ui.theme.Palette
 import org.labely.app.ui.theme.Type
 
-/** M1 · Kezdőlap: quick start, starter templates and recent labels. */
+/** M1 · Kezdőlap: quick start, starter templates and every saved label, most recent first. */
 @Composable
 fun HomeScreen(state: AppState, onNewLabel: () -> Unit, onOpenFile: () -> Unit) {
     var query by remember { mutableStateOf("") }
@@ -123,6 +124,8 @@ fun HomeScreen(state: AppState, onNewLabel: () -> Unit, onOpenFile: () -> Unit) 
         if (recents.isNotEmpty()) {
             item { SectionHeader(stringResource(R.string.home_recent)) }
             items(recents, key = { it.path }) { r ->
+                // The thumbnail is rendered when the row comes on screen, not for the whole list.
+                LaunchedEffect(r.path) { state.loadThumb(r) }
                 Card(Modifier.fillMaxWidth(), onClick = { state.openRecent(r) }) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(width = 96.dp, height = 60.dp)) { ThumbTile(state.thumbs[r.path], r.widthMm, r.heightMm) }

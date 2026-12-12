@@ -6,7 +6,7 @@ public enum AppTab: Sendable, CaseIterable {
     case home, templates, history, printers, settings
 }
 
-/// A document the user opened or saved recently.
+/// A saved label as Home lists it: its file with the name and size last read from it.
 public struct Recent: Sendable, Equatable, Codable, Identifiable {
     public let path: String
     public let name: String
@@ -59,7 +59,8 @@ public final class AppState {
     public static let thumbDpi = 203
 
     private static let scanMs = 5000
-    private static let maxRecents = 12
+    /// Label thumbnails kept in memory; the Home rows load theirs as they come on screen.
+    private static let maxLabelThumbs = 64
     private static let maxKnown = 8
 
     public let engine: Engine
@@ -73,7 +74,17 @@ public final class AppState {
     public var tab: AppTab = .home
     public internal(set) var templates: [Template] = []
     public internal(set) var thumbs: [String: CGImage] = [:]
+    /// Every label saved in `labelsDir`, most recently used first (#93). The list is stored, so
+    /// the name and size of a label are read from its file only once; `syncLabels` keeps it in
+    /// step with the folder.
     public internal(set) var recents: [Recent] = []
+    /// Paths of the label thumbnails in `thumbs`, least recently shown first.
+    @ObservationIgnored private var labelThumbs: [String] = []
+    /// The Home rows waiting for their thumbnail, and the last of the loads queued for them.
+    @ObservationIgnored private var thumbsWanted: Set<String> = []
+    @ObservationIgnored private var thumbQueue: Task<Void, Never>?
+    /// Files in `labelsDir` the engine could not open; not tried again in this session.
+    @ObservationIgnored private var unreadable: Set<String> = []
     public internal(set) var known: [KnownPrinter] = []
     public internal(set) var history: [HistoryEntry] = []
 
@@ -177,6 +188,7 @@ public final class AppState {
             await loadFonts()
             await loadTemplates()
             await refreshHistory()
+            await syncLabels()
         }
     }
 
@@ -205,9 +217,6 @@ public final class AppState {
             for t in templates where thumbs[t.ref] == nil {
                 await thumbnail(t.ref) { try await self.engine.call("template.new", ["ref": .string(t.ref)]) }
             }
-            for r in recents where thumbs[r.path] == nil {
-                await thumbnail(r.path) { try await self.engine.call("doc.open", ["path": .string(r.path)]) }
-            }
         }
     }
 
@@ -218,6 +227,46 @@ public final class AppState {
             thumbs[key] = image
         }
         _ = try? await engine.call("doc.close", ["doc_id": .string(docId)])
+    }
+
+    /// Load the thumbnail of `r` for a Home row that came on screen. One at a time, and a row
+    /// that scrolled away before its turn (a cancelled task) gives it up, so a long list
+    /// renders only what is shown.
+    public func loadThumb(_ r: Recent) async {
+        let path = r.path
+        if thumbs[path] != nil { return keepThumb(path, nil) }
+        let previous = thumbQueue
+        thumbsWanted.insert(path)
+        let load = Task {
+            await previous?.value
+            guard thumbsWanted.contains(path), thumbs[path] == nil else { return }
+            await thumbnail(path) { try await self.engine.call("doc.open", ["path": .string(path)]) }
+            keepThumb(path, nil)
+        }
+        thumbQueue = load
+        await withTaskCancellationHandler {
+            await load.value
+        } onCancel: {
+            Task { @MainActor in self.thumbsWanted.remove(path) }
+        }
+        thumbsWanted.remove(path)
+    }
+
+    /// Count `path` as the label thumbnail shown last, with `image` if given, and drop the
+    /// oldest over `maxLabelThumbs`.
+    func keepThumb(_ path: String, _ image: CGImage?) {
+        if let image { thumbs[path] = image }
+        guard thumbs[path] != nil else { return }
+        labelThumbs.removeAll { $0 == path }
+        labelThumbs.append(path)
+        while labelThumbs.count > Self.maxLabelThumbs {
+            thumbs[labelThumbs.removeFirst()] = nil
+        }
+    }
+
+    func dropThumb(_ path: String) {
+        labelThumbs.removeAll { $0 == path }
+        thumbs[path] = nil
     }
 
     @discardableResult
@@ -307,10 +356,54 @@ public final class AppState {
         labelsDir.appendingPathComponent("\(Self.stamp()).labely")
     }
 
+    /// Put `r` first in the Home list: it was just saved.
     func remember(_ r: Recent, preview: CGImage?) {
-        recents = Array(([r] + recents.filter { $0.path != r.path }).prefix(Self.maxRecents))
-        if let preview { thumbs[r.path] = preview }
+        if let preview { keepThumb(r.path, preview) }
+        // Every edit saves: write the list only when it changed.
+        if recents.first == r { return }
+        recents = [r] + recents.filter { $0.path != r.path }
         saveRecents()
+    }
+
+    /// The Home list after a look at the label folder (#93): the `listed` labels whose file
+    /// still `exists`, in their order, then the `found` files that were not listed.
+    nonisolated static func mergeLabels(_ listed: [Recent], found: [Recent], exists: (String) -> Bool) -> [Recent] {
+        let kept = listed.filter { exists($0.path) }
+        var paths = Set(kept.map(\.path))
+        return kept + found.filter { paths.insert($0.path).inserted }
+    }
+
+    /// Make `recents` list every label in `labelsDir` (#93): entries whose file is gone are
+    /// dropped, and files it does not list yet are read once for their name and size and added
+    /// after the listed ones, newest first.
+    public func syncLabels() async {
+        let fm = FileManager.default
+        let files = ((try? fm.contentsOfDirectory(at: labelsDir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+            .filter { $0.pathExtension == "labely" }
+            .map { (labelsDir.appendingPathComponent($0.lastPathComponent).path, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
+            .sorted { $0.1 > $1.1 }
+            .map(\.0)
+        let listed = Set(recents.map(\.path))
+        var found: [Recent] = []
+        for path in files where !listed.contains(path) && !unreadable.contains(path) {
+            if let r = await labelInfo(path) { found.append(r) } else { unreadable.insert(path) }
+        }
+        // A label saved meanwhile is in `recents` but not in `files`: ask the disk about those.
+        let onDisk = Set(files)
+        let merged = Self.mergeLabels(recents, found: found) { onDisk.contains($0) || fm.fileExists(atPath: $0) }
+        guard merged != recents else { return }
+        let left = Set(merged.map(\.path))
+        for r in recents where !left.contains(r.path) { dropThumb(r.path) }
+        recents = merged
+        saveRecents()
+    }
+
+    /// The name and size stored in the label file at `path`, or nil when it does not open.
+    private func labelInfo(_ path: String) async -> Recent? {
+        guard let docId = try? await engine.call("doc.open", ["path": JSON(path)])["doc_id"]?.string else { return nil }
+        let doc = try? Doc.from(try await engine.call("doc.get", ["doc_id": JSON(docId)]))
+        _ = try? await engine.call("doc.close", ["doc_id": JSON(docId)])
+        return doc.map { Recent(path: path, name: $0.name, widthMm: $0.label.widthMm, heightMm: $0.label.heightMm) }
     }
 
     /// Store the recents with the file name as the path: the app's container, and with it the

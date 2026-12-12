@@ -353,6 +353,61 @@ struct FeatureTests {
         #expect(d.recents.isEmpty)
     }
 
+    @Test func mergeKeepsTheOrderDropsMissingFilesAndAppendsNewOnes() {
+        let r = { (p: String) in Recent(path: p, name: p.uppercased(), widthMm: 50, heightMm: 30) }
+        #expect(AppState.mergeLabels([r("a"), r("b")], found: [r("c"), r("b"), r("d"), r("c")]) { $0 != "a" } == [r("b"), r("c"), r("d")])
+        #expect(AppState.mergeLabels([r("a"), r("b")], found: []) { _ in true } == [r("a"), r("b")])
+        #expect(AppState.mergeLabels([r("a")], found: []) { _ in false }.isEmpty)
+    }
+
+    /// Home lists every label of the label folder, not only the 12 used last (#93).
+    @Test func listsEveryLabelOfTheFolder() async throws {
+        let ed = try await editor()
+        await ed.setLabelProps(["name": "Shelf"]).value
+        await app.closeEditor().value
+        let first = try #require(app.recents.first)
+        #expect(app.recents.count == 1 && first.name == "Shelf")
+
+        // More labels than the list used to keep: copies of the file, as left on disk.
+        let fm = FileManager.default
+        var copies: [String] = []
+        for i in 1...14 {
+            let url = app.labelsDir.appendingPathComponent(String(format: "copy-%02d.labely", i))
+            try fm.copyItem(atPath: first.path, toPath: url.path)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000 + Double(i))], ofItemAtPath: url.path)
+            copies.append(url.path)
+        }
+        try Data("not a label".utf8).write(to: app.labelsDir.appendingPathComponent("broken.labely"))
+        try Data("x".utf8).write(to: app.labelsDir.appendingPathComponent("notes.txt"))
+
+        await app.syncLabels()
+        #expect(app.recents.count == 15 && app.recents.first == first && app.message == nil)
+        // Files the list did not know come after it, newest first, with the file's name and size.
+        #expect(app.recents.dropFirst().map(\.path) == copies.reversed())
+        #expect(app.recents.allSatisfy { $0.name == "Shelf" && $0.widthMm == 50 && $0.heightMm == 30 })
+
+        // Using a label moves it to the front and drops none.
+        let last = try #require(app.recents.last)
+        await app.openRecent(last).value
+        let opened = try #require(app.editor)
+        await opened.setLabelProps(["name": "Bin"]).value
+        await app.closeEditor().value
+        #expect(app.recents.count == 15 && app.recents.first?.path == last.path && app.recents.first?.name == "Bin")
+
+        // Thumbnails load when a row asks for one.
+        let row = app.recents[5]
+        #expect(app.thumbs[row.path] == nil)
+        await app.loadThumb(row)
+        #expect(app.thumbs[row.path] != nil)
+
+        // A file that is gone leaves the list; the others stay in order.
+        let order = app.recents.map(\.path)
+        try fm.removeItem(atPath: copies[3])
+        await app.syncLabels()
+        #expect(app.recents.map(\.path) == order.filter { $0 != copies[3] })
+        #expect(app.thumbs[copies[3]] == nil)
+    }
+
     @Test func appearancePersists() throws {
         let defaults = try #require(UserDefaults(suiteName: "labelykit-\(UUID().uuidString)"))
         let a = AppState(engine: app.engine, labelsDir: dir.appendingPathComponent("labels"), defaults: defaults, debug: true)
