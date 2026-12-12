@@ -4,11 +4,14 @@
 pub mod niimblue;
 pub mod zpl;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use thiserror::Error;
 
+use crate::commands::doc::validate_label;
+use crate::commands::element::validate_element;
 use crate::document::{Document, FORMAT_VERSION};
 
 /// File extension of the native format.
@@ -62,10 +65,37 @@ fn from_value(v: Value) -> Result<Document, FileError> {
     {
         m.insert("format_version".to_owned(), Value::from(FORMAT_VERSION));
     }
-    serde_path_to_error::deserialize(v).map_err(|e| {
+    let mut doc: Document = serde_path_to_error::deserialize(v).map_err(|e| {
         let path = e.path().to_string();
         FileError::Parse(format!("at `{path}`: {}", e.into_inner()))
-    })
+    })?;
+    validate(&mut doc)?;
+    Ok(doc)
+}
+
+/// Make a deserialized document satisfy what the commands assume: label and element values
+/// within the validated limits, unique element ids, and `next_id` above every element and
+/// group id. `next_id` is repaired; anything else is refused.
+fn validate(doc: &mut Document) -> Result<(), FileError> {
+    validate_label(&doc.label)
+        .map_err(|e| FileError::Parse(format!("at `label`: {}", e.message)))?;
+    let mut ids = HashSet::new();
+    let mut max_id = 0u64;
+    for (p, page) in doc.pages.iter().enumerate() {
+        for (i, e) in page.elements.iter().enumerate() {
+            let at = |m: &str| FileError::Parse(format!("at `pages[{p}].elements[{i}]`: {m}"));
+            if !ids.insert(e.id) {
+                return Err(at(&format!("duplicate element id {}", e.id.0)));
+            }
+            validate_element(e).map_err(|err| at(&err.message))?;
+            max_id = max_id.max(e.id.0).max(e.group.unwrap_or(0));
+        }
+    }
+    let above = max_id
+        .checked_add(1)
+        .ok_or_else(|| FileError::Parse(format!("element or group id {max_id} is too large")))?;
+    doc.next_id = doc.next_id.max(above);
+    Ok(())
 }
 
 /// Serialise to pretty JSON with a trailing newline.
@@ -154,5 +184,77 @@ mod tests {
         assert!(matches!(e, FileError::TooNew { found: 99, .. }), "{e}");
         assert!(e.to_string().contains("upgrade Labely"));
         assert!(matches!(from_json("{}"), Err(FileError::Parse(_))));
+    }
+
+    fn doc_json(next_id: u64, elements: Value) -> String {
+        serde_json::json!({
+            "format_version": 2,
+            "name": "x",
+            "label": {"width_mm": 50.0, "height_mm": 30.0},
+            "pages": [{"elements": elements}],
+            "next_id": next_id,
+        })
+        .to_string()
+    }
+
+    fn rect(id: u64) -> Value {
+        serde_json::json!({
+            "id": id, "type": "rect",
+            "x_mm": 1.0, "y_mm": 1.0, "width_mm": 5.0, "height_mm": 5.0,
+        })
+    }
+
+    fn parse_error(text: &str) -> String {
+        match from_json(text) {
+            Err(FileError::Parse(m)) => m,
+            other => panic!("expected a parse error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn load_repairs_next_id() {
+        let d = from_json(&doc_json(1, serde_json::json!([rect(1), rect(7)]))).unwrap();
+        assert_eq!(d.next_id, 8, "above the largest element id");
+        let mut grouped = rect(2);
+        grouped["group"] = Value::from(9);
+        let d = from_json(&doc_json(3, serde_json::json!([grouped]))).unwrap();
+        assert_eq!(d.next_id, 10, "above the largest group id");
+        let d = from_json(&doc_json(40, serde_json::json!([rect(1)]))).unwrap();
+        assert_eq!(d.next_id, 40, "a larger next_id is kept");
+    }
+
+    #[test]
+    fn load_rejects_invalid_documents() {
+        let m = parse_error(&doc_json(3, serde_json::json!([rect(1), rect(1)])));
+        assert!(
+            m.contains("pages[0].elements[1]") && m.contains("duplicate element id 1"),
+            "{m}"
+        );
+
+        let mut zero = rect(1);
+        zero["width_mm"] = Value::from(0.0);
+        let m = parse_error(&doc_json(2, serde_json::json!([zero])));
+        assert!(
+            m.contains("pages[0].elements[0]") && m.contains("width_mm"),
+            "{m}"
+        );
+
+        let table = serde_json::json!({
+            "id": 1, "type": "table",
+            "x_mm": 1.0, "y_mm": 1.0, "width_mm": 20.0, "height_mm": 10.0,
+            "column_widths": [1.0], "row_heights": [], "cells": [],
+        });
+        let m = parse_error(&doc_json(2, serde_json::json!([table])));
+        assert!(m.contains("a table needs"), "{m}");
+
+        let label = doc_json(1, serde_json::json!([])).replace("50.0", "20000.0");
+        let m = parse_error(&label);
+        assert!(
+            m.contains("`label`") && m.contains("implausibly large"),
+            "{m}"
+        );
+
+        let m = parse_error(&doc_json(1, serde_json::json!([rect(u64::MAX)])));
+        assert!(m.contains("too large"), "{m}");
     }
 }
