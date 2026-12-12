@@ -113,6 +113,43 @@ class LabelyFunctionsTest {
     }
 
     @Test
+    fun twoDCodeFieldsAreListedAsQrAndFilled() {
+        val qr = result(call("listTemplates")).list(LabelTemplate::class.java).single { it.templateId == "starter:qr-link" }
+        assertEquals(listOf("qr", "text"), qr.fields.map { it.kind })
+        assertEquals(TemplateField("https://example.org", "qr", "https://example.org"), qr.fields.first())
+        val label = result(
+            call("createLabelFromTemplate") { meta ->
+                setString("templateId", "starter:qr-link")
+                setAppFunctionDataList("fields", listOf(field(meta, "https://example.org", "https://labely.test/a")))
+            },
+        ).single(SavedLabel::class.java)
+        val json = File(app.labelsDir, label.labelId).readText()
+        assertTrue(json.contains("https://labely.test/a") && !json.contains("https://example.org"))
+    }
+
+    @Test
+    fun onlyTextAndCodeElementsAreFields() {
+        val ref = onMain {
+            val docId = app.engine.call("doc.new", "width_mm" to 40.0, "height_mm" to 30.0).getString("doc_id")
+            val frame = arrayOf<Pair<String, Any?>>("doc_id" to docId, "x_mm" to 2.0, "y_mm" to 2.0, "width_mm" to 12.0, "height_mm" to 12.0)
+            app.engine.call("element.add_rect", *frame, "name" to "Frame")
+            app.engine.call("element.add_code2d", *frame, "name" to "Link", "data" to "https://example.org")
+            val saved = app.engine.call("template.save", "doc_id" to docId, "name" to "Shapes").getString("ref")
+            app.engine.call("doc.close", "doc_id" to docId)
+            saved
+        }
+        val template = result(call("listTemplates")).list(LabelTemplate::class.java).single { it.templateId == ref }
+        assertEquals(listOf(TemplateField("Link", "qr", "https://example.org")), template.fields)
+        val e = failure<AppFunctionInvalidArgumentException>(
+            call("createLabelFromTemplate") { meta ->
+                setString("templateId", ref)
+                setAppFunctionDataList("fields", listOf(field(meta, "Frame", "x")))
+            },
+        )
+        assertTrue(e.errorMessage.orEmpty().endsWith("its fields are `Link`"))
+    }
+
+    @Test
     fun printLabelNeedsTheUsersConsent() {
         val label = result(call("createLabelFromText") { setString("text", "Hi") }).single(SavedLabel::class.java)
         failure<AppFunctionPermissionRequiredException>(

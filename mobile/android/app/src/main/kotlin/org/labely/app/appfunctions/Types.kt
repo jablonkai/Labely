@@ -27,7 +27,7 @@ data class SavedLabel(
 data class TemplateField(
     /** Field name, to use as "FieldValue.name". It is the element's name, else its sample text. */
     val name: String,
-    /** "text" for printed text, "barcode" or "qr" for a code whose data is replaced. */
+    /** "text" for printed text, "barcode" or "qr" (any 2D code) for a code whose data is replaced. */
     val kind: String,
     /** The sample value the template holds now. */
     val value: String,

@@ -75,6 +75,32 @@ struct AssistantTests {
         }
     }
 
+    @Test func twoDCodeFieldsAreListedAsQrAndFilled() async throws {
+        let qr = try #require(try await assistant.listTemplates().first { $0.templateId == "starter:qr-link" })
+        #expect(qr.fields.map(\.kind) == ["qr", "text"])
+        #expect(qr.fields.first == TemplateField(name: "https://example.org", kind: "qr", value: "https://example.org"))
+        let label = try await assistant.createLabelFromTemplate("starter:qr-link", fields: [
+            FieldValue(name: "https://example.org", value: "https://labely.test/a"),
+        ])
+        let json = try String(contentsOf: file(label), encoding: .utf8)
+        #expect(json.contains("https://labely.test/a") && !json.contains("https://example.org"))
+    }
+
+    @Test func onlyTextAndCodeElementsAreFields() async throws {
+        let docId = try #require(try await app.engine.call("doc.new", ["width_mm": 40, "height_mm": 30])["doc_id"]?.string)
+        let frame: [String: JSON] = ["doc_id": JSON(docId), "x_mm": 2, "y_mm": 2, "width_mm": 12, "height_mm": 12]
+        try await app.engine.call("element.add_rect", .object(frame.merging(["name": "Frame"]) { $1 }))
+        try await app.engine.call("element.add_code2d", .object(frame.merging(["name": "Link", "data": "https://example.org"]) { $1 }))
+        let ref = try #require(try await app.engine.call("template.save", ["doc_id": JSON(docId), "name": "Shapes"])["ref"]?.string)
+        try await app.engine.call("doc.close", ["doc_id": JSON(docId)])
+
+        let template = try #require(try await assistant.listTemplates().first { $0.templateId == ref })
+        #expect(template.fields == [TemplateField(name: "Link", kind: "qr", value: "https://example.org")])
+        await #expect(throws: AssistantError.noField(field: "Frame", fields: ["Link"])) {
+            try await assistant.createLabelFromTemplate(ref, fields: [FieldValue(name: "Frame", value: "x")])
+        }
+    }
+
     @Test func fieldValuesParseFromLines() {
         #expect(FieldValue.parse("Product name = Apples=red") == FieldValue(name: "Product name", value: " Apples=red"))
         #expect(FieldValue.parse("no equals") == nil)
