@@ -234,6 +234,10 @@ Two-colour pages can be sent by the B1 and D110M_V4 tasks, and grayscale pages b
 - **Pages rendered between pages (Labely behaviour, not checked on hardware):** Labely renders and encodes page n+1 after the PageEnd of page n, so the host is silent for the time of one render before the next PageStart; before, every page was built ahead of PrintStart. How long the firmware tolerates that gap is UNCERTAIN. If a later page cannot be rendered, the job stops there with fewer pages sent than PrintStart declared and runs the cleanup of section 5.1, the same sequence as a cancel between pages.
 - Then send F3 and repeat while the reply is `00` [E: O:npa printer.py print_image; O:nbl protocol.ts:189-203].
 - Errors arrive as 0xDB at any time. Abort on them.
+- **Error paths in the simulator (Labely simulator assumption, not checked on hardware):** the spec gives the form of an error, not when a printer raises one, so Labely's simulator makes these up to test the driver:
+  - 0xDB in place of the E4 of a chosen page (section 1: 0xDB can replace any expected reply);
+  - the 10-byte A3 reply with an error code at byte 6 (section 2) once a chosen number of pages is printed. Bytes 0–3 are as in the 4-byte reply and the other bytes are zero. Their real content, and whether the firmware repeats the error on later polls, is UNCERTAIN (open question 13);
+  - a link that drops after a chosen number of packets. This is a transport event, not a protocol message: the simulator answers nothing after it. Labely's driver reports the lost link and skips the rest of the cleanup of section 5.1, which cannot reach the printer.
 
 ---
 

@@ -53,6 +53,15 @@ pub struct SimConfig {
     pub rfid: Option<(String, u16, u16, u8)>,
     /// Report this error code on PageEnd (simulate e.g. cover open = 1).
     pub fail_page_end: Option<u8>,
+    /// The PageEnd that `fail_page_end` fails: the Nth of a job, counted from 1, so the job
+    /// fails at page N (0xDB can replace any reply, protocol.md §1). 0 fails every PageEnd.
+    pub fail_page: u16,
+    /// `(pages, code)`: once this many pages of the job are printed, PrintStatus answers in
+    /// its 10-byte form with this error code at byte 6 (protocol.md §2, A3 row; §5.4).
+    pub status_error: Option<(u16, u8)>,
+    /// Drop the link when this many request packets have arrived, as a printer that powers
+    /// off does: they are handled as usual and no later one is answered (protocol.md §5.4).
+    pub drop_after: Option<u32>,
     /// Answer this many PrintEnds with false, "still printing" (protocol.md §5.4).
     pub print_end_busy: u16,
     /// PrintStatus polls a page takes to print. Until then the status keeps the page out of
@@ -79,6 +88,9 @@ impl SimConfig {
             quirk_drop_after_end: true,
             rfid: Some(("6972842743589".into(), 230, 12, 1)),
             fail_page_end: None,
+            fail_page: 0,
+            status_error: None,
+            drop_after: None,
             print_end_busy: 0,
             page_polls: 0,
             page_index_events: false,
@@ -99,6 +111,9 @@ impl SimConfig {
             quirk_drop_after_end: v4,
             rfid: None,
             fail_page_end: None,
+            fail_page: 0,
+            status_error: None,
+            drop_after: None,
             print_end_busy: 0,
             page_polls: 0,
             page_index_events: model.task == "d11_v1",
@@ -114,6 +129,7 @@ impl SimConfig {
 pub struct Simulator {
     log: Arc<Mutex<SimLog>>,
     fail_page_end: Arc<Mutex<Option<u8>>>,
+    drop_after: Arc<Mutex<Option<u32>>>,
 }
 
 impl Simulator {
@@ -125,14 +141,29 @@ impl Simulator {
         // The thread exits when the host transport is dropped.
         let fail_page_end = Arc::new(Mutex::new(config.fail_page_end));
         let fail2 = Arc::clone(&fail_page_end);
-        std::thread::spawn(move || run(config, peer, log2, fail2));
-        (Self { log, fail_page_end }, host)
+        let drop_after = Arc::new(Mutex::new(config.drop_after));
+        let drop2 = Arc::clone(&drop_after);
+        std::thread::spawn(move || run(config, peer, log2, fail2, drop2));
+        let sim = Self {
+            log,
+            fail_page_end,
+            drop_after,
+        };
+        (sim, host)
     }
 
     /// Change [`SimConfig::fail_page_end`] while running, e.g. to close the cover again.
     pub fn set_fail_page_end(&self, code: Option<u8>) {
         if let Ok(mut f) = self.fail_page_end.lock() {
             *f = code;
+        }
+    }
+
+    /// Change [`SimConfig::drop_after`] while running: the link drops after `packets` more
+    /// request packets, e.g. in the middle of a job that starts now.
+    pub fn set_drop_after(&self, packets: Option<u32>) {
+        if let Ok(mut d) = self.drop_after.lock() {
+            *d = packets;
         }
     }
 
@@ -172,7 +203,18 @@ fn run(
     peer: MemoryPeer,
     log: Arc<Mutex<SimLog>>,
     fail_page_end: Arc<Mutex<Option<u8>>>,
+    drop_after: Arc<Mutex<Option<u32>>>,
 ) {
+    // Whether the link is down; with `count` the packet in hand is counted first.
+    let link_down = |count: bool| {
+        let Ok(mut left) = drop_after.lock() else {
+            return true;
+        };
+        if count && let Some(n) = left.as_mut() {
+            *n = n.saturating_sub(1);
+        }
+        *left == Some(0)
+    };
     let mut dec = Decoder::for_requests();
     let mut page: Option<PageState> = None;
     let mut color_mode: u8 = 0;
@@ -184,6 +226,10 @@ fn run(
     // Copies of the page being printed, and the PrintStatus polls since its PageEnd.
     let mut pending: u16 = 0;
     let mut polls: u16 = 0;
+    // The packet in hand is the last one before the link drops.
+    let mut down = false;
+    // PageEnds of the job so far.
+    let mut page_ends: u16 = 0;
     let mut auto_off: u8 = 2;
     // [bluetooth, power]
     let mut sound = [true, true];
@@ -191,6 +237,11 @@ fn run(
         // The decoder skips the Connect pre-byte while looking for the header.
         dec.push(&bytes);
         while let Some(Ok(p)) = dec.next_packet() {
+            // Returning drops the peer, which closes the link for the host.
+            if down || link_down(false) {
+                return;
+            }
+            down = link_down(true);
             let Ok(mut l) = log.lock() else { return };
             l.commands.push(p.cmd);
             let b0 = p.payload.first().copied().unwrap_or(0);
@@ -284,6 +335,7 @@ fn run(
                         0
                     };
                     printed = 0;
+                    page_ends = 0;
                     color_mode = p.payload.get(6).copied().unwrap_or(0);
                     if p.payload.len() >= 7 {
                         l.color_mode = Some(color_mode);
@@ -370,7 +422,12 @@ fn run(
                     reply(&peer, cmd::HALF_CUT_RESP, &[1])
                 }
                 cmd::PAGE_END => {
-                    let fail = fail_page_end.lock().ok().and_then(|f| *f);
+                    page_ends = page_ends.saturating_add(1);
+                    let fail = fail_page_end
+                        .lock()
+                        .ok()
+                        .and_then(|f| *f)
+                        .filter(|_| cfg.fail_page == 0 || cfg.fail_page == page_ends);
                     if let Some(code) = fail {
                         reply(&peer, cmd::ERROR, &[code])
                     } else {
@@ -410,7 +467,15 @@ fn run(
                     };
                     let page_no = done.min(total.max(done));
                     let [hi, lo] = page_no.to_be_bytes();
-                    reply(&peer, cmd::PRINT_STATUS_RESP, &[hi, lo, percent, percent])
+                    match cfg.status_error {
+                        // The bytes around the error code are not specified; they are zero.
+                        Some((at, code)) if page_no >= at => reply(
+                            &peer,
+                            cmd::PRINT_STATUS_RESP,
+                            &[hi, lo, percent, percent, 0, 0, code, 0, 0, 0],
+                        ),
+                        _ => reply(&peer, cmd::PRINT_STATUS_RESP, &[hi, lo, percent, percent]),
+                    }
                 }
                 cmd::PRINT_END if print_end_busy > 0 => {
                     print_end_busy -= 1;
@@ -426,6 +491,9 @@ fn run(
             if !ok {
                 return;
             }
+        }
+        if down {
+            return;
         }
     }
 }
