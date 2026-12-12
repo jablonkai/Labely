@@ -139,7 +139,10 @@ journaled and cannot be undone. They address templates by reference inside the l
 directory, so they are not limited by the file roots; `export.*` paths are.
 
 Print jobs go through a queue with one worker. `print.submit` waits for its job by default;
-with `wait: false` it returns `{job_id, state: "queued"}` at once. A paused queue finishes the
+with `wait: false` it returns `{job_id, state: "queued"}` at once. The parameters and the
+first label are checked at submit (`bad_params`); the other labels are rendered while the job
+prints, so one of them that cannot be rendered fails the job with `device_error` ("cannot
+render page …") after the labels before it have printed. A paused queue finishes the
 running job and starts no new one; a waited `print.submit` on a paused queue fails with
 `bad_params`. `job.cancel` drops a queued job or stops the running one at the next label
 (state `cancelled`, error code `cancelled`); headless, it is served while another call's

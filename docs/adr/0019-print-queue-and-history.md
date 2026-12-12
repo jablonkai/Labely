@@ -17,6 +17,14 @@ Multi-device printing (several printers at once) stays "later" in the matrix.
   sends jobs to their printers in order. Jobs are `job-<n>`, with state `queued`, `printing`,
   `done`, `failed` or `cancelled`, and live progress. The list keeps the last 100 finished
   jobs; `job.clear` drops them.
+  Update (#100): `print.submit` validates the job and renders only its first page on the
+  caller's thread, so a label that cannot be rendered at all is still refused at once
+  (`bad_params`). The job holds the document snapshot and a `PageSource`; the driver asks
+  it for each page right before sending it, on the worker thread, and at most one rendered
+  page is in memory. Per-record copies are the same page handed out again. A later page
+  that fails to render, or a renderer panic, fails the job (`device_error`, "cannot render
+  page …") after the pages before it have printed. Date bindings use the clock at submit
+  for every label of the job.
 - **Waiting.** `print.submit` waits for its job by default, so scripts, the CLI and existing
   agents see the same result as before (plus `job_id` and `state`). `wait: false` returns at
   once. A waited print on a paused queue fails with `bad_params` instead of hanging.

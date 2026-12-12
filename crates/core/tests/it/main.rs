@@ -10,6 +10,7 @@ mod elements;
 mod file;
 mod history;
 mod jobs;
+mod lazy_print;
 mod niimblue;
 mod paper;
 mod phase2;

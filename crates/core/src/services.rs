@@ -287,31 +287,127 @@ pub struct DeviceSettings {
     pub sound_bluetooth: Option<bool>,
 }
 
-/// Extra planes of the pages of a [`PrintRequest`], for printers that print more than
-/// black. A driver that cannot use them prints `pages` alone.
+/// Extra planes of the pages of a [`MemoryPages`], for printers that print more than
+/// black. A driver that cannot use them prints the pages alone.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum PagePlanes {
-    /// Single colour: `pages` is everything.
+    /// Single colour: the pages are everything.
     #[default]
     None,
-    /// One red plane per page, of the page's size. `pages` holds the black plane. A
+    /// One red plane per page, of the page's size. The pages hold the black plane. A
     /// printer without red prints the red dots black.
     Red(Vec<Bitmap1>),
-    /// One gray map per page, of the page's size. `pages` holds the 1-bit version for
+    /// One gray map per page, of the page's size. The pages hold the 1-bit version for
     /// printers without gray levels.
     Gray(Vec<Gray4>),
 }
 
-/// A rendered job handed to a device.
+/// Which extra plane every page of a job has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PlaneKind {
+    #[default]
+    None,
+    Red,
+    Gray,
+}
+
+/// The extra plane of one page.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum PagePlane {
+    #[default]
+    None,
+    /// The red dots, of the page's size; the bitmap holds the black plane.
+    Red(Bitmap1),
+    /// The gray map, of the page's size; the bitmap holds the 1-bit version.
+    Gray(Gray4),
+}
+
+/// One page of a job as a driver gets it: label orientation, at the model dpi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrintPage {
+    pub bitmap: Bitmap1,
+    pub plane: PagePlane,
+}
+
+/// The pages of a job, handed out one at a time so a long job is never in memory as a
+/// whole (issue #100). A driver asks for page `0..count()` in order, each right before it
+/// sends it, and drops it before it asks for the next. A label with several copies of its
+/// own is the same page several times in a row.
+pub trait PageSource: Send + Sync + std::fmt::Debug {
+    /// Pages in the job.
+    fn count(&self) -> usize;
+    /// The plane every page comes with.
+    fn planes(&self) -> PlaneKind;
+    /// Page `index`. An error fails the job.
+    fn page(&self, index: usize) -> Result<Arc<PrintPage>, DeviceError>;
+}
+
+/// Pages that are already rendered.
+#[derive(Debug, Clone, Default)]
+pub struct MemoryPages {
+    pub pages: Vec<Bitmap1>,
+    pub planes: PagePlanes,
+}
+
+impl MemoryPages {
+    pub fn new(pages: Vec<Bitmap1>, planes: PagePlanes) -> Self {
+        Self { pages, planes }
+    }
+}
+
+impl PageSource for MemoryPages {
+    fn count(&self) -> usize {
+        self.pages.len()
+    }
+
+    fn planes(&self) -> PlaneKind {
+        match self.planes {
+            PagePlanes::None => PlaneKind::None,
+            PagePlanes::Red(_) => PlaneKind::Red,
+            PagePlanes::Gray(_) => PlaneKind::Gray,
+        }
+    }
+
+    fn page(&self, index: usize) -> Result<Arc<PrintPage>, DeviceError> {
+        let bitmap = self
+            .pages
+            .get(index)
+            .ok_or_else(|| DeviceError::Other(format!("the job has no page {index}")))?;
+        let missing = |planes: usize| {
+            DeviceError::Other(format!(
+                "the job has {planes} extra planes for {} pages",
+                self.pages.len()
+            ))
+        };
+        let plane = match &self.planes {
+            PagePlanes::None => PagePlane::None,
+            PagePlanes::Red(red) if red.len() == self.pages.len() => {
+                PagePlane::Red(red.get(index).cloned().ok_or_else(|| missing(red.len()))?)
+            }
+            PagePlanes::Gray(gray) if gray.len() == self.pages.len() => PagePlane::Gray(
+                gray.get(index)
+                    .cloned()
+                    .ok_or_else(|| missing(gray.len()))?,
+            ),
+            PagePlanes::Red(red) => return Err(missing(red.len())),
+            PagePlanes::Gray(gray) => return Err(missing(gray.len())),
+        };
+        Ok(Arc::new(PrintPage {
+            bitmap: bitmap.clone(),
+            plane,
+        }))
+    }
+}
+
+/// A job handed to a device.
 #[derive(Debug, Clone)]
 pub struct PrintRequest {
-    /// One bitmap per distinct page, label orientation, at the model dpi.
-    pub pages: Vec<Bitmap1>,
+    /// The pages, label orientation, at the model dpi, with their red or gray planes.
+    pub pages: Arc<dyn PageSource>,
+    /// Copies of every page.
     pub copies: u16,
     pub density: u8,
     pub media: MediaType,
-    /// Red or gray planes of `pages`.
-    pub planes: PagePlanes,
     /// The cut after each label. `None` leaves the printer to its default.
     pub cut: Option<CutMode>,
 }
@@ -436,7 +532,8 @@ pub trait DeviceHub: Send + Sync {
     }
     fn status(&self, address: &str) -> Result<DeviceStatus, DeviceError>;
     /// Print and block until done. Drivers report progress to `control` and stop with
-    /// [`DeviceError::Cancelled`] at the next page boundary once it is cancelled.
+    /// [`DeviceError::Cancelled`] at the next page boundary once it is cancelled, without
+    /// asking `job.pages` for another page.
     fn print(
         &self,
         address: &str,

@@ -626,11 +626,13 @@ mod tests {
 
     fn request() -> PrintRequest {
         PrintRequest {
-            pages: vec![labely_core::Bitmap1::new(96, 96)],
+            pages: Arc::new(labely_core::services::MemoryPages::new(
+                vec![labely_core::Bitmap1::new(96, 96)],
+                labely_core::services::PagePlanes::None,
+            )),
             copies: 1,
             density: 3,
             media: MediaType::Gap,
-            planes: labely_core::services::PagePlanes::None,
             cut: None,
         }
     }

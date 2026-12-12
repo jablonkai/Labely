@@ -10,8 +10,8 @@ use labely_core::commands::interpolate;
 use labely_core::document::{Document, ElementKind, MediaType, TextFit};
 use labely_core::services::{
     CutMode, DecodedCode, DeviceError, DeviceHub, DeviceInfo, DeviceSettings, DeviceStatus,
-    JobControl, ModelInfo, PaperInfo, PrintReport, PrintRequest, RenderError, RenderIssue,
-    RenderOptions, RenderOutput, Renderer, Services,
+    JobControl, ModelInfo, PagePlane, PagePlanes, PaperInfo, PrintReport, PrintRequest,
+    RenderError, RenderIssue, RenderOptions, RenderOutput, Renderer, Services,
 };
 use labely_core::{Bitmap1, Session};
 
@@ -319,7 +319,7 @@ pub fn fake_model() -> ModelInfo {
 #[derive(Debug, Default)]
 struct HubState {
     connected: bool,
-    prints: Vec<(String, PrintRequest)>,
+    prints: Vec<(String, PrintedJob)>,
     fail_next_print: Option<DeviceError>,
     /// The next `print` panics with this message.
     panic_next_print: Option<String>,
@@ -341,7 +341,19 @@ struct HubState {
     cut: Vec<CutMode>,
 }
 
-/// One fake printer at [`FAKE_ADDRESS`]; records every [`PrintRequest`].
+/// A job the fake printer printed: every page it asked the [`PrintRequest`] for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrintedJob {
+    pub pages: Vec<Bitmap1>,
+    /// The red or gray planes of `pages`.
+    pub planes: PagePlanes,
+    pub copies: u16,
+    pub density: u8,
+    pub media: MediaType,
+    pub cut: Option<CutMode>,
+}
+
+/// One fake printer at [`FAKE_ADDRESS`]; records every job as a [`PrintedJob`].
 #[derive(Debug, Default)]
 pub struct FakeDeviceHub {
     state: Mutex<HubState>,
@@ -353,7 +365,7 @@ impl FakeDeviceHub {
     }
 
     /// Jobs printed so far, with their address.
-    pub fn prints(&self) -> Vec<(String, PrintRequest)> {
+    pub fn prints(&self) -> Vec<(String, PrintedJob)> {
         lock(&self.state).prints.clone()
     }
 
@@ -514,7 +526,8 @@ impl DeviceHub for FakeDeviceHub {
         control: &JobControl,
     ) -> Result<PrintReport, DeviceError> {
         self.require(address)?;
-        let pages_printed = job.pages.len() as u32 * u32::from(job.copies);
+        let count = job.pages.count();
+        let pages_printed = count as u32 * u32::from(job.copies);
         control.set_progress(0, pages_printed);
         if lock(&self.state).hold {
             control.set_progress(1.min(pages_printed), pages_printed);
@@ -534,11 +547,33 @@ impl DeviceHub for FakeDeviceHub {
                 panic!("{message}");
             }
         }
-        let mut st = lock(&self.state);
-        if let Some(e) = st.fail_next_print.take() {
+        if let Some(e) = lock(&self.state).fail_next_print.take() {
             return Err(e);
         }
-        st.prints.push((address.to_owned(), job));
+        // As a driver does: one page at a time, none after a cancel.
+        let mut printed = PrintedJob {
+            pages: Vec::with_capacity(count),
+            planes: PagePlanes::None,
+            copies: job.copies,
+            density: job.density,
+            media: job.media,
+            cut: job.cut,
+        };
+        for index in 0..count {
+            if control.is_cancelled() {
+                return Err(DeviceError::Cancelled);
+            }
+            let page = job.pages.page(index)?;
+            printed.pages.push(page.bitmap.clone());
+            match (&page.plane, &mut printed.planes) {
+                (PagePlane::None, _) => {}
+                (PagePlane::Red(r), PagePlanes::Red(all)) => all.push(r.clone()),
+                (PagePlane::Gray(g), PagePlanes::Gray(all)) => all.push(g.clone()),
+                (PagePlane::Red(r), planes) => *planes = PagePlanes::Red(vec![r.clone()]),
+                (PagePlane::Gray(g), planes) => *planes = PagePlanes::Gray(vec![g.clone()]),
+            }
+        }
+        lock(&self.state).prints.push((address.to_owned(), printed));
         control.set_progress(pages_printed, pages_printed);
         Ok(PrintReport {
             pages_printed,
@@ -661,11 +696,13 @@ mod tests {
 
     fn job() -> PrintRequest {
         PrintRequest {
-            pages: vec![Bitmap1::new(8, 8)],
+            pages: Arc::new(labely_core::services::MemoryPages::new(
+                vec![Bitmap1::new(8, 8)],
+                PagePlanes::None,
+            )),
             copies: 2,
             density: 3,
             media: MediaType::Gap,
-            planes: labely_core::services::PagePlanes::None,
             cut: None,
         }
     }
