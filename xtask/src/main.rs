@@ -553,6 +553,89 @@ const fn default_formats() -> &'static str {
     }
 }
 
+/// The architecture in the name of cargo-packager's `AppRun-<arch>` download.
+#[cfg(unix)]
+fn apprun_arch(arch: &str) -> &str {
+    match arch {
+        "x86" => "i686",
+        "arm" => "armhf",
+        other => other,
+    }
+}
+
+/// Where cargo-packager keeps the tools it downloads on Linux: `.cargo-packager` in the XDG
+/// cache directory. A relative `XDG_CACHE_HOME` is ignored, as the `dirs` crate does.
+#[cfg(unix)]
+fn packager_tools_dir(
+    xdg_cache_home: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+) -> Option<std::path::PathBuf> {
+    let cache = xdg_cache_home
+        .map(std::path::PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .or_else(|| {
+            home.filter(|home| !home.is_empty())
+                .map(|home| std::path::PathBuf::from(home).join(".cache"))
+        })?;
+    Some(cache.join(".cargo-packager"))
+}
+
+/// Whether a `--formats` list of cargo-packager builds the AppImage.
+#[cfg(unix)]
+fn builds_appimage(formats: &str) -> bool {
+    formats
+        .split(',')
+        .any(|format| matches!(format.trim(), "appimage" | "all" | "default"))
+}
+
+/// Puts `AppRun-<arch>` into cargo-packager's tools directory with mode 0755.
+///
+/// cargo-packager 0.11.8 downloads the file only when it is missing and gives it mode 0764.
+/// Its script copies the file into the AppDir, where it arrives as 0744, and appimagetool
+/// refuses an `AppRun` below 0755. So the file is put there first, with `fetch` when it is
+/// missing, and gets the mode the copy needs.
+#[cfg(unix)]
+fn ensure_apprun(
+    tools_dir: &std::path::Path,
+    arch: &str,
+    fetch: impl FnOnce(&str, &std::path::Path) -> Result<()>,
+) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tools_dir.join("AppImage");
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let name = format!("AppRun-{}", apprun_arch(arch));
+    let path = dir.join(&name);
+    if !path.exists() {
+        // A partial download must not be taken for the file.
+        let partial = dir.join(format!("{name}.partial"));
+        fetch(&name, &partial)?;
+        std::fs::rename(&partial, &path)
+            .with_context(|| format!("moving {} into place", path.display()))?;
+    }
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+        .with_context(|| format!("setting the mode of {}", path.display()))
+}
+
+/// Downloads cargo-packager's `AppRun` (the URL is the one cargo-packager 0.11.8 uses).
+#[cfg(unix)]
+fn fetch_apprun(name: &str, to: &std::path::Path) -> Result<()> {
+    let url = format!(
+        "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/{name}"
+    );
+    eprintln!("$ curl -fsSL --retry 3 -o {} {url}", to.display());
+    let status = Command::new("curl")
+        .args(["-fsSL", "--retry", "3", "-o"])
+        .arg(to)
+        .arg(&url)
+        .status()
+        .context("running curl")?;
+    if !status.success() {
+        bail!("downloading {url} failed");
+    }
+    Ok(())
+}
+
 /// Builds the studio and packages it with cargo-packager (ADR-0038): `.app` and `.dmg` on
 /// macOS, MSI on Windows, AppImage and deb on Linux. `formats` replaces that list.
 ///
@@ -581,6 +664,13 @@ fn package(formats: Option<String>) -> Result<()> {
     cmd.current_dir(&repo)
         .args(["packager", "--config", &config.to_string()]);
     let formats = formats.as_deref().unwrap_or(default_formats());
+    #[cfg(unix)]
+    if cfg!(target_os = "linux") && builds_appimage(formats) {
+        let tools_dir =
+            packager_tools_dir(std::env::var_os("XDG_CACHE_HOME"), std::env::var_os("HOME"))
+                .context("finding the cache directory of cargo-packager")?;
+        ensure_apprun(&tools_dir, std::env::consts::ARCH, fetch_apprun)?;
+    }
     cmd.args(["--formats", formats]);
     eprintln!("$ cargo packager --config <packager.json> --formats {formats}");
     let status = cmd.status().context(
@@ -731,6 +821,72 @@ mod tests {
             versions.iter().all(|line| *line == expected),
             "{versions:?}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn packager_tools_dir_follows_the_xdg_cache_directory() {
+        let dir = |xdg: Option<&str>, home: Option<&str>| {
+            packager_tools_dir(xdg.map(Into::into), home.map(Into::into))
+        };
+        let path = |p: &str| Some(std::path::PathBuf::from(p));
+        assert_eq!(dir(Some("/c"), Some("/h")), path("/c/.cargo-packager"));
+        assert_eq!(dir(None, Some("/h")), path("/h/.cache/.cargo-packager"));
+        assert_eq!(
+            dir(Some("rel"), Some("/h")),
+            path("/h/.cache/.cargo-packager")
+        );
+        assert_eq!(dir(None, None), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn builds_appimage_reads_the_formats_list() {
+        assert!(builds_appimage("appimage,deb"));
+        assert!(builds_appimage("deb, appimage"));
+        assert!(builds_appimage("all"));
+        assert!(!builds_appimage("deb"));
+        assert!(!builds_appimage("app,dmg"));
+    }
+
+    /// appimagetool refuses an `AppRun` below mode 0755 (#171).
+    #[cfg(unix)]
+    #[test]
+    fn ensure_apprun_leaves_an_executable_file() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tools =
+            std::env::temp_dir().join(format!("labely-xtask-apprun-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tools);
+        let mode = |path: &std::path::Path| -> Result<u32> {
+            Ok(std::fs::metadata(path)?.permissions().mode() & 0o777)
+        };
+
+        // Missing: fetched, under the name cargo-packager looks for.
+        ensure_apprun(&tools, "x86", |name, to| {
+            assert_eq!(name, "AppRun-i686");
+            std::fs::write(to, "fetched")?;
+            Ok(())
+        })?;
+        let apprun = tools.join("AppImage/AppRun-i686");
+        assert_eq!(std::fs::read_to_string(&apprun)?, "fetched");
+        assert_eq!(mode(&apprun)?, 0o755);
+        assert!(!tools.join("AppImage/AppRun-i686.partial").exists());
+
+        // Already there with cargo-packager's mode: kept, and made executable for all.
+        let cached = tools.join("AppImage/AppRun-aarch64");
+        std::fs::write(&cached, "cached")?;
+        std::fs::set_permissions(&cached, std::fs::Permissions::from_mode(0o764))?;
+        ensure_apprun(&tools, "aarch64", |_, _| bail!("must not fetch"))?;
+        assert_eq!(std::fs::read_to_string(&cached)?, "cached");
+        assert_eq!(mode(&cached)?, 0o755);
+
+        // A failed fetch leaves no file behind.
+        assert!(ensure_apprun(&tools, "arm", |_, _| bail!("offline")).is_err());
+        assert!(!tools.join("AppImage/AppRun-armhf").exists());
+
+        std::fs::remove_dir_all(&tools)?;
+        Ok(())
     }
 
     #[test]
