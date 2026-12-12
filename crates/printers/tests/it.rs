@@ -220,6 +220,164 @@ fn cancel_ends_the_wait_for_a_busy_print_end() {
     assert_eq!(log.commands.iter().filter(|c| **c == 0xF3).count(), 2);
 }
 
+// ---- Error paths of a job, on the simulator's knobs (issue #102; protocol.md §5.4) ----
+
+/// Wait until the simulator has received `count` requests with command `cmd`.
+fn wait_for_commands(sim: &Simulator, cmd: u8, count: usize) {
+    while sim.log().commands.iter().filter(|c| **c == cmd).count() < count {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+// An error in place of the PageEnd reply of page 2 (protocol.md §1, §13): the job stops
+// there, the cleanup leaves the printer idle and the next job prints.
+#[test]
+fn an_error_at_a_later_page_stops_the_job_there() {
+    let mut cfg = SimConfig::b21_pro();
+    cfg.fail_page_end = Some(2);
+    cfg.fail_page = 2;
+    let (sim, mut drv) = connect_sim(cfg);
+    let (pages, job) = Watched::job(3, None, None);
+    let control = JobControl::new();
+    let err = drv.print(&job, &control).unwrap_err();
+    assert!(
+        matches!(&err, DeviceError::Printer { message, .. } if message == "NoPaper"),
+        "{err:?}"
+    );
+    // Page 1 came out, page 2 was refused and page 3 never asked for.
+    assert_eq!((pages.asked(), sim.log().pages.len()), (vec![0, 1], 1));
+    assert_eq!(control.progress().1, 3);
+
+    // A one-page job does not reach the failing page.
+    let report = drv.print(&small_job(), &JobControl::new()).unwrap();
+    assert_eq!(report.pages_printed, 1);
+    let log = sim.log();
+    assert_eq!(log.pages.len(), 2);
+    // Cleanup is PrintEnd and the one-way heartbeat; the next job starts with SetLabelType.
+    assert_eq!(after_first_print_end(&log.commands), [0xDC, 0x23]);
+}
+
+// The error byte of the 10-byte PrintStatus reply (protocol.md §2, A3 row) ends the wait
+// for the pages, and the cleanup leaves the printer ready for the next command.
+#[test]
+fn an_error_in_the_print_status_ends_the_wait() {
+    let mut cfg = SimConfig::b21_pro();
+    cfg.status_error = Some((1, 7));
+    let (sim, mut drv) = connect_sim(cfg);
+    let started = std::time::Instant::now();
+    let err = drv.print(&small_job(), &JobControl::new()).unwrap_err();
+    assert!(
+        matches!(&err, DeviceError::Printer { message, .. } if message == "Overheat"),
+        "{err:?}"
+    );
+    // Not the stall time-out.
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(sim.log().pages.len(), 1);
+
+    assert_eq!(drv.status().unwrap().battery_percent, Some(100));
+    // Cleanup is PrintEnd and the one-way heartbeat; the status heartbeat comes after it.
+    assert_eq!(after_first_print_end(&sim.log().commands), [0xDC, 0xDC]);
+}
+
+// A cancel while the driver polls PrintStatus for a page that is still printing
+// (protocol.md §5.4): the wait ends at the next poll and the printer is left idle.
+#[test]
+fn cancel_ends_the_wait_for_the_pages() {
+    let mut cfg = SimConfig::b21_pro();
+    // The page never finishes within the test.
+    cfg.page_polls = u16::MAX;
+    let (sim, mut drv) = connect_sim(cfg);
+    let control = JobControl::new();
+    let started = std::time::Instant::now();
+    let result = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            // The first PrintStatus is the one-way packet before the page; the second is
+            // a poll after its PageEnd.
+            wait_for_commands(&sim, 0xA3, 2);
+            control.cancel();
+        });
+        drv.print(&small_job(), &control)
+    });
+    assert_eq!(result.unwrap_err(), DeviceError::Cancelled);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    let log = sim.log();
+    // The page was sent whole before the cancel; the cleanup sends one PrintEnd.
+    assert_eq!(log.pages.len(), 1);
+    assert_eq!(log.commands.iter().filter(|c| **c == 0xF3).count(), 1);
+    assert_eq!(drv.status().unwrap().battery_percent, Some(100));
+    // Cleanup is PrintEnd and the one-way heartbeat; the status heartbeat comes after it.
+    assert_eq!(after_first_print_end(&sim.log().commands), [0xDC, 0xDC]);
+}
+
+// A link that drops in the middle of a job is reported as such, at once: the cleanup cannot
+// reach the printer and does not wait for it.
+#[test]
+fn a_link_that_drops_during_a_job_is_reported_as_disconnected() {
+    let (sim, mut drv) = connect_sim(SimConfig::b21_pro());
+    // SetLabelType, SetDensity, PrintStart, the one-way PrintStatus and SetPageSize.
+    sim.set_drop_after(Some(5));
+    let started = std::time::Instant::now();
+    let err = drv.print(&small_job(), &JobControl::new()).unwrap_err();
+    assert_eq!(err, DeviceError::Disconnected);
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    let log = sim.log();
+    assert!(log.pages.is_empty());
+    assert_eq!(log.commands.last(), Some(&0x13));
+    assert!(
+        !log.commands.contains(&0xF3),
+        "nothing arrives after the drop"
+    );
+    assert_eq!(drv.status().unwrap_err(), DeviceError::Disconnected);
+}
+
+#[test]
+fn a_link_that_drops_during_the_handshake_fails_the_connect() {
+    let mut cfg = SimConfig::b21_pro();
+    // Connect and the status data; the model id request finds the link down.
+    cfg.drop_after = Some(2);
+    let (sim, transport) = Simulator::start(cfg);
+    let mut drv = NiimbotDriver::new(Box::new(transport));
+    assert_eq!(drv.connect().unwrap_err(), DeviceError::Disconnected);
+    assert_eq!(sim.log().commands, [0xC1, 0xA5]);
+}
+
+// The same through the hub and the native BLE path: the job fails as disconnected and the
+// hub drops the connection, so the printer can be connected again (issue #73).
+#[test]
+fn hub_evicts_a_connection_whose_link_dropped_during_a_job() {
+    use labely_printers::sim::SimBleHost;
+    let host = std::sync::Arc::new(SimBleHost::b21_pro());
+    let hub = Hub::new().with_native_ble(host.clone());
+    let address = "ble:SIM-B21";
+    hub.connect(address).unwrap();
+    // No two rows alike: with the BLE packet gap the page takes about a second to send.
+    let mut page = Bitmap1::new(96, 96);
+    for i in 0..96 {
+        page.set(i, i, true);
+    }
+    let job = PrintRequest {
+        pages: Arc::new(MemoryPages::new(vec![page], PagePlanes::None)),
+        ..small_job()
+    };
+    let result = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            // Drop the link once the rows are on their way.
+            while !host.log().is_some_and(|l| l.commands.contains(&0x85)) {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            host.drop_link();
+        });
+        hub.print(address, job, &JobControl::new())
+    });
+    assert_eq!(result.unwrap_err(), DeviceError::Disconnected);
+    assert!(hub.connected().is_empty());
+    assert!(host.log().unwrap().pages.is_empty());
+    assert!(hub.connect(address).unwrap().connected);
+    assert_eq!(host.links_opened(), 2);
+    hub.status(address).unwrap();
+    hub.disconnect(address).unwrap();
+}
+
 #[test]
 fn hub_fake_printer_writes_png() {
     let dir = tempfile::tempdir().unwrap();
