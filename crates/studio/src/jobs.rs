@@ -24,27 +24,40 @@ fn state_key(s: JobState) -> &'static str {
 /// Report jobs that finished since the last frame in the status bar; keep repainting while
 /// the queue is busy so progress moves. A job that finished before any frame saw it is
 /// reported too: the queue starts empty, so a job seen for the first time is a new one.
+/// When several finish in one frame a failure wins over a success, so it is not overwritten.
+/// A finished job is a new history entry, so the history page is refreshed as well.
 pub fn watch(app: &mut LabelyApp, ctx: &egui::Context) {
     let jobs = app.session.jobs().list();
+    let mut finished = false;
+    let mut done = None;
+    let mut failed = None;
     for j in &jobs {
         let before = app.ui.jobs_seen.insert(j.id.clone(), j.state);
         if before == Some(j.state) || !j.state.is_finished() {
             continue;
         }
+        finished = true;
         match j.state {
             JobState::Done => {
-                let text = app
-                    .i18n
-                    .t_args("status-job-done", &[("name", Arg::Str(&j.doc_name))]);
-                app.set_status(text, false);
+                done = Some(
+                    app.i18n
+                        .t_args("status-job-done", &[("name", Arg::Str(&j.doc_name))]),
+                );
             }
             JobState::Failed => {
                 let why = j.error.as_ref().map_or("", |e| e.message.as_str());
-                let text = format!("{}: {why}", app.i18n.t("job-failed"));
-                app.set_status(text, true);
+                failed = Some(format!("{}: {why}", app.i18n.t("job-failed")));
             }
             _ => {}
         }
+    }
+    if let Some(text) = failed {
+        app.set_status(text, true);
+    } else if let Some(text) = done {
+        app.set_status(text, false);
+    }
+    if finished {
+        refresh_history(app);
     }
     app.ui
         .jobs_seen
@@ -144,6 +157,20 @@ impl HistoryView {
             total: r["total"].as_u64().unwrap_or(0),
             query: String::new(),
         }
+    }
+}
+
+/// Bring the history page up to date after a job finished. The open page is reloaded with its
+/// search kept; a page that is not showing is dropped and loads again when it is opened.
+fn refresh_history(app: &mut LabelyApp) {
+    let showing = app.ui.home && app.ui.home_page == crate::home::Page::History;
+    let Some(old) = app.ui.history.take() else {
+        return;
+    };
+    if showing {
+        let mut view = HistoryView::load(app);
+        view.query = old.query;
+        app.ui.history = Some(view);
     }
 }
 
