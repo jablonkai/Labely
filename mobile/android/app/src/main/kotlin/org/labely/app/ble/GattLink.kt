@@ -1,34 +1,92 @@
 package org.labely.app.ble
 
-import android.annotation.SuppressLint
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothGatt
-import android.bluetooth.BluetoothGattCallback
-import android.bluetooth.BluetoothGattCharacteristic
-import android.bluetooth.BluetoothGattDescriptor
-import android.bluetooth.BluetoothProfile
-import android.bluetooth.BluetoothStatusCodes
-import android.content.Context
-import android.os.Build
-import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import org.labely.ffi.BleException
-import org.labely.ffi.BleNotifySink
 import org.labely.ffi.NativeBleLink
+
+/**
+ * The Android GATT calls [GattLink] makes, so its state machine runs on the JVM against a fake
+ * (#153). [AndroidGattPort] forwards them to `BluetoothGatt`. A call that starts an operation
+ * returns whether it started; its result arrives on [GattEvents].
+ */
+internal interface GattPort {
+    val address: String
+
+    /** The advertised name, if Android knows one. */
+    fun name(): String?
+
+    /** `connectGatt`; false when Android gives no GATT client. */
+    fun connect(events: GattEvents): Boolean
+
+    fun discoverServices(): Boolean
+
+    /** Pick the printer characteristic from the discovered services; false when there is none. */
+    fun selectCharacteristic(): Boolean
+
+    fun requestMtu(mtu: Int): Boolean
+
+    /** Route the characteristic's notifications to this client (a local call, no callback). */
+    fun setNotification(): Boolean
+
+    /** Whether the characteristic has a Client Characteristic Configuration descriptor. */
+    fun hasCccd(): Boolean
+
+    /** Write the CCCD to enable notifications, or indications when it cannot notify. */
+    fun writeCccd(): Boolean
+
+    /** Start a write-without-response; null while the controller's buffer is full. */
+    fun write(bytes: ByteArray): Boolean?
+
+    fun disconnect()
+
+    fun close()
+}
+
+/** The GATT callbacks [GattLink] reacts to; `status` is a raw GATT status, 0 for success. */
+internal interface GattEvents {
+    fun onConnected(status: Int)
+
+    fun onDisconnected()
+
+    fun onServicesDiscovered(status: Int)
+
+    fun onMtuChanged(mtu: Int, status: Int)
+
+    fun onDescriptorWrite(status: Int)
+
+    fun onCharacteristicWrite(status: Int)
+
+    fun onNotification(value: ByteArray)
+}
+
+/** Where a link delivers notifications and a dropped connection: the engine's `BleNotifySink`. */
+internal interface GattSink {
+    fun push(bytes: ByteArray)
+
+    fun disconnected()
+}
+
+/** How long [GattLink] waits; tests shorten it instead of sleeping. */
+internal class GattTiming(
+    val connectMs: Long = 15_000L,
+    val opMs: Long = 5_000L,
+    val busyRetries: Int = 200,
+    val busyWaitMs: Long = 5L,
+)
 
 /**
  * One connected printer. Android allows one outstanding GATT operation per connection, so every
  * operation goes through [op]: it holds the queue lock, starts the operation and blocks until
  * its callback arrives (ADR-0027).
  */
-@SuppressLint("MissingPermission") // AndroidBle checked before connecting; guard() maps a revoked one.
 internal class GattLink private constructor(
-    private val device: BluetoothDevice,
-    private val sink: BleNotifySink,
-) : NativeBleLink {
+    private val port: GattPort,
+    private val sink: GattSink,
+    private val timing: GattTiming,
+) : NativeBleLink, GattEvents {
     private enum class Op { CONNECT, DISCOVER, MTU, DESCRIPTOR, WRITE }
 
     private class Pending(val op: Op) {
@@ -41,7 +99,8 @@ internal class GattLink private constructor(
 
     @Volatile private var pending: Pending? = null
 
-    @Volatile private var gatt: BluetoothGatt? = null
+    /** Set once `connectGatt` gave a GATT client: there is something to write to and to close. */
+    @Volatile private var connecting = false
 
     @Volatile private var payload = DEFAULT_PAYLOAD
 
@@ -49,42 +108,30 @@ internal class GattLink private constructor(
 
     @Volatile private var closed = false
 
-    private lateinit var characteristic: BluetoothGattCharacteristic
+    override fun onConnected(status: Int) = complete(Op.CONNECT, status)
 
-    private val callback = object : BluetoothGattCallback() {
-        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-            if (newState == BluetoothProfile.STATE_CONNECTED) {
-                complete(Op.CONNECT, status)
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                pending?.let { it.status = STATUS_DISCONNECTED; it.done.countDown() }
-                val notify = opened && !closed
-                closed = true
-                runCatching { guard { g.close() } }
-                if (notify) sink.disconnected()
-            }
-        }
+    override fun onDisconnected() {
+        pending?.let { it.status = STATUS_DISCONNECTED; it.done.countDown() }
+        val notify = opened && !closed
+        closed = true
+        runCatching { guard { port.close() } }
+        if (notify) sink.disconnected()
+    }
 
-        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) = complete(Op.DISCOVER, status)
+    override fun onServicesDiscovered(status: Int) = complete(Op.DISCOVER, status)
 
-        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
-            if (status == BluetoothGatt.GATT_SUCCESS) payload = mtu - ATT_HEADER
-            complete(Op.MTU, status)
-        }
+    override fun onMtuChanged(mtu: Int, status: Int) {
+        if (status == GATT_SUCCESS) payload = mtu - ATT_HEADER
+        complete(Op.MTU, status)
+    }
 
-        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) =
-            complete(Op.DESCRIPTOR, status)
+    override fun onDescriptorWrite(status: Int) = complete(Op.DESCRIPTOR, status)
 
-        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) =
-            complete(Op.WRITE, status)
+    override fun onCharacteristicWrite(status: Int) = complete(Op.WRITE, status)
 
-        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) =
-            sink.push(value)
-
-        @Deprecated("Called instead of the three-argument overload before API 33")
-        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
-            @Suppress("DEPRECATION")
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) sink.push(c.value ?: return)
-        }
+    override fun onNotification(value: ByteArray) {
+        // A notification still in flight when the link closes is not the engine's any more.
+        if (!closed) sink.push(value)
     }
 
     private fun complete(op: Op, status: Int) {
@@ -111,108 +158,78 @@ internal class GattLink private constructor(
         }
     }
 
-    private fun open(context: Context) {
-        val connected = op(Op.CONNECT, CONNECT_TIMEOUT_MS) {
-            gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
-            gatt != null
+    private fun open() {
+        val connected = op(Op.CONNECT, timing.connectMs) {
+            connecting = port.connect(this)
+            connecting
         }
-        val g = gatt ?: throw BleException.Failed("connectGatt returned null")
-        if (connected != BluetoothGatt.GATT_SUCCESS) throw BleException.Failed("connect failed with GATT status $connected")
-        check(op(Op.DISCOVER, OP_TIMEOUT_MS) { g.discoverServices() }, "service discovery")
-        characteristic = Gatt.pick(g.services)
-            ?: throw BleException.NotFound("${device.address} has no NIIMBOT printer service")
+        if (connected != GATT_SUCCESS) throw BleException.Failed("connect failed with GATT status $connected")
+        check(op(Op.DISCOVER, timing.opMs) { port.discoverServices() }, "service discovery")
+        if (!port.selectCharacteristic()) {
+            throw BleException.NotFound("${port.address} has no NIIMBOT printer service")
+        }
         // A larger MTU is an optimisation: on failure the default 20-byte payload stays.
-        runCatching { op(Op.MTU, OP_TIMEOUT_MS) { g.requestMtu(REQUESTED_MTU) } }
-        enableNotifications(g)
+        runCatching { op(Op.MTU, timing.opMs) { port.requestMtu(REQUESTED_MTU) } }
+        enableNotifications()
         opened = true
     }
 
-    private fun enableNotifications(g: BluetoothGatt) {
-        val c = characteristic
-        if (!g.setCharacteristicNotification(c, true)) throw BleException.Failed("could not enable notifications")
-        val cccd = c.getDescriptor(UUID.fromString(Gatt.CCCD)) ?: return
-        val value =
-            if (c.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) {
-                BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-            } else {
-                BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-            }
-        val status = op(Op.DESCRIPTOR, OP_TIMEOUT_MS) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                g.writeDescriptor(cccd, value) == BluetoothStatusCodes.SUCCESS
-            } else {
-                @Suppress("DEPRECATION")
-                cccd.value = value
-                @Suppress("DEPRECATION")
-                g.writeDescriptor(cccd)
-            }
-        }
-        check(status, "enabling notifications")
+    private fun enableNotifications() {
+        if (!port.setNotification()) throw BleException.Failed("could not enable notifications")
+        if (!port.hasCccd()) return
+        check(op(Op.DESCRIPTOR, timing.opMs) { port.writeCccd() }, "enabling notifications")
     }
 
     override fun write(bytes: ByteArray) {
-        val g = gatt ?: throw BleException.NotFound("printer disconnected")
-        val status = op(Op.WRITE, OP_TIMEOUT_MS) { startWrite(g, bytes) }
+        if (!connecting) throw BleException.NotFound("printer disconnected")
+        val status = op(Op.WRITE, timing.opMs) { startWrite(bytes) }
         check(status, "write")
     }
 
     /** Start a write-without-response, retrying while the controller's buffer is full. */
-    private fun startWrite(g: BluetoothGatt, bytes: ByteArray): Boolean {
-        repeat(BUSY_RETRIES) {
-            val started =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    val code = g.writeCharacteristic(characteristic, bytes, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
-                    if (code == BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY) null else code == BluetoothStatusCodes.SUCCESS
-                } else {
-                    @Suppress("DEPRECATION")
-                    characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-                    @Suppress("DEPRECATION")
-                    characteristic.value = bytes
-                    @Suppress("DEPRECATION")
-                    if (g.writeCharacteristic(characteristic)) true else null
-                }
+    private fun startWrite(bytes: ByteArray): Boolean {
+        repeat(timing.busyRetries) {
+            val started = port.write(bytes)
             if (started != null) return started
-            Thread.sleep(BUSY_WAIT_MS)
+            Thread.sleep(timing.busyWaitMs)
         }
         return false
     }
 
     override fun mtu(): UInt = payload.coerceAtLeast(DEFAULT_PAYLOAD).toUInt()
 
-    override fun name(): String = runCatching { guard { device.name } }.getOrNull() ?: device.address
+    override fun name(): String = runCatching { guard { port.name() } }.getOrNull() ?: port.address
 
     override fun disconnect() {
         closed = true
-        val g = gatt ?: return
+        if (!connecting) return
         runCatching {
             guard {
-                g.disconnect()
-                g.close()
+                port.disconnect()
+                port.close()
             }
         }
         pending?.let { it.status = STATUS_DISCONNECTED; it.done.countDown() }
     }
 
     private fun check(status: Int, what: String) {
-        if (status != BluetoothGatt.GATT_SUCCESS) throw BleException.Failed("$what failed with GATT status $status")
+        if (status != GATT_SUCCESS) throw BleException.Failed("$what failed with GATT status $status")
     }
 
     companion object {
+        /** `BluetoothGatt.GATT_SUCCESS`. */
+        const val GATT_SUCCESS = 0
         private const val STATUS_UNSET = Int.MIN_VALUE
         private const val STATUS_DISCONNECTED = Int.MIN_VALUE + 1
         private const val ATT_HEADER = 3
         private const val DEFAULT_PAYLOAD = 20
         private const val REQUESTED_MTU = 247
-        private const val CONNECT_TIMEOUT_MS = 15_000L
-        private const val OP_TIMEOUT_MS = 5_000L
-        private const val BUSY_RETRIES = 200
-        private const val BUSY_WAIT_MS = 5L
 
         /** Connect, find the printer characteristic, raise the MTU and subscribe. */
-        fun open(context: Context, device: BluetoothDevice, sink: BleNotifySink): GattLink {
-            val link = GattLink(device, sink)
+        fun open(port: GattPort, sink: GattSink, timing: GattTiming = GattTiming()): GattLink {
+            val link = GattLink(port, sink, timing)
             try {
-                link.open(context)
+                link.open()
             } catch (e: Throwable) {
                 link.disconnect()
                 throw e

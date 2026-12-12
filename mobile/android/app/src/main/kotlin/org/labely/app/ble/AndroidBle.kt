@@ -86,7 +86,12 @@ class AndroidBle(context: Context) : NativeBle {
         val adapter = enabledAdapter()
         if (!BluetoothAdapter.checkBluetoothAddress(id)) throw BleException.NotFound("not a Bluetooth address: $id")
         val device = guard { adapter.getRemoteDevice(id) }
-        return guard { GattLink.open(context, device, sink) }
+        val notify = object : GattSink {
+            override fun push(bytes: ByteArray) = sink.push(bytes)
+
+            override fun disconnected() = sink.disconnected()
+        }
+        return guard { GattLink.open(AndroidGattPort(context, device), notify) }
     }
 
     private fun enabledAdapter(): BluetoothAdapter {
