@@ -1,0 +1,21 @@
+# The RustSec advisory check, on its own schedule. A new advisory shows up here within a day,
+# also when nothing is pushed, and not as a red check on an unrelated pull request. The `deny`
+# job in ci.yml checks licences, bans and sources on every push and pull request.
+name: Advisories
+
+on:
+  schedule:
+    - cron: "23 5 * * *" # daily, 05:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories
