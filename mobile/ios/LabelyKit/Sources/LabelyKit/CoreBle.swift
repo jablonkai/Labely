@@ -30,6 +30,16 @@ public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unch
         super.init()
     }
 
+    /// Why Bluetooth cannot be used now, or nil when it can (or is not known yet): the cause
+    /// of a `device_unavailable` (#101). Never asks for the permission.
+    public var problem: BluetoothProblem? {
+        switch CBManager.authorization {
+        case .denied, .restricted: return .denied
+        default: break
+        }
+        return queue.sync { central?.state } == .poweredOff ? .off : nil
+    }
+
     // MARK: NativeBle
 
     public func scan(timeoutMs: UInt64, namePrefixes: [String]) throws -> [BleDevice] {

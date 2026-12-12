@@ -114,7 +114,7 @@ private struct ConnectTips: View {
                     IconTile(.warn, tint: Palette.amber, fill: Palette.amberTint)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L("connect_failed", failure.name.isEmpty ? failure.address : failure.name)).style(.bodyStrong.with(size: 16))
-                        Text(failure.message).style(.caption).fixedSize(horizontal: false, vertical: true)
+                        Text(L(failure.error)).style(.caption).fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     IconButton(.close, size: 34, label: L("cancel")) { state.dismissConnectFailure() }

@@ -79,11 +79,13 @@ enum Shared {
         #else
             let debug = false
         #endif
+        let ble = CoreBle()
         let state = AppState(
-            engine: Engine(dataDir: support.path, ble: CoreBle()),
+            engine: Engine(dataDir: support.path, ble: ble),
             labelsDir: support.appendingPathComponent("labels", isDirectory: true),
             debug: debug
         )
+        state.bluetoothProblem = { ble.problem }
         state.newLabelName = L("new_label_name")
         state.start()
         return state
@@ -222,6 +224,7 @@ private struct Toast: View {
     private func text(_ n: Notice) -> String {
         switch n {
         case .text(let t): t
+        case .failure(let e): L(e)
         case .printerLost: L("printer_lost")
         case .calibrated: L("calibrated")
         }

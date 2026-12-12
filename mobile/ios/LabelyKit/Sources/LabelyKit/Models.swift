@@ -398,7 +398,7 @@ public struct PrintJob: Sendable, Equatable, Identifiable {
     public let docName: String
     public let pagesDone: Int
     public let pagesTotal: Int
-    public let error: String?
+    public let error: ErrorText?
 
     public var finished: Bool { Engine.finished.contains(state) }
 
@@ -412,7 +412,7 @@ public struct PrintJob: Sendable, Equatable, Identifiable {
         return PrintJob(
             id: id, state: j["state"]?.string ?? "", address: j["address"]?.string ?? "",
             docName: j["doc_name"]?.string ?? "", pagesDone: j["pages_done"]?.int ?? 0,
-            pagesTotal: j["pages_total"]?.int ?? 0, error: j["error"]?["message"]?.string
+            pagesTotal: j["pages_total"]?.int ?? 0, error: ErrorText(job: j["error"])
         )
     }
 }

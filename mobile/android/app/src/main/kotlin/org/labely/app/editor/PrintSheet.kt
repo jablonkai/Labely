@@ -272,7 +272,7 @@ private fun CheckBanner(ed: EditorState, copies: Int) {
     val p = ed.progress
     when {
         p?.state == "done" -> Banner(stringResource(R.string.print_done), ok = true, pluralStringResource(R.plurals.labels, p.done, p.done))
-        p != null && p.finished -> Banner(stringResource(R.string.print_failed, p.error ?: p.state), ok = false)
+        p != null && p.finished -> Banner(stringResource(R.string.print_failed, p.error?.text() ?: p.state), ok = false)
         else -> {
             val issues = ed.issues ?: return
             val first = issues.firstOrNull { it.severity == "error" } ?: issues.firstOrNull { it.severity == "warning" }

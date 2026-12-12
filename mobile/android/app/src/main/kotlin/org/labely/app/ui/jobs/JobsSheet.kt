@@ -62,7 +62,7 @@ fun JobsSheet(app: AppState, onDismiss: () -> Unit) {
                 val (name, icon, colours) = jobState(job.state)
                 ListRow(
                     job.docName.ifEmpty { job.id },
-                    listOfNotNull(name, stringResource(R.string.job_pages, job.pagesDone, job.pagesTotal), job.error).joinToString(" · "),
+                    listOfNotNull(name, stringResource(R.string.job_pages, job.pagesDone, job.pagesTotal), job.error?.text()).joinToString(" · "),
                     leading = { IconTile(icon, colours.first, colours.second) },
                 ) {
                     if (!job.finished) {

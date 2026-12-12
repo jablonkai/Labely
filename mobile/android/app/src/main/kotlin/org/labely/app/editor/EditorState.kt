@@ -20,12 +20,13 @@ import org.labely.app.engine.CommandFailure
 import org.labely.app.engine.DataPage
 import org.labely.app.engine.Doc
 import org.labely.app.engine.Element
+import org.labely.app.engine.ErrorText
 import org.labely.app.engine.Issue
 import org.labely.app.engine.json
 import org.labely.app.engine.objects
 
 /** Print progress of the editor's document. */
-data class PrintProgress(val done: Int, val total: Int, val state: String, val error: String?) {
+data class PrintProgress(val done: Int, val total: Int, val state: String, val error: ErrorText?) {
     val finished: Boolean get() = state == "done" || state == "failed" || state == "cancelled"
 }
 
@@ -720,7 +721,7 @@ class EditorState(val app: AppState, val docId: String) {
         jobId = null
         progress = PrintProgress(0, total, "queued", null)
         printJob = app.scope.launch {
-            app.report {
+            app.report(printer.address) {
                 try {
                     val r = engine.call(
                         "print.submit",
@@ -741,13 +742,13 @@ class EditorState(val app: AppState, val docId: String) {
                             done = j.optInt("pages_done"),
                             total = j.optInt("pages_total", total),
                             state = j.optString("state"),
-                            error = j.optJSONObject("error")?.optString("message"),
+                            error = ErrorText.of(j.optJSONObject("error")),
                         )
                         progress = p
                         p.finished
                     }
                 } catch (e: Exception) {
-                    progress = PrintProgress(0, total, "failed", e.message)
+                    progress = PrintProgress(0, total, "failed", app.errorText(e, printer.address))
                     throw e
                 }
                 app.refreshHistory()

@@ -7,7 +7,7 @@ public struct PrintProgress: Sendable, Equatable {
     public let done: Int
     public let total: Int
     public let state: String
-    public let error: String?
+    public let error: ErrorText?
 
     public var finished: Bool { Engine.finished.contains(state) }
 }
@@ -282,7 +282,7 @@ public final class EditorState: Identifiable {
         let total = labelCount(o) ?? 0
         progress = PrintProgress(done: 0, total: total, state: "queued", error: nil)
         let task = Task {
-            await app.report {
+            await app.report(address: printer.address) {
                 do {
                     let r = try await engine.call("print.submit", [
                         "doc_id": JSON(docId), "address": JSON(printer.address), "copies": JSON(o.copies),
@@ -305,7 +305,7 @@ public final class EditorState: Identifiable {
                             done: j["pages_done"]?.int ?? 0,
                             total: j["pages_total"]?.int ?? total,
                             state: j["state"]?.string ?? "",
-                            error: j["error"]?["message"]?.string
+                            error: ErrorText(job: j["error"])
                         )
                         progress = p
                         if p.finished { break }
@@ -313,7 +313,7 @@ public final class EditorState: Identifiable {
                     self.jobId = nil
                 } catch {
                     jobId = nil
-                    progress = PrintProgress(done: 0, total: total, state: "failed", error: error.localizedDescription)
+                    progress = PrintProgress(done: 0, total: total, state: "failed", error: app.errorText(error, address: printer.address))
                     throw error
                 }
                 await app.refreshHistory()

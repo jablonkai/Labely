@@ -606,4 +606,19 @@
         <item quantity="one">%1$d elem kijelölve</item>
         <item quantity="other">%1$d elem kijelölve</item>
     </plurals>
+
+    <!-- Errors, by the engine's stable error code (#101) -->
+    <string name="error_unknown_command">Ismeretlen parancs</string>
+    <string name="error_bad_params">Érvénytelen paraméterek</string>
+    <string name="error_disabled">Most nem érhető el</string>
+    <string name="error_no_document">Nincs nyitott dokumentum</string>
+    <string name="error_not_found">Nem található</string>
+    <string name="error_device_unavailable">A nyomtató nem érhető el</string>
+    <string name="error_device_error">Nyomtatóhiba</string>
+    <string name="error_cancelled">Megszakítva</string>
+    <string name="error_forbidden">Nem engedélyezett</string>
+    <string name="error_internal">Belső hiba</string>
+    <string name="error_unknown">Valami hiba történt</string>
+    <string name="error_bluetooth_off">A Bluetooth ki van kapcsolva</string>
+    <string name="error_detail">%1$s: %2$s</string>
 </resources>

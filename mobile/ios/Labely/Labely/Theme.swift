@@ -105,6 +105,13 @@ func L(_ key: String, _ args: any CVarArg...) -> String {
     String(format: NSLocalizedString(key, bundle: AppLanguage.bundle, comment: ""), locale: AppLanguage.locale, arguments: args)
 }
 
+/// The one-line text of a failure: its title by error code, then the engine's detail and the
+/// printer's hint when it has them (#101).
+func L(_ e: ErrorText) -> String {
+    let base = e.detail.map { L(ErrorText.detailFormat, L(e.title), $0) } ?? L(e.title)
+    return e.hint.map { "\(base) · \($0)" } ?? base
+}
+
 /// The app's own UI language, picked in Settings; `nil` follows the system. `L` reads from the
 /// picked language's `.lproj` at once; the system texts (permission prompts, Siri phrases)
 /// follow `AppleLanguages` from the next launch.

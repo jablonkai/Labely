@@ -299,7 +299,7 @@ struct PrintSheet: View {
         } else if let p = ed.progress, p.state == "cancelled" {
             Banner(text: L("print_cancelled", p.done, p.total), ok: false)
         } else if let p = ed.progress, p.finished {
-            Banner(text: L("print_failed", p.error ?? p.state), ok: false)
+            Banner(text: L("print_failed", p.error.map { L($0) } ?? p.state), ok: false)
         } else if let issues = ed.issues {
             if let first = issues.first(where: { $0.severity == "error" }) ?? issues.first(where: { $0.severity == "warning" }) {
                 Banner(text: first.message, ok: false)
@@ -398,7 +398,7 @@ struct JobsSheet: View {
                         if j.state == "printing", j.pagesTotal > 0 {
                             ProgressView(value: Double(j.pagesDone) / Double(j.pagesTotal))
                         }
-                        if let error = j.error, j.state == "failed" { Text(error).style(.caption.with(color: Palette.red)) }
+                        if let error = j.error, j.state == "failed" { Text(L(error)).style(.caption.with(color: Palette.red)) }
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
