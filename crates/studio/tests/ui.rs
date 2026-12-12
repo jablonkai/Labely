@@ -97,6 +97,83 @@ fn new_document_add_text_and_undo() {
     assert_eq!(element_count(&h), 1);
 }
 
+/// Issue #78: behind Home, Templates, Printers, History and Settings the document stays
+/// active, but only the shortcuts that open something act.
+#[test]
+fn home_tab_blocks_editor_shortcuts() {
+    use labely_studio::home::Page;
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 50, "height_mm": 30}));
+    let env = app.run(
+        "element.add_rect",
+        json!({"x_mm": 10, "y_mm": 10, "width_mm": 10, "height_mm": 6}),
+    );
+    let id = env.created[0];
+    let mut h = harness(app);
+    h.run();
+    h.state_mut().select(&[id]);
+    let before = h.state().session.doc(None).unwrap().clone();
+
+    for page in [
+        Page::Home,
+        Page::Templates,
+        Page::Printers,
+        Page::History,
+        Page::Settings,
+    ] {
+        h.state_mut().ui.home = true;
+        h.state_mut().ui.home_page = page;
+        h.run();
+        for key in [Key::Delete, Key::ArrowRight, Key::T, Key::Escape] {
+            h.key_press(key);
+            h.run();
+        }
+        for (mods, key) in [
+            (Modifiers::COMMAND, Key::D),
+            (Modifiers::COMMAND, Key::Z),
+            (Modifiers::COMMAND, Key::W),
+            (Modifiers::COMMAND | Modifiers::SHIFT, Key::S),
+        ] {
+            h.key_press_modifiers(mods, key);
+            h.run();
+        }
+        h.state_mut().select(&[]);
+        h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        h.run();
+        assert!(h.state().selection().is_empty(), "{page:?}: select all ran");
+        h.state_mut().select(&[id]);
+        let doc = h
+            .state()
+            .session
+            .doc(None)
+            .expect("the document stays open");
+        assert_eq!(
+            serde_json::to_value(doc).unwrap(),
+            serde_json::to_value(&before).unwrap(),
+            "{page:?}: the hidden document was edited"
+        );
+        assert!(h.state().ui.dialog.is_none(), "{page:?}");
+        assert!(h.state().ui.home, "{page:?}");
+    }
+
+    // The shortcuts that open something still act on the home tab.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::N);
+    h.run();
+    assert!(
+        h.state().ui.dialog.is_some(),
+        "Cmd+N opens the new label dialog"
+    );
+    h.state_mut().ui.dialog = None;
+    h.run();
+
+    // Back in the editor the shortcuts act again.
+    h.state_mut().ui.home = false;
+    h.run();
+    h.key_press(Key::Delete);
+    h.run();
+    assert_eq!(element_count(&h), 0);
+}
+
 #[test]
 fn menus_are_generated_and_localised() {
     let mut app = LabelyApp::new(

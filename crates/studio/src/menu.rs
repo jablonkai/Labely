@@ -334,7 +334,6 @@ fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
     }
 }
 
-/// Run shortcuts unless a text field has focus.
 /// The language choices of a menu: the system language, then every UI language by its own name.
 pub fn language_items(app: &mut LabelyApp, ui: &mut Ui) {
     let cur = app.lang_choice();
@@ -348,17 +347,26 @@ pub fn language_items(app: &mut LabelyApp, ui: &mut Ui) {
     }
 }
 
+/// The commands whose shortcuts also act while the home tab covers the document.
+const HOME_SHORTCUTS: [&str; 3] = ["doc.new", "doc.open", "template.new"];
+
+/// Run shortcuts unless a text field has focus or a dialog is open. While the editor is not
+/// in front, only [`HOME_SHORTCUTS`] act: the hidden document is not edited.
 pub fn shortcuts(app: &mut LabelyApp, ctx: &Context) {
     if ctx.egui_wants_keyboard_input() || app.ui.dialog.is_some() {
         return;
     }
+    let editing = app.editing();
     // Before the registry loop: Cmd+S would otherwise also match Cmd+Shift+S.
-    if ctx.input_mut(|i| i.consume_shortcut(&SAVE_AS)) {
+    if editing && ctx.input_mut(|i| i.consume_shortcut(&SAVE_AS)) {
         save_as(app);
         return;
     }
     let mut fired = Vec::new();
     for e in Registry::builtin().entries() {
+        if !editing && !HOME_SHORTCUTS.contains(&e.id) {
+            continue;
+        }
         let Some(sc) = e.meta.shortcut.and_then(parse_shortcut) else {
             continue;
         };
@@ -369,7 +377,7 @@ pub fn shortcuts(app: &mut LabelyApp, ctx: &Context) {
     for id in fired {
         invoke(app, id);
     }
-    if app.session.active_doc_id().is_none() {
+    if !editing {
         return;
     }
     if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::A))) {
