@@ -89,7 +89,8 @@ pub struct BatchParams {
     pub steps: Vec<Step>,
     /// All or nothing (default true): any failure restores the state from before the batch,
     /// and success is one undo step. Steps that cannot be rolled back are refused: device
-    /// commands (`print.*`, `device.*`, `job.*` queue control, `paper.detect`), file and
+    /// commands (`print.*`, `device.*`, `job.*` queue control) except the ones that only read
+    /// (`device.list`, `.models`, `.status`, `.settings`, `paper.detect`), file and
     /// library writes (`doc.save`, `export.*`, `template.*`, `paper.*` and `job.history_*`
     /// writes), `doc.open`, `doc.close`, `history.*` and nested batches.
     #[serde(default = "default_true")]

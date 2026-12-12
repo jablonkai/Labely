@@ -100,7 +100,7 @@ impl Command for DeviceList {
     type Output = DevicesOutput;
 
     fn meta() -> CommandMeta {
-        CommandMeta::device("Connected printers", "List currently connected printers.")
+        CommandMeta::device("Connected printers", "List currently connected printers.").read_only()
     }
 
     fn run(ctx: &mut Ctx<'_>, _: crate::command::NoParams) -> Result<DevicesOutput, CommandError> {
@@ -130,6 +130,7 @@ impl Command for DeviceModels {
             "List the printer models Labely knows, with resolution, print width, density range \
              and media. The ids go in a label's printer_model and in `?model=<id>` addresses.",
         )
+        .read_only()
     }
 
     fn run(ctx: &mut Ctx<'_>, _: crate::command::NoParams) -> Result<ModelsOutput, CommandError> {
@@ -222,6 +223,7 @@ impl Command for DeviceStatusCmd {
             "Read battery %, lid, paper presence and RFID paper info (default: the single \
              connected printer).",
         )
+        .read_only()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: AddressParams) -> Result<StatusOutput, CommandError> {
@@ -316,6 +318,7 @@ impl Command for DeviceSettingsCmd {
              sound_power and sound_bluetooth beeps. Settings the printer does not report are \
              left out.",
         )
+        .read_only()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: AddressParams) -> Result<SettingsOutput, CommandError> {

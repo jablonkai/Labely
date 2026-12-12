@@ -126,7 +126,10 @@ fn refused_commands_in_atomic_batch() {
         "paper.delete",
         "paper.link",
         "paper.unlink",
-        "paper.detect",
+        "device.connect",
+        "device.disconnect",
+        "device.set_settings",
+        "device.calibrate",
         "job.cancel",
         "job.pause",
         "job.clear",
@@ -194,7 +197,8 @@ fn atomic_batch_writes_no_file_before_a_failing_step() {
 
 /// Every command a rollback cannot take back is refused in an atomic batch. A new device
 /// command, or a new edit that pushes no undo step, must declare a flag that refuses it
-/// (`side_effects`, `standalone`) or be listed here as changing session state only.
+/// (`side_effects`, `standalone`) or be listed here: as changing session state only, or as
+/// a device command that only reads (#172).
 #[test]
 fn commands_without_rollback_are_refused_in_atomic_batches() {
     use labely_core::CommandKind;
@@ -203,10 +207,64 @@ fn commands_without_rollback_are_refused_in_atomic_batches() {
         let m = e.meta;
         let no_rollback =
             m.kind == CommandKind::Device || (m.kind == CommandKind::Edit && !m.undoable);
-        if no_rollback && !SESSION_ONLY.contains(&e.id) {
+        let allowed = SESSION_ONLY.contains(&e.id) || READ_ONLY_DEVICE.contains(&e.id);
+        if no_rollback && !allowed {
             assert!(m.refused_in_atomic(), "{} runs in an atomic batch", e.id);
         }
+        if READ_ONLY_DEVICE.contains(&e.id) {
+            assert!(!m.refused_in_atomic(), "{} is refused", e.id);
+        }
     }
+}
+
+/// Device commands that only read, so an atomic batch runs them (#172).
+const READ_ONLY_DEVICE: &[&str] = &[
+    "device.list",
+    "device.models",
+    "device.status",
+    "paper.detect",
+    "device.settings",
+];
+
+/// A batch reads the model list and the connected printer and uses the results in later
+/// steps, and stays atomic (#172).
+#[test]
+fn read_only_device_commands_run_in_atomic_batches() {
+    let mut kit = labely_testkit::test_kit();
+    let s = &mut kit.session;
+    ok(
+        s,
+        "device.connect",
+        json!({"address": labely_testkit::FAKE_ADDRESS}),
+    );
+    let r = ok(
+        s,
+        "command.batch",
+        json!({"steps": [
+            {"id": "device.list", "params": {}},
+            {"id": "device.models", "params": {}},
+            {"id": "doc.new", "params": {"width_mm": 40, "height_mm": 20, "printer_model": "$0.devices.0.model.id"}},
+            {"id": "device.status", "params": {"address": "$0.devices.0.address"}},
+            {"id": "device.settings", "params": {}},
+            {"id": "paper.detect", "params": {}},
+            {"id": "doc.get", "params": {}}
+        ]}),
+    );
+    assert_eq!(r["completed"], 7, "{r}");
+    assert_eq!(r["failed"], 0);
+
+    // A read that fails rolls the batch back like any other failing step.
+    let before = ok(s, "doc.list", json!({}));
+    let e = err(
+        s,
+        "command.batch",
+        json!({"steps": [
+            {"id": "doc.new", "params": {"width_mm": 30, "height_mm": 15}},
+            {"id": "device.status", "params": {"address": "ble:nope"}}
+        ]}),
+    );
+    assert_eq!(e.code, ErrorCode::DeviceUnavailable, "{}", e.message);
+    assert_eq!(ok(s, "doc.list", json!({})), before);
 }
 
 /// The capability flags of every command (#114). The print gate, the atomic-batch refusal
@@ -261,6 +319,7 @@ fn capability_flags_are_pinned() {
         "history.redo",
         "history.journal",
     ];
+    const READ_ONLY: &[&str] = READ_ONLY_DEVICE;
     const DETACHED: &[&str] = &["device.scan", "device.connect", "print.submit", "job.wait"];
     /// Commands without any flag: a failed atomic batch takes them back in full.
     const PLAIN: &[&str] = &[
@@ -347,6 +406,7 @@ fn capability_flags_are_pinned() {
         set(HAS_SIDE_EFFECTS),
         "has_side_effects"
     );
+    assert_eq!(with(|m| m.read_only), set(READ_ONLY), "read_only");
     assert_eq!(with(|m| m.standalone), set(STANDALONE), "standalone");
     assert_eq!(with(|m| m.detached), set(DETACHED), "detached");
     assert_eq!(
@@ -361,6 +421,7 @@ fn capability_flags_are_pinned() {
     let refused: BTreeSet<_> = [TOUCHES_DEVICE, HAS_SIDE_EFFECTS, STANDALONE]
         .concat()
         .into_iter()
+        .filter(|id| !READ_ONLY.contains(id))
         .collect();
     assert_eq!(
         with(|m| m.refused_in_atomic()),
@@ -377,6 +438,10 @@ fn capability_flags_are_pinned() {
         );
         assert!(!m.needs_print || m.touches_device, "{}", e.id);
         assert!(!m.detached || m.touches_device, "{}", e.id);
+        // Only a device command is read-only by flag, and never one that feeds paper or
+        // runs detached.
+        assert!(!m.read_only || m.touches_device, "{}", e.id);
+        assert!(!m.read_only || !(m.needs_print || m.detached), "{}", e.id);
     }
 }
 

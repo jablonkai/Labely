@@ -124,8 +124,9 @@ Schemas from `command_list` are the authority.
 `command.batch` is atomic by default: a failing step restores the session, so it refuses every
 step that a rollback cannot take back, with `bad_params` on `steps.N.id` before any step runs:
 
-- device commands (kind `device`): `print.*`, `device.*`, `paper.detect`, and `job.wait`,
-  `.cancel`, `.pause`, `.resume`, `.clear`;
+- device commands (kind `device`) that do more than read: `print.*`, `device.scan`,
+  `.connect`, `.disconnect`, `.calibrate`, `.set_settings`, and `job.wait`, `.cancel`,
+  `.pause`, `.resume`, `.clear`;
 - file writes: `doc.save`, `export.*`;
 - library writes: `template.save`, `.move`, `.duplicate`, `.delete`, `.folder`; `paper.add`,
   `.delete`, `.link`, `.unlink`; `job.history_delete`, `job.history_clear`;
@@ -133,6 +134,12 @@ step that a rollback cannot take back, with `bad_params` on `steps.N.id` before 
 
 Run these on their own after the batch, or pass `atomic: false`, where every successful step
 stays. `font.add` is allowed; a font it loaded stays loaded when the batch fails.
+
+Device commands that only read run in an atomic batch, so a later step can use their result
+through a `$N` reference: `device.list`, `device.models`, `device.status`, `device.settings`
+and `paper.detect`. The last three ask the printer and fail with `device_unavailable` when it
+does not answer, which rolls the batch back like any other failing step. Their MCP tools
+(`device_list`, `device_status`) are annotated read-only, not destructive.
 
 Template library writes (`template.save`, `.move`, `.duplicate`, `.delete`, `.folder`) are not
 journaled and cannot be undone. They address templates by reference inside the library
