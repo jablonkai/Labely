@@ -186,6 +186,36 @@ fn print_after_a_cancelled_job_gets_its_first_reply() {
     assert_eq!(sim.log().pages.len(), 1);
 }
 
+// The B21 answers PrintEnd with false while it prints (protocol.md §5.4), and the driver
+// keeps asking. A cancel must end that wait at the next poll, not when the printer is done.
+#[test]
+fn cancel_ends_the_wait_for_a_busy_print_end() {
+    let registry = Registry::builtin();
+    let model = registry.by_id("niimbot.b21").unwrap();
+    assert_eq!(model.task, "b21_v1");
+    let mut cfg = SimConfig::for_model(model);
+    cfg.print_end_busy = u16::MAX;
+    let (sim, mut drv) = connect_sim(cfg);
+    let control = JobControl::new();
+    let started = std::time::Instant::now();
+    let result = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            // Cancel once the driver is polling PrintEnd, not at a page boundary before it.
+            while !sim.log().commands.contains(&0xF3) {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            control.cancel();
+        });
+        drv.print(&small_job(), &control)
+    });
+    assert_eq!(result.unwrap_err(), DeviceError::Cancelled);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    let log = sim.log();
+    assert_eq!(log.pages.len(), 1);
+    // One busy poll, and the PrintEnd of the cleanup (protocol.md §5.1).
+    assert_eq!(log.commands.iter().filter(|c| **c == 0xF3).count(), 2);
+}
+
 #[test]
 fn hub_fake_printer_writes_png() {
     let dir = tempfile::tempdir().unwrap();

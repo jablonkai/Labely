@@ -328,7 +328,16 @@ impl NiimbotDriver {
                         }
                         // No wait after the last attempt: the job fails right away.
                         if attempt < attempts {
+                            // A false reply means the printer is still busy (protocol.md
+                            // §5.4): a cancelled job stops waiting for it, before the
+                            // delay or else before the next attempt.
+                            if control.is_cancelled() {
+                                return Err(DeviceError::Cancelled);
+                            }
                             std::thread::sleep(Duration::from_millis(u64::from(delay)));
+                            if control.is_cancelled() {
+                                return Err(DeviceError::Cancelled);
+                            }
                         }
                     }
                     if !ok {
@@ -386,8 +395,12 @@ impl NiimbotDriver {
                     interval_ms,
                     stall_timeout_ms,
                 } => {
+                    // A change of the page counter or of either in-page percentage is
+                    // progress (protocol.md §5.4): a long label takes longer than the
+                    // stall time-out to finish one page.
                     let mut last_change = Instant::now();
                     let mut last_page = 0u16;
+                    let mut last_percent = (0u8, 0u8);
                     loop {
                         let reply =
                             self.exchange(&request::print_status(), cmd::PRINT_STATUS_RESP)?;
@@ -402,6 +415,11 @@ impl NiimbotDriver {
                             last_page = st.page;
                             last_change = Instant::now();
                             control.set_progress(u32::from(st.page), total);
+                        }
+                        let percent = (st.print_percent, st.feed_percent);
+                        if percent != last_percent {
+                            last_percent = percent;
+                            last_change = Instant::now();
                         }
                         if control.is_cancelled() && st.page < *total_pages {
                             return Err(DeviceError::Cancelled);
@@ -698,5 +716,71 @@ impl Driver for NiimbotDriver {
 
     fn close(&mut self) {
         self.transport.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sim::{SimConfig, Simulator};
+
+    /// The steps of a one-page B21 Pro job, with a short poll interval and stall time-out.
+    fn steps_with_short_stall(bitmap: &Bitmap1) -> Vec<Step> {
+        let view = RasterView::new(
+            bitmap.width(),
+            bitmap.height(),
+            bitmap.stride(),
+            bitmap.data(),
+        )
+        .unwrap();
+        let mut steps = job::build_pages(
+            PrintTask::D110mV4,
+            &JobSettings::default(),
+            &[Page::Mono(view)],
+        )
+        .unwrap();
+        for step in &mut steps {
+            if let Step::WaitPages {
+                interval_ms,
+                stall_timeout_ms,
+                ..
+            } = step
+            {
+                *interval_ms = 50;
+                *stall_timeout_ms = 400;
+            }
+        }
+        steps
+    }
+
+    fn connect(page_polls: u16) -> NiimbotDriver {
+        let mut cfg = SimConfig::b21_pro();
+        cfg.page_polls = page_polls;
+        let (_sim, transport) = Simulator::start(cfg);
+        let mut drv = NiimbotDriver::new(Box::new(transport));
+        drv.connect().unwrap();
+        drv
+    }
+
+    // protocol.md §5.4: a page whose print percentage still moves is not stalled, however
+    // long it takes. Here the page takes about 1 s, the stall time-out is 0.4 s.
+    #[test]
+    fn a_page_that_still_advances_is_not_stalled() {
+        let mut drv = connect(20);
+        let steps = steps_with_short_stall(&Bitmap1::new(64, 8));
+        let printed = drv.run_steps(&steps, &JobControl::new(), 1);
+        assert_eq!(printed, Ok(1));
+    }
+
+    #[test]
+    fn a_page_without_progress_stalls() {
+        // So many polls per page that the percentage stays 0 for the whole test.
+        let mut drv = connect(u16::MAX);
+        let steps = steps_with_short_stall(&Bitmap1::new(64, 8));
+        let err = drv.run_steps(&steps, &JobControl::new(), 1).unwrap_err();
+        assert_eq!(
+            err,
+            DeviceError::Timeout("printing stalled at page 0 of 1".into())
+        );
     }
 }

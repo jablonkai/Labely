@@ -25,8 +25,8 @@ pub trait Driver: Send {
     fn connect(&mut self) -> Result<Identity, DeviceError>;
     fn status(&mut self) -> Result<DeviceStatus, DeviceError>;
     /// Print `job`, reporting progress to `control`. Once `control` is cancelled the driver
-    /// stops at the next page boundary, leaves the printer idle and returns
-    /// [`DeviceError::Cancelled`].
+    /// stops at the next page boundary, or at once while it waits for a busy printer, leaves
+    /// the printer idle and returns [`DeviceError::Cancelled`].
     fn print(
         &mut self,
         job: &PrintRequest,
