@@ -8,15 +8,40 @@ server for AI agents, and Android and iOS apps.
 
 ## Features
 
-- Label editor with text, barcodes, QR and other 2D codes, images, shapes and lines.
+- Label editor with text, barcodes, QR and other 2D codes, images, tables, icons, shapes and
+  lines.
 - Data merge from CSV and spreadsheets (`.csv`, `.tsv`, `.xlsx`, `.xls`, `.ods`), serial
   numbers, and scan-to-print record lookup.
-- Print queue, multiple printers, copies, density, offset, mirror and 180° rotation.
+- Print queue and history, multiple printers, copies (also per record, from a column),
+  density, offset, mirror, 180° rotation and cut options for printers with a cutter.
+- A check before printing that reports printing problems.
 - 16-level grayscale (B1 Pro, B2 Pro, B21 Pro) and red/black two-colour printing.
 - 50 starter templates by category, listed by fit to the loaded roll.
 - Export to PDF and PNG. Opens NiimBlue JSON labels and a subset of ZPL.
 - An open JSON document format (`.labely`), with undo and redo for every change.
-- English and Hungarian UI.
+- Unsaved documents are autosaved and offered again after a crash.
+- UI in English, German, Spanish, French, Hungarian, Italian, Dutch, Polish, Brazilian
+  Portuguese and Russian.
+
+## Screenshots
+
+The desktop studio:
+
+| | |
+|---|---|
+| ![Home page with quick sizes and starter templates](docs/screenshots/home.png) | ![Template library with a selected starter template](docs/screenshots/templates.png) |
+| Start from a blank label, a template or a data file. | 50 starter templates and your own folders. |
+| ![Editor with bound data columns and the records table](docs/screenshots/editor.png) | ![Print dialog with a preview of the label as printed](docs/screenshots/print.png) |
+| Bind spreadsheet columns to texts and codes: one label per row. | Preview each record as it reaches the paper, then print. |
+
+The Android app, on the same engine:
+
+<p>
+  <img src="docs/screenshots/android-templates.png" width="24%" alt="Android: template library">
+  <img src="docs/screenshots/android-editor.png" width="24%" alt="Android: label editor with a selected text">
+  <img src="docs/screenshots/android-print.png" width="24%" alt="Android: print sheet with a preview">
+  <img src="docs/screenshots/android-printers.png" width="24%" alt="Android: connected printer with battery and paper status">
+</p>
 
 ## Printers
 
@@ -25,6 +50,8 @@ server for AI agents, and Android and iOS apps.
 
 See [docs/printers.md](docs/printers.md) and [docs/protocol-languages.md](docs/protocol-languages.md).
 `labely models` lists every known model.
+
+There are no packaged releases yet, so build Labely from source.
 
 ## Build from source
 
@@ -47,12 +74,15 @@ labely render  examples/hello-b21pro.labely -o hello.png
 labely print   examples/hello-b21pro.labely -p ble:<id> --copies 2
 labely print   label.labely -p usb:/dev/cu.usbmodem1 --data names.csv --records 1-10
 labely export  label.labely -o labels.pdf --data names.csv
+labely check   label.labely                      # report printing problems
+labely models                                    # every known printer model
 labely run     label.labely --cmd <command> --params '{…}' --save
 labely commands                                  # every command with its JSON schema
 ```
 
 Printer addresses are `ble:<id>`, `usb:<port>`, `tcp:<host>[:<port>]`, `sim:<model>` (simulator)
 or `fake:<dir>` (writes PNGs). Add `?model=<id>` for printers that are not NIIMBOT.
+`labely print --help` lists the print options, and `--data -` reads CSV from standard input.
 
 ## AI agents (MCP)
 
