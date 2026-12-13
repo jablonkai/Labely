@@ -1,6 +1,7 @@
 //! Modal dialogs: new document, templates, print, about.
 
 use egui::{Color32, Context, CornerRadius, Margin, Modal, RichText, Sense, Stroke, Ui, vec2};
+use labely_core::commands::device::JobPick;
 use labely_core::services::CutMode;
 use labely_i18n::Arg;
 use serde_json::json;
@@ -658,26 +659,23 @@ fn run_export(app: &mut LabelyApp, f: &ExportForm, records: usize) -> bool {
     ok
 }
 
-/// How many labels the form prints for `doc`, or why `print.submit` would refuse the records.
-/// The records are read by core's parser, so the count is the one the job will have.
-fn total_labels(doc: &labely_core::Document, form: &PrintForm) -> Result<u64, String> {
-    let copies = u64::from(form.copies.max(1));
-    let Some(d) = &doc.data else {
-        return Ok(u64::from(form.count.max(1)) * copies);
-    };
-    let picked = labely_core::commands::parse_records(&form.records, d.rows.len())?;
-    if form.copies_column.is_empty() {
-        return Ok(picked.len() as u64 * copies);
+/// What the form asks `print.submit` to print: the parameters [`submit_connected`] sends.
+fn job_pick<'a>(doc: &labely_core::Document, form: &'a PrintForm) -> JobPick<'a> {
+    let records = form.records.trim();
+    let data = doc.data.is_some();
+    JobPick {
+        records: (data && !records.is_empty()).then_some(records),
+        count: (!data && form.count > 1).then_some(form.count),
+        copies: Some(form.copies),
+        copies_column: (data && !form.copies_column.is_empty())
+            .then_some(form.copies_column.as_str()),
     }
-    let col = d.columns.iter().position(|c| *c == form.copies_column);
-    Ok(picked
-        .iter()
-        .map(|r| {
-            col.and_then(|c| d.rows.get(*r).and_then(|row| row.get(c)))
-                .and_then(|v| v.trim().parse::<u64>().ok())
-                .unwrap_or(1)
-        })
-        .sum())
+}
+
+/// How many labels the form prints for `doc`, or why `print.submit` would refuse the job.
+/// Core plans the job, so the count and the reason are the ones the job will have.
+fn total_labels(doc: &labely_core::Document, form: &PrintForm) -> Result<u64, String> {
+    labely_core::commands::device::print_total(doc, job_pick(doc, form)).map_err(|e| e.message)
 }
 
 /// Muted caption above a field.
@@ -1001,7 +999,7 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
                             .desired_width(f32::INFINITY),
                     )
                     .labelled_by(l);
-                    // Core's reason when it would refuse the records, else the hint.
+                    // Core's reason when it would refuse the job, else the hint.
                     match doc.as_ref().map(|d| total_labels(d, &form)) {
                         Some(Err(e)) => {
                             ui.label(RichText::new(e).size(11.5).color(theme::pal().red));
@@ -1014,6 +1012,8 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
                             );
                         }
                     }
+                } else if let Some(Err(e)) = doc.as_ref().map(|d| total_labels(d, &form)) {
+                    ui.label(RichText::new(e).size(11.5).color(theme::pal().red));
                 }
                 if device
                     .and_then(|d| d.model.as_ref())
@@ -1129,7 +1129,7 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
     ui.add_space(10.0);
     ui.separator();
     ui.add_space(4.0);
-    // `None` when core would refuse the records: nothing to print then.
+    // `None` when core would refuse the job: nothing to print then.
     let total = doc
         .as_ref()
         .map_or(Some(0), |d| total_labels(d, &form).ok());
@@ -1249,6 +1249,7 @@ pub(crate) fn submit_connected(app: &mut LabelyApp, form: &PrintForm) -> bool {
         p["density"] = json!(form.density);
     }
     if app.session.doc(None).is_some_and(|d| d.data.is_some()) {
+        // Keep in step with `job_pick`, which the dialog counts the labels from.
         if !form.records.trim().is_empty() {
             p["records"] = json!(form.records.trim());
         }
@@ -1535,5 +1536,57 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(super::total_labels(&doc, &form), Ok(199));
+    }
+
+    /// A copies column counts as `print.submit` reads it: an empty cell and 0 skip the record,
+    /// and a cell core refuses, a job over the limit and a job of nothing are errors.
+    #[test]
+    fn label_count_follows_core_copies_column() {
+        let doc = |cells: &[&str]| {
+            let mut doc = labely_core::Document::new("Count", labely_core::LabelSpec::default());
+            doc.data = Some(labely_core::document::DataSource {
+                origin: None,
+                columns: vec!["n".into()],
+                rows: cells
+                    .iter()
+                    .map(|c| vec![(*c).to_string()])
+                    .collect::<Vec<_>>()
+                    .into(),
+            });
+            doc
+        };
+        let count = |cells: &[&str], records: &str| {
+            let form = super::PrintForm {
+                records: records.into(),
+                copies: 3,
+                copies_column: "n".into(),
+                ..Default::default()
+            };
+            super::total_labels(&doc(cells), &form)
+        };
+        // The column overrides the form's copies; empty and 0 print nothing.
+        assert_eq!(count(&["2", "", " 4 ", "0"], ""), Ok(6));
+        assert_eq!(count(&["2", "", "x"], "1-2"), Ok(2));
+        assert_eq!(
+            count(&["2", "", "x"], ""),
+            Err("record 3: copies `x` in column `n` is not 0–999".into())
+        );
+        assert!(count(&["-1"], "").is_err());
+        assert!(count(&["5000"], "").is_err());
+        assert_eq!(
+            count(&["999"; 6], ""),
+            Err("the job has 5994 labels; at most 5000 are printed at once".into())
+        );
+        assert_eq!(count(&["999"; 5], ""), Ok(4995));
+        assert_eq!(
+            count(&["", "0"], ""),
+            Err("every selected record has 0 copies; nothing to print".into())
+        );
+        // Without a column every record has the form's copies.
+        let form = super::PrintForm {
+            copies: 3,
+            ..Default::default()
+        };
+        assert_eq!(super::total_labels(&doc(&["", "x"]), &form), Ok(6));
     }
 }

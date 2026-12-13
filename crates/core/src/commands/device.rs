@@ -736,10 +736,94 @@ impl PageSource for JobPages {
 /// Most distinct labels (records × pages, with per-record copies expanded) in one job.
 pub const MAX_JOB_LABELS: usize = 5000;
 
+/// What a print form picks to print: the `records`, `count`, `copies` and `copies_column` of
+/// `print.submit`, with `None` for a parameter that is left out.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct JobPick<'a> {
+    pub records: Option<&'a str>,
+    pub count: Option<u32>,
+    pub copies: Option<u16>,
+    pub copies_column: Option<&'a str>,
+}
+
+/// The labels of a job as `print.submit` plans them.
+struct JobPlan {
+    /// The distinct labels: (data row, job position, copies).
+    labels: Vec<(Option<usize>, u64, u16)>,
+    /// The `copies` of the job.
+    copies: u16,
+    /// Every label has `copies` copies, so the printer repeats the pages itself.
+    uniform: bool,
+}
+
+/// The `copies` of a job, 1–999 (default 1).
+fn job_copies(copies: Option<u16>) -> Result<u16, CommandError> {
+    let copies = copies.unwrap_or(1);
+    if !(1..=999).contains(&copies) {
+        return Err(CommandError::bad_params("copies must be 1–999").with_param("copies"));
+    }
+    Ok(copies)
+}
+
+/// Plan the job `pick` asks for, or say why `print.submit` refuses it.
+fn plan_job(
+    doc: &crate::document::Document,
+    pick: JobPick<'_>,
+    copies: u16,
+) -> Result<JobPlan, CommandError> {
+    let labels = plan_labels(doc, pick, copies)?;
+    let uniform = labels.iter().all(|l| l.2 == copies);
+    let total: usize = if uniform {
+        labels.len() * doc.pages.len()
+    } else {
+        labels.iter().map(|l| usize::from(l.2)).sum::<usize>() * doc.pages.len()
+    };
+    if total > MAX_JOB_LABELS {
+        return Err(CommandError::bad_params(format!(
+            "the job has {total} labels; at most {MAX_JOB_LABELS} are printed at once"
+        ))
+        .with_param("records")
+        .with_hint("print fewer records per job"));
+    }
+    if labels.is_empty() {
+        return Err(CommandError::bad_params(
+            "every selected record has 0 copies; nothing to print",
+        )
+        .with_param("copies_column"));
+    }
+    Ok(JobPlan {
+        labels,
+        copies,
+        uniform,
+    })
+}
+
+impl JobPlan {
+    /// Pages the printer prints: every label, page and copy.
+    fn pages_total(&self, doc: &crate::document::Document) -> u64 {
+        let per_label = doc.pages.len() as u64;
+        if self.uniform {
+            self.labels.len() as u64 * per_label * u64::from(self.copies)
+        } else {
+            self.labels.iter().map(|l| u64::from(l.2)).sum::<u64>() * per_label
+        }
+    }
+}
+
+/// How many labels `print.submit` prints for `doc` with `pick` (the `pages_total` of the
+/// queued job), or the error it refuses the job with. A frontend shows this before printing.
+pub fn print_total(
+    doc: &crate::document::Document,
+    pick: JobPick<'_>,
+) -> Result<u64, CommandError> {
+    let copies = job_copies(pick.copies)?;
+    Ok(plan_job(doc, pick, copies)?.pages_total(doc))
+}
+
 /// The distinct labels of a job: (data row, job position, copies).
 fn plan_labels(
     doc: &crate::document::Document,
-    p: &PrintParams,
+    p: JobPick<'_>,
     copies: u16,
 ) -> Result<Vec<(Option<usize>, u64, u16)>, CommandError> {
     let Some(data) = &doc.data else {
@@ -764,18 +848,17 @@ fn plan_labels(
         )
         .with_param("count"));
     }
-    let rows = super::parse_records(p.records.as_deref().unwrap_or("all"), data.rows.len())
-        .map_err(|e| {
-            CommandError::bad_params(e)
-                .with_param("records")
-                .with_hint("records are 1-based, e.g. `1,3,5-7` or `all`")
-        })?;
+    let rows = super::parse_records(p.records.unwrap_or("all"), data.rows.len()).map_err(|e| {
+        CommandError::bad_params(e)
+            .with_param("records")
+            .with_hint("records are 1-based, e.g. `1,3,5-7` or `all`")
+    })?;
     if rows.is_empty() {
         return Err(CommandError::bad_params("no records to print").with_param("records"));
     }
     let mut out = Vec::with_capacity(rows.len());
     for (n, row) in rows.into_iter().enumerate() {
-        let c = match &p.copies_column {
+        let c = match p.copies_column {
             None => copies,
             Some(col) => {
                 let Some(cell) = data.cell(row, col) else {
@@ -866,10 +949,7 @@ impl Command for PrintSubmit {
                 .with_hint("run device.connect {address} first")
             })?
             .model;
-        let copies = p.copies.unwrap_or(1);
-        if !(1..=999).contains(&copies) {
-            return Err(CommandError::bad_params("copies must be 1–999").with_param("copies"));
-        }
+        let copies = job_copies(p.copies)?;
         let dpi = model.as_ref().map_or(DEFAULT_DPI, |m| m.dpi);
         let density = match (&model, p.density.or(doc.label.density)) {
             (Some(m), Some(d)) if !(m.density_min..=m.density_max).contains(&d) => {
@@ -913,26 +993,15 @@ impl Command for PrintSubmit {
             .with_hint("print without cut; see `cut` in device.list"));
         }
         let transform = PageTransform::from_params(&p, dpi)?;
-        let labels = plan_labels(&doc, &p, copies)?;
-        let uniform = labels.iter().all(|l| l.2 == copies);
-        let total: usize = if uniform {
-            labels.len() * doc.pages.len()
-        } else {
-            labels.iter().map(|l| usize::from(l.2)).sum::<usize>() * doc.pages.len()
+        let pick = JobPick {
+            records: p.records.as_deref(),
+            count: p.count,
+            copies: p.copies,
+            copies_column: p.copies_column.as_deref(),
         };
-        if total > MAX_JOB_LABELS {
-            return Err(CommandError::bad_params(format!(
-                "the job has {total} labels; at most {MAX_JOB_LABELS} are printed at once"
-            ))
-            .with_param("records")
-            .with_hint("print fewer records per job"));
-        }
-        if labels.is_empty() {
-            return Err(CommandError::bad_params(
-                "every selected record has 0 copies; nothing to print",
-            )
-            .with_param("copies_column"));
-        }
+        let JobPlan {
+            labels, uniform, ..
+        } = plan_job(&doc, pick, copies)?;
         let distinct = (labels.len() * doc.pages.len()) as u32;
         let pages = JobPages::new(
             doc.clone(),
