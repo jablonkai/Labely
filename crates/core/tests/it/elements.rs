@@ -167,6 +167,74 @@ fn table_cells_take_bindings() {
 }
 
 #[test]
+fn check_reports_shapes_that_print_nothing() {
+    let mut s = session_with_doc();
+    let frame = |extra: serde_json::Value| {
+        let mut v = json!({"x_mm": 1, "y_mm": 1, "width_mm": 5, "height_mm": 5});
+        if let (Some(v), Some(extra)) = (v.as_object_mut(), extra.as_object()) {
+            v.extend(extra.clone());
+        }
+        v
+    };
+    // 1 and 2 draw nothing; 3 has an outline, 4 is filled, 5 is hidden.
+    ok(&mut s, "element.add_rect", frame(json!({"stroke_mm": 0})));
+    ok(
+        &mut s,
+        "element.add_ellipse",
+        frame(json!({"stroke_mm": 0})),
+    );
+    ok(&mut s, "element.add_rect", frame(json!({})));
+    ok(
+        &mut s,
+        "element.add_ellipse",
+        frame(json!({"stroke_mm": 0, "fill": true})),
+    );
+    ok(&mut s, "element.add_rect", frame(json!({"stroke_mm": 0})));
+    ok(
+        &mut s,
+        "element.set_props",
+        json!({"id": 5, "props": {"hidden": true}}),
+    );
+
+    let r = ok(&mut s, "doc.check", json!({}));
+    assert_eq!(r["ok"], true, "a warning does not fail the check: {r}");
+    let found: Vec<&serde_json::Value> = r["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["rule"] == "nothing_drawn")
+        .collect();
+    let ids: Vec<u64> = found
+        .iter()
+        .filter_map(|i| i["element_id"].as_u64())
+        .collect();
+    assert_eq!(ids, [1, 2], "{r}");
+    assert_eq!(found[0]["severity"], "warning");
+    assert_eq!(
+        found[0]["message"],
+        "rect element 1 has no outline and no fill, so it prints nothing"
+    );
+    assert_eq!(
+        found[0]["hint"],
+        "set stroke_mm above 0 or fill: true, or delete the element"
+    );
+
+    // Giving the shape a stroke or a fill clears the finding.
+    ok(
+        &mut s,
+        "element.set_props",
+        json!({"id": 1, "props": {"fill": true}}),
+    );
+    ok(
+        &mut s,
+        "element.set_props",
+        json!({"id": 2, "props": {"stroke_mm": 0.3}}),
+    );
+    let r = ok(&mut s, "doc.check", json!({}));
+    assert!(!r["issues"].to_string().contains("nothing_drawn"), "{r}");
+}
+
+#[test]
 fn icons_borders_and_decode() {
     let mut s = session_with_doc();
     let r = ok(&mut s, "icon.list", json!({"category": "handling"}));

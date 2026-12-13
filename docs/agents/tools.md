@@ -214,6 +214,7 @@ pins it. Pin it for reproducible previews and tests.
 | `binding_missing` | warning | A `{{name}}` matches no data column, serial or variable. |
 | `binding_empty` | info | A bound variable is empty, or a bound column is empty in some records. |
 | `data_empty` | warning | The attached data source has no records. |
+| `nothing_drawn` | warning | A visible rect or ellipse has `stroke_mm: 0` and `fill: false`, so it prints nothing. |
 | `render_failed` | error | The page could not be rendered. |
 | `text_overflow` | error | The text does not fit its box. |
 | `text_shrunk` | info, or warning below 5 pt | The text was auto-shrunk. |

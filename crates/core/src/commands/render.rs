@@ -408,6 +408,26 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
         }
     }
 
+    // A pure document rule: the renderer draws nothing for an unfilled shape without a stroke.
+    for e in &visible {
+        let (ElementKind::Rect(p) | ElementKind::Ellipse(p)) = &e.kind else {
+            continue;
+        };
+        if !p.fill && p.stroke_mm <= 0.0 {
+            issues.push(CheckIssue::new(
+                "nothing_drawn",
+                Severity::Warning,
+                Some(e.id),
+                format!(
+                    "{} element {} has no outline and no fill, so it prints nothing",
+                    e.kind.type_name(),
+                    e.id.0
+                ),
+                "set stroke_mm above 0 or fill: true, or delete the element",
+            ));
+        }
+    }
+
     if let Some(m) = &model {
         if label.width_mm > m.max_width_mm + EPS {
             issues.push(CheckIssue::new(
@@ -740,7 +760,7 @@ impl Command for DocCheck {
             "Find print problems. Rules: out_of_bounds, in_margin (with margin_mm), \
              outside_printable, label_too_wide, dpi_mismatch, density_out_of_range, \
              paper_mismatch (the printer's RFID paper: size when the barcode is linked in the paper library, else media), binding_missing, binding_empty, \
-             render_failed, text_overflow, text_shrunk (< 5 pt is a warning), encode_failed, \
+             nothing_drawn (rect or ellipse without stroke and fill), render_failed, text_overflow, text_shrunk (< 5 pt is a warning), encode_failed, \
              module_too_narrow (< 2 dots), quiet_zone, code_unreadable (render, decode, \
              compare), bad_asset, font_fallback, low_contrast. Returns {ok, dpi, \
              issues:[{rule, severity, element_id?, message, hint}]}; ok is false when any issue \
