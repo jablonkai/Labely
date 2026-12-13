@@ -410,6 +410,12 @@
     <string name="label_canvas">Canvas</string>
     <string name="label_color">Labelkleur</string>
     <string name="label_color_sub">Alleen op het scherm</string>
+    <string name="label_color_white">Wit</string>
+    <string name="label_color_yellow">Geel</string>
+    <string name="label_color_pink">Roze</string>
+    <string name="label_color_blue">Blauw</string>
+    <string name="label_color_green">Groen</string>
+    <string name="label_color_transparent">Transparant</string>
     <string name="label_delete_body">“%1$s” wordt van deze telefoon verwijderd.</string>
     <string name="label_delete_title">Label verwijderen?</string>
     <string name="label_name">Labelnaam</string>
@@ -551,6 +557,7 @@
     <string name="tab_arrange">Ordenen</string>
     <string name="tab_properties">Eigenschappen</string>
     <string name="table_cell">Cel: rij %1$d, kolom %2$d</string>
+    <string name="table_cell_empty">Leeg</string>
     <string name="table_clear">Alles wissen</string>
     <string name="table_column_delete">Verwijderen</string>
     <string name="table_column_left">Links toevoegen</string>

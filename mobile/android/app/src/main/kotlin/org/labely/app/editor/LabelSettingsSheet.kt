@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +20,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.labely.app.R
 import org.labely.app.engine.Issue
@@ -37,6 +42,32 @@ import org.labely.app.ui.theme.Type
 
 /** On-screen paper colours, as the studio's: white, yellow, pink, blue, green and transparent (grey). */
 val LABEL_COLORS = listOf(0xFFFFFFFF, 0xFFFFEC8C, 0xFFFFC4D6, 0xFFB4DCFF, 0xFFC4ECBE, 0xFFE4E4E4).map { it.toInt() }
+
+/** The name a screen reader announces for each of [LABEL_COLORS], in the same order. */
+private val LABEL_COLOR_NAMES = listOf(
+    R.string.label_color_white, R.string.label_color_yellow, R.string.label_color_pink,
+    R.string.label_color_blue, R.string.label_color_green, R.string.label_color_transparent,
+)
+
+/**
+ * The swatches of [LABEL_COLORS] as a radio group: a screen reader announces each colour's name
+ * and which one is [selected]. The circle is 26 dp; Compose extends its touch area to 48 dp.
+ */
+@Composable
+internal fun LabelColorSwatches(selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        LABEL_COLORS.forEachIndexed { i, c ->
+            val name = stringResource(LABEL_COLOR_NAMES[i])
+            val on = c == selected
+            Box(
+                Modifier.size(26.dp).clip(CircleShape).background(Color(c))
+                    .border(if (on) 2.dp else 1.dp, if (on) Palette.primary else Palette.border, CircleShape)
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(c) }
+                    .semantics { contentDescription = name },
+            )
+        }
+    }
+}
 
 /**
  * The label's settings: name, paper, size, corner radius, the colour it is shown in, the
@@ -80,15 +111,7 @@ fun LabelSettingsSheet(ed: EditorState, onPaper: () -> Unit, onCheck: () -> Unit
             }
             RowDivider()
             ListRow(stringResource(R.string.label_color), stringResource(R.string.label_color_sub)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LABEL_COLORS.forEach { c ->
-                        Box(
-                            Modifier.size(26.dp).clip(CircleShape).background(Color(c))
-                                .border(if (c == app.labelColor) 2.dp else 1.dp, if (c == app.labelColor) Palette.primary else Palette.border, CircleShape)
-                                .clickable { app.labelColor = c },
-                        )
-                    }
-                }
+                LabelColorSwatches(app.labelColor) { app.labelColor = it }
             }
         }
 

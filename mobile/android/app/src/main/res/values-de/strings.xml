@@ -410,6 +410,12 @@
     <string name="label_canvas">Arbeitsfläche</string>
     <string name="label_color">Etikettfarbe</string>
     <string name="label_color_sub">Nur auf dem Bildschirm</string>
+    <string name="label_color_white">Weiß</string>
+    <string name="label_color_yellow">Gelb</string>
+    <string name="label_color_pink">Rosa</string>
+    <string name="label_color_blue">Blau</string>
+    <string name="label_color_green">Grün</string>
+    <string name="label_color_transparent">Transparent</string>
     <string name="label_delete_body">„%1$s“ wird von diesem Telefon gelöscht.</string>
     <string name="label_delete_title">Etikett löschen?</string>
     <string name="label_name">Etikettname</string>
@@ -551,6 +557,7 @@
     <string name="tab_arrange">Anordnen</string>
     <string name="tab_properties">Eigenschaften</string>
     <string name="table_cell">Zelle: Zeile %1$d, Spalte %2$d</string>
+    <string name="table_cell_empty">Leer</string>
     <string name="table_clear">Alles leeren</string>
     <string name="table_column_delete">Löschen</string>
     <string name="table_column_left">Links hinzufügen</string>

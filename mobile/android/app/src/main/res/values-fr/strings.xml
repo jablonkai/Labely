@@ -416,6 +416,12 @@
     <string name="label_canvas">Canevas</string>
     <string name="label_color">Couleur de l’étiquette</string>
     <string name="label_color_sub">À l’écran uniquement</string>
+    <string name="label_color_white">Blanc</string>
+    <string name="label_color_yellow">Jaune</string>
+    <string name="label_color_pink">Rose</string>
+    <string name="label_color_blue">Bleu</string>
+    <string name="label_color_green">Vert</string>
+    <string name="label_color_transparent">Transparent</string>
     <string name="label_delete_body">« %1$s » sera supprimée de ce téléphone.</string>
     <string name="label_delete_title">Supprimer l’étiquette ?</string>
     <string name="label_name">Nom de l’étiquette</string>
@@ -557,6 +563,7 @@
     <string name="tab_arrange">Disposition</string>
     <string name="tab_properties">Propriétés</string>
     <string name="table_cell">Cellule : ligne %1$d, colonne %2$d</string>
+    <string name="table_cell_empty">Vide</string>
     <string name="table_clear">Tout effacer</string>
     <string name="table_column_delete">Supprimer</string>
     <string name="table_column_left">Ajouter à gauche</string>

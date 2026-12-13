@@ -422,6 +422,12 @@
     <string name="label_canvas">Холст</string>
     <string name="label_color">Цвет этикетки</string>
     <string name="label_color_sub">Только на экране</string>
+    <string name="label_color_white">Белый</string>
+    <string name="label_color_yellow">Жёлтый</string>
+    <string name="label_color_pink">Розовый</string>
+    <string name="label_color_blue">Синий</string>
+    <string name="label_color_green">Зелёный</string>
+    <string name="label_color_transparent">Прозрачный</string>
     <string name="label_delete_body">«%1$s» будет удалена с этого телефона.</string>
     <string name="label_delete_title">Удалить этикетку?</string>
     <string name="label_name">Название этикетки</string>
@@ -563,6 +569,7 @@
     <string name="tab_arrange">Расположение</string>
     <string name="tab_properties">Свойства</string>
     <string name="table_cell">Ячейка: строка %1$d, столбец %2$d</string>
+    <string name="table_cell_empty">Пустая</string>
     <string name="table_clear">Очистить всё</string>
     <string name="table_column_delete">Удалить</string>
     <string name="table_column_left">Добавить слева</string>

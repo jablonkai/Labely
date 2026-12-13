@@ -23,6 +23,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +60,56 @@ class TableModel(e: Element) {
 }
 
 /**
+ * The grid of [t] with the block at ([r], [c]) selected; [onSelect] gets the origin of the
+ * tapped block. A screen reader announces every cell, also an empty or a covered one, with its
+ * row, column, text and whether it is selected.
+ */
+@Composable
+internal fun TableGrid(t: TableModel, r: Int, c: Int, onSelect: (row: Int, col: Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        for (y in 0 until t.rows) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (x in 0 until t.columns) {
+                    val b = t.block(y, x)
+                    val origin = b.row == y && b.col == x
+                    val on = b.row == r && b.col == c
+                    val data = t.cell(b.row, b.col)
+                    val label = stringResource(R.string.table_cell, y + 1, x + 1) + ", " + data.optString("text").ifBlank { stringResource(R.string.table_cell_empty) }
+                    Box(
+                        Modifier.width(72.dp).height(48.dp)
+                            .background(if (on) Palette.primaryTint else if (data.optBoolean("invert")) Palette.text else if (origin) Palette.surface else Palette.bg)
+                            .border(if (on) 2.dp else 1.dp, if (on) Palette.primary else Palette.border)
+                            .clickable(role = Role.Button) { onSelect(b.row, b.col) }
+                            .semantics {
+                                contentDescription = label
+                                selected = on
+                            }
+                            .padding(4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (origin) {
+                            Text(
+                                data.optString("text"),
+                                // The cell's description already holds the text.
+                                modifier = Modifier.clearAndSetSemantics {},
+                                style = Type.caption.copy(
+                                    color = if (data.optBoolean("invert") && !on) Palette.surface else Palette.text,
+                                    fontWeight = if (data.optBoolean("bold")) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 12.sp,
+                                ),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * The cell editor of table [id] (`element.table_edit`): pick a cell in the grid, then change
  * its text and style, add or remove its row and column, merge it with its neighbour or split
  * it, and set the row's height and the column's width.
@@ -78,42 +133,9 @@ fun TableSheet(ed: EditorState, id: Long, onDismiss: () -> Unit) {
     fun setCell(vararg params: Pair<String, Any?>) = edit("set_cell", "row" to r, "col" to c, *params)
 
     Sheet(stringResource(R.string.kind_table), onDismiss) {
-        Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            for (y in 0 until t.rows) {
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    for (x in 0 until t.columns) {
-                        val b = t.block(y, x)
-                        val origin = b.row == y && b.col == x
-                        val on = b.row == r && b.col == c
-                        val data = t.cell(b.row, b.col)
-                        Box(
-                            Modifier.width(72.dp).height(40.dp)
-                                .background(if (on) Palette.primaryTint else if (data.optBoolean("invert")) Palette.text else if (origin) Palette.surface else Palette.bg)
-                                .border(if (on) 2.dp else 1.dp, if (on) Palette.primary else Palette.border)
-                                .clickable {
-                                    row = b.row
-                                    col = b.col
-                                }
-                                .padding(4.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (origin) {
-                                Text(
-                                    data.optString("text"),
-                                    style = Type.caption.copy(
-                                        color = if (data.optBoolean("invert") && !on) Palette.surface else Palette.text,
-                                        fontWeight = if (data.optBoolean("bold")) FontWeight.Bold else FontWeight.Normal,
-                                        fontSize = 12.sp,
-                                    ),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        TableGrid(t, r, c) { y, x ->
+            row = y
+            col = x
         }
 
         Heading(stringResource(R.string.table_cell, r + 1, c + 1))
