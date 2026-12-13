@@ -1028,6 +1028,77 @@ fn flipped_codes_turn_dot_for_dot() {
     assert!(shot(270.0, false, true) == base.mirror_h().rotate_cw());
 }
 
+/// Text, images, icons and tables turned by a multiple of 90° have the same dots as the
+/// unturned element, also when the frame's width minus height is an odd number of dots.
+#[test]
+fn quarter_turned_layers_keep_every_dot() {
+    let mut table = TableProps::new(2, 3);
+    table.stroke_mm = 0.1;
+    table.cells[0][0].text = "Ag".into();
+    table.cells[1][2].text = "Yo".into();
+    table.cells[1][1].invert = true;
+    let kinds: Vec<(ElementKind, &str)> = vec![
+        (ElementKind::Text(text("Labely gj 123", 7.0)), "text"),
+        (
+            ElementKind::Image(image("img", ImageFit::Stretch, Dither::Threshold)),
+            "image",
+        ),
+        (
+            ElementKind::Icon(IconProps {
+                icon: "fragile".into(),
+                keep_aspect: false,
+                invert: false,
+            }),
+            "icon",
+        ),
+        (ElementKind::Table(table), "table"),
+    ];
+    // (width, height) in mm, with even and odd `w - h` in dots.
+    let sizes = [(40.2, 8.0), (40.0, 8.0), (30.1, 9.0), (25.0, 10.0)];
+    let mut odd = 0;
+    for dpi in [203, 300] {
+        for (kind, name) in &kinds {
+            for (w, h) in sizes {
+                let (x, y) = (35.0 - w / 2.0, 35.0 - h / 2.0);
+                let dots = |a: f64, b: f64| {
+                    labely_render::mm_to_dots(a + b, dpi) - labely_render::mm_to_dots(a, dpi)
+                };
+                odd += u32::from((dots(x, w) - dots(y, h)) % 2 != 0);
+                let shot = |rot: f64, flip_h: bool| {
+                    let mut d = Doc::new(70.0, 70.0);
+                    add_asset(&mut d, "img", 96, 64);
+                    let id = d.add(x, y, w, h, rot, kind.clone());
+                    d.doc.element_mut(id).expect("el").flip_h = flip_h;
+                    let out = render(&d.doc, dpi);
+                    assert!(out.issues.is_empty(), "{name}: {:?}", out.issues);
+                    ink_crop(&out.bitmap)
+                };
+                let what = format!("{name} {w}x{h} mm at {dpi} dpi");
+                let base = shot(0.0, false);
+                let cw = base.rotate_cw();
+                assert!(shot(90.0, false) == cw, "{what}: dots differ at 90 deg");
+                assert!(
+                    shot(180.0, false) == base.rotate_180(),
+                    "{what}: dots differ at 180 deg"
+                );
+                assert!(
+                    shot(270.0, false) == cw.rotate_180(),
+                    "{what}: dots differ at 270 deg"
+                );
+                assert!(
+                    shot(-90.0, false) == cw.rotate_180(),
+                    "{what}: dots differ at -90 deg"
+                );
+                assert!(
+                    shot(90.0, true) == base.mirror_h().rotate_cw(),
+                    "{what}: flipped dots differ at 90 deg"
+                );
+            }
+        }
+    }
+    assert!(odd >= 8, "only {odd} frames with an odd w - h");
+}
+
 #[test]
 fn b21_pro_label() {
     let mut d = Doc::new(50.0, 30.0);
