@@ -287,7 +287,15 @@ data class DataPage(
 }
 
 /** `doc.check` issue. */
-data class Issue(val rule: String, val severity: String, val message: String, val elementId: Long? = null, val hint: String = "") {
+data class Issue(
+    val rule: String,
+    val severity: String,
+    val message: String,
+    val elementId: Long? = null,
+    val hint: String = "",
+    /** The cause on its own; `encode_failed` has it. */
+    val detail: String? = null,
+) {
     companion object {
         fun list(r: JSONObject): List<Issue> =
             r.optJSONArray("issues").objects().map {
@@ -297,6 +305,7 @@ data class Issue(val rule: String, val severity: String, val message: String, va
                     it.optString("message"),
                     if (it.has("element_id") && !it.isNull("element_id")) it.optLong("element_id") else null,
                     it.optString("hint"),
+                    it.optString("detail").ifEmpty { null },
                 )
             }
     }

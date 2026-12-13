@@ -103,6 +103,8 @@ struct BleLinkTests {
             case let .NotFound(detail): return "NotFound: \(detail)"
             case let .Failed(detail): return "Failed: \(detail)"
             case let .Unavailable(detail): return "Unavailable: \(detail)"
+            case let .PoweredOff(detail): return "PoweredOff: \(detail)"
+            case let .PermissionDenied(detail): return "PermissionDenied: \(detail)"
             }
         } catch {
             return "other: \(error)"

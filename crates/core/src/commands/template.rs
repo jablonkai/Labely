@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::doc::{OpenOutput, file_error};
-use crate::command::{Command, CommandError, CommandMeta, Ctx};
+use crate::command::{Command, CommandError, CommandMeta, Ctx, Reason};
 use crate::document::Document;
 use crate::file;
 use crate::paper::UserPapers;
@@ -510,6 +510,7 @@ fn write_template(
             "template {} already exists",
             r.as_ref_string()
         ))
+        .with_reason(Reason::TemplateExists)
         .with_param("name")
         .with_hint("pick another name, or pass overwrite: true"));
     }
@@ -706,6 +707,7 @@ impl Command for TemplateMove {
                     "template {} already exists",
                     r.as_ref_string()
                 ))
+                .with_reason(Reason::TemplateExists)
                 .with_param("name"));
             }
             let dir = folder_dir(&lib, &to_folder);
@@ -835,6 +837,7 @@ impl Command for TemplateFolder {
                     return Err(CommandError::bad_params(format!(
                         "folder `{name}` already exists"
                     ))
+                    .with_reason(Reason::FolderExists)
                     .with_param("folder"));
                 }
                 std::fs::create_dir_all(&dir).map_err(|e| io_error("create", &dir, &e))?;
@@ -854,6 +857,7 @@ impl Command for TemplateFolder {
                 if target.exists() && !same {
                     return Err(
                         CommandError::bad_params(format!("folder `{to}` already exists"))
+                            .with_reason(Reason::FolderExists)
                             .with_param("to"),
                     );
                 }

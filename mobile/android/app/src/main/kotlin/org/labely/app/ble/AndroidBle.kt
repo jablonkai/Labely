@@ -52,7 +52,7 @@ class AndroidBle(context: Context) : NativeBle {
 
     override fun scan(timeoutMs: ULong, namePrefixes: List<String>): List<BleDevice> {
         val adapter = enabledAdapter()
-        val scanner = adapter.bluetoothLeScanner ?: throw BleException.Unavailable("Bluetooth is off")
+        val scanner = adapter.bluetoothLeScanner ?: throw BleException.PoweredOff("Bluetooth is off")
         val found = ConcurrentHashMap<String, BleDevice>()
         val failed = CountDownLatch(1)
         var failure = 0
@@ -95,17 +95,17 @@ class AndroidBle(context: Context) : NativeBle {
     }
 
     private fun enabledAdapter(): BluetoothAdapter {
-        if (!BlePermissions.granted(context)) throw BleException.Unavailable("Bluetooth permission not granted")
+        if (!BlePermissions.granted(context)) throw BleException.PermissionDenied("Bluetooth permission not granted")
         val adapter = manager?.adapter ?: throw BleException.Unavailable("no Bluetooth on this device")
-        if (!adapter.isEnabled) throw BleException.Unavailable("Bluetooth is off")
+        if (!adapter.isEnabled) throw BleException.PoweredOff("Bluetooth is off")
         return adapter
     }
 }
 
-/** Turn a revoked permission into the engine's `Unavailable` error. */
+/** Turn a revoked permission into the engine's `PermissionDenied` error. */
 internal inline fun <T> guard(block: () -> T): T =
     try {
         block()
     } catch (e: SecurityException) {
-        throw BleException.Unavailable("Bluetooth permission: ${e.message}")
+        throw BleException.PermissionDenied("Bluetooth permission: ${e.message}")
     }

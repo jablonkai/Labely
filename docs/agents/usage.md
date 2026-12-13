@@ -50,6 +50,18 @@ Error codes are stable:
 | `forbidden` | Blocked by policy: a path outside the allowed roots, or printing while it is off. |
 | `internal` | A bug in Labely. The state is unchanged. |
 
+Some errors also have a `reason`: a stable snake_case cause within the code. Match on it, never
+on the `message` text, which may be reworded. An error without one of these causes has no
+`reason` field.
+
+| Code | Reason | Meaning |
+|---|---|---|
+| `bad_params` | `template_exists` | `template.save` or `template.move`: a template with that name is already there. For `template.save`, pass `overwrite: true` to replace it. |
+| `bad_params` | `folder_exists` | `template.folder`: a folder with that name is already there. |
+| `device_unavailable` | `bluetooth_off` | Bluetooth is switched off (reported by the mobile apps). |
+| `device_unavailable` | `bluetooth_permission` | The app may not use Bluetooth (reported by the mobile apps). |
+| `device_unavailable` | `not_found` | There is no device at the address. |
+
 Envelope-level params work on every command:
 - `terse: true` drops `result`.
 - `coalesce: "<key>"` merges consecutive edits that use the same key into one undo step.

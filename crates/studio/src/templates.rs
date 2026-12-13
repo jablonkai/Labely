@@ -2,6 +2,7 @@
 //! `template.*` command; the gallery only caches the listing and thumbnails.
 
 use egui::{CornerRadius, Margin, RichText, Stroke, Ui, vec2};
+use labely_core::command::Reason;
 use labely_core::commands::template::{self, Category, TemplateInfo};
 use labely_core::services::RenderOptions;
 use serde_json::json;
@@ -846,7 +847,7 @@ pub fn save(app: &mut LabelyApp, ui: &mut Ui, f: &mut SaveForm) -> bool {
                     app.set_status(app.i18n.t("status-template-saved"), false);
                     close = true;
                 }
-                Some(e) if e.message.contains("already exists") => f.exists = true,
+                Some(e) if e.reason == Some(Reason::TemplateExists) => f.exists = true,
                 Some(e) => {
                     let text = format!("{}: {}", app.i18n.error_title(e.code.as_str()), e.message);
                     app.set_status(text, true);

@@ -14,9 +14,15 @@ use crate::events::{Event, EventTx};
 /// have `message`.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum BleError {
-    /// Bluetooth is off or the app lacks the permission.
+    /// Bluetooth cannot be used, for a cause other than the next two.
     #[error("bluetooth unavailable: {detail}")]
     Unavailable { detail: String },
+    /// Bluetooth is switched off: the error's `reason` is `bluetooth_off`.
+    #[error("bluetooth unavailable: {detail}")]
+    PoweredOff { detail: String },
+    /// The app lacks the Bluetooth permission: `bluetooth_permission`.
+    #[error("bluetooth unavailable: {detail}")]
+    PermissionDenied { detail: String },
     /// No such device, or it went away.
     #[error("device not found: {detail}")]
     NotFound { detail: String },
@@ -35,6 +41,8 @@ impl From<BleError> for TransportError {
     fn from(e: BleError) -> Self {
         match e {
             BleError::Unavailable { detail } => TransportError::Bluetooth(detail),
+            BleError::PoweredOff { detail } => TransportError::BluetoothOff(detail),
+            BleError::PermissionDenied { detail } => TransportError::BluetoothPermission(detail),
             BleError::NotFound { detail } => TransportError::NotFound(detail),
             BleError::Failed { detail } => TransportError::Other(detail),
         }

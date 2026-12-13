@@ -122,6 +122,10 @@ pub struct CheckIssue {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub element_id: Option<ElementId>,
     pub message: String,
+    /// The cause on its own, without the sentence around it. `encode_failed` has it: what
+    /// the encoder said about the data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     pub hint: String,
 }
 
@@ -138,8 +142,14 @@ impl CheckIssue {
             severity,
             element_id,
             message,
+            detail: None,
             hint: hint.to_owned(),
         }
+    }
+
+    fn with_detail(mut self, detail: &str) -> Self {
+        self.detail = Some(detail.to_owned());
+        self
     }
 }
 
@@ -502,6 +512,7 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
                     format!("element {} cannot be encoded: {message}", element_id.0),
                     "fix the data for the symbology, or pick another symbology",
                 )
+                .with_detail(message)
             }
             RenderIssue::ModuleWidth { element_id, dots } if *dots < 2.0 => CheckIssue::new(
                 "module_too_narrow",

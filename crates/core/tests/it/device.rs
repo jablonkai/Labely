@@ -1,4 +1,5 @@
 use labely_core::ErrorCode;
+use labely_core::command::Reason;
 use labely_core::services::DeviceError;
 use labely_testkit::{FAKE_ADDRESS, test_kit};
 use serde_json::json;
@@ -22,12 +23,31 @@ fn scan_connect_status_print() {
 
     let e = err(s, "print.submit", json!({}));
     assert_eq!(e.code, ErrorCode::DeviceUnavailable);
+    assert_eq!(e.reason, None);
+    assert!(
+        !serde_json::to_value(&e)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("reason"),
+        "an absent reason is left out of the envelope"
+    );
     assert!(e.hint.unwrap().contains("device.scan"));
 
     let r = ok(s, "device.scan", json!({"timeout_ms": 10}));
     assert_eq!(r["devices"][0]["address"], FAKE_ADDRESS);
     let e = err(s, "device.connect", json!({"address": "ble:nope"}));
     assert_eq!(e.code, ErrorCode::DeviceUnavailable);
+    assert_eq!(e.reason.map(Reason::as_str), Some("not_found"));
+    let wire = serde_json::to_value(&e).unwrap();
+    assert_eq!(wire["reason"], "not_found");
+    let back: labely_core::CommandError = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(back, e);
+    // A reason from a newer peer is read as none, not refused.
+    let mut newer = wire;
+    newer["reason"] = json!("from_the_future");
+    let back: labely_core::CommandError = serde_json::from_value(newer).unwrap();
+    assert_eq!(back.reason, None);
     let r = ok(s, "device.connect", json!({"address": FAKE_ADDRESS}));
     assert_eq!(r["model"]["id"], "test.fake");
     assert_eq!(

@@ -465,6 +465,7 @@ struct ParityTests {
         // Letters cannot be EAN-13: the engine's reason comes back and the value stays.
         let problem = await ed.setCode(code.id, ["data": "ABC"])
         #expect(problem?.isEmpty == false)
+        #expect(problem?.contains("cannot be encoded") == false, "the issue's detail, not its sentence")
         #expect(ed.selected?.data == "123456789012" && ed.selected?.symbology == "ean13")
         #expect(ed.doc?.canRedo == false, "a rejected value leaves no history")
         #expect(await ed.codeIssue(code.id) == nil)

@@ -1,6 +1,7 @@
 //! Slice 3.4: templates, export, image records (ADR-0018).
 
 use labely_core::ErrorCode;
+use labely_core::command::Reason;
 use labely_core::commands::template::STARTERS;
 use serde_json::{Value, json};
 
@@ -136,6 +137,7 @@ fn library_save_list_move_duplicate_delete() {
     let e = err(&mut s, "template.save", json!({"folder": "Shop"}));
     assert_eq!(e.code, ErrorCode::BadParams);
     assert!(e.message.contains("already exists"), "{}", e.message);
+    assert_eq!(e.reason.map(Reason::as_str), Some("template_exists"));
     ok(
         &mut s,
         "template.save",
@@ -175,6 +177,7 @@ fn library_save_list_move_duplicate_delete() {
         json!({"ref": "my:Bin", "name": "Jar"}),
     );
     assert!(e.message.contains("already exists"));
+    assert_eq!(e.reason.map(Reason::as_str), Some("template_exists"));
 
     // template.new from the library takes the file name.
     let out = ok(&mut s, "template.new", json!({"ref": "my:Bin"}));
@@ -208,10 +211,28 @@ fn folders() {
         json!({"op": "create", "folder": "Kitchen"}),
     );
     assert_eq!(r["folders"], json!(["Kitchen"]));
-    err(
+    let e = err(
         &mut s,
         "template.folder",
         json!({"op": "create", "folder": "Kitchen"}),
+    );
+    assert_eq!(e.code, ErrorCode::BadParams);
+    assert_eq!(e.reason.map(Reason::as_str), Some("folder_exists"));
+    ok(
+        &mut s,
+        "template.folder",
+        json!({"op": "create", "folder": "Other"}),
+    );
+    let e = err(
+        &mut s,
+        "template.folder",
+        json!({"op": "rename", "folder": "Other", "to": "Kitchen"}),
+    );
+    assert_eq!(e.reason.map(Reason::as_str), Some("folder_exists"));
+    ok(
+        &mut s,
+        "template.folder",
+        json!({"op": "delete", "folder": "Other"}),
     );
     ok(&mut s, "template.new", json!({"ref": "starter:jar"}));
     ok(&mut s, "template.save", json!({"folder": "Kitchen"}));

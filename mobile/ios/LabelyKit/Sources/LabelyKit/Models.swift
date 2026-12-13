@@ -290,12 +290,14 @@ public struct CheckIssue: Sendable, Equatable {
     public let message: String
     public let elementId: Int64?
     public var hint = ""
+    /// The cause on its own; `encode_failed` has it.
+    public var detail: String?
 
     static func list(_ r: JSON) -> [CheckIssue] {
         (r["issues"]?.objects ?? []).map {
             CheckIssue(
                 rule: $0["rule"]?.string ?? "", severity: $0["severity"]?.string ?? "", message: $0["message"]?.string ?? "",
-                elementId: $0["element_id"]?.int64, hint: $0["hint"]?.string ?? ""
+                elementId: $0["element_id"]?.int64, hint: $0["hint"]?.string ?? "", detail: $0["detail"]?.string
             )
         }
     }
