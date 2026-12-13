@@ -21,15 +21,18 @@ sources and packages both, without committing generated code.
   NDK 30.0.16248370 and platform 37.2. Pre-releases (AGP 9.6 alpha, Kotlin 2.5 RC) are not
   used. On the desktop side `cargo update` and reqwest 0.13.5 bring every crate to its newest
   version; Rust 1.100.0 is the current stable.
-- **Rust build.** For every variant, `:ffi` registers two tasks and adds their outputs with
+- **Rust build.** `:ffi` registers these tasks and adds their outputs with
   `variant.sources.{jniLibs,kotlin}.addGeneratedSourceDirectory`:
   - `cargoNdk<Variant>` runs `cargo ndk --platform 26 -t <abi>… build -p labely-ffi --lib`.
     The release variant adds `--release`. ABIs come from `labely.abis` in `gradle.properties`
     (arm64-v8a, armeabi-v7a, x86_64); `-Plabely.abis=arm64-v8a` narrows a local build.
-  - `uniffiBindings<Variant>` runs `cargo xtask bindings kotlin <dir>` (package
-    `org.labely.ffi`, `crates/ffi/uniffi.toml`).
-  - Both are always rerun and let cargo decide what is up to date. `cargo` is taken from
-    `$CARGO`, then `~/.cargo/bin/cargo`, so builds started from Android Studio find it.
+  - `uniffiBindings` runs `cargo xtask bindings kotlin <dir>` (package `org.labely.ffi`,
+    `crates/ffi/uniffi.toml`). There is one task for all variants, because the bindings are
+    the same for each and two `cargo xtask` runs must not share `target/debug` at the same
+    time. `syncUniffiBindings<Variant>` copies its output into the variant's sources.
+  - `cargoNdk<Variant>` and `uniffiBindings` are always rerun and let cargo decide what is up
+    to date. `cargo` is taken from `$CARGO`, then `~/.cargo/bin/cargo`, so builds started from
+    Android Studio find it.
 - **R8.** `:ffi` ships consumer rules that keep JNA and `org.labely.ffi`.
 - **Strings.** The app's text is in `res/values` and `res/values-hu`. `cargo xtask
   i18n-check` also checks that the two Android sets have the same keys.
