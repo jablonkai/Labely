@@ -420,6 +420,12 @@
     <string name="label_canvas">Obszar roboczy</string>
     <string name="label_color">Kolor etykiety</string>
     <string name="label_color_sub">Tylko na ekranie</string>
+    <string name="label_color_white">Biały</string>
+    <string name="label_color_yellow">Żółty</string>
+    <string name="label_color_pink">Różowy</string>
+    <string name="label_color_blue">Niebieski</string>
+    <string name="label_color_green">Zielony</string>
+    <string name="label_color_transparent">Przezroczysty</string>
     <string name="label_delete_body">Etykieta „%1$s” zostanie usunięta z tego telefonu.</string>
     <string name="label_delete_title">Usunąć etykietę?</string>
     <string name="label_name">Nazwa etykiety</string>
@@ -561,6 +567,7 @@
     <string name="tab_arrange">Układ</string>
     <string name="tab_properties">Właściwości</string>
     <string name="table_cell">Komórka: wiersz %1$d, kolumna %2$d</string>
+    <string name="table_cell_empty">Pusta</string>
     <string name="table_clear">Wyczyść wszystko</string>
     <string name="table_column_delete">Usuń</string>
     <string name="table_column_left">Dodaj z lewej</string>

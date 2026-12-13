@@ -408,6 +408,12 @@
     <string name="label_canvas">Canvas</string>
     <string name="label_color">Label colour</string>
     <string name="label_color_sub">On screen only</string>
+    <string name="label_color_white">White</string>
+    <string name="label_color_yellow">Yellow</string>
+    <string name="label_color_pink">Pink</string>
+    <string name="label_color_blue">Blue</string>
+    <string name="label_color_green">Green</string>
+    <string name="label_color_transparent">Transparent</string>
     <string name="label_delete_body">“%1$s” is deleted from this phone.</string>
     <string name="label_delete_title">Delete label?</string>
     <string name="label_name">Label name</string>
@@ -549,6 +555,7 @@
     <string name="tab_arrange">Arrange</string>
     <string name="tab_properties">Properties</string>
     <string name="table_cell">Cell: row %1$d, column %2$d</string>
+    <string name="table_cell_empty">Empty</string>
     <string name="table_clear">Clear all</string>
     <string name="table_column_delete">Delete</string>
     <string name="table_column_left">Add left</string>

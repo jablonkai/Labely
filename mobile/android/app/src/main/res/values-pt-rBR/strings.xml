@@ -414,6 +414,12 @@
     <string name="label_canvas">Tela</string>
     <string name="label_color">Cor da etiqueta</string>
     <string name="label_color_sub">Só na tela</string>
+    <string name="label_color_white">Branco</string>
+    <string name="label_color_yellow">Amarelo</string>
+    <string name="label_color_pink">Rosa</string>
+    <string name="label_color_blue">Azul</string>
+    <string name="label_color_green">Verde</string>
+    <string name="label_color_transparent">Transparente</string>
     <string name="label_delete_body">“%1$s” será excluída deste celular.</string>
     <string name="label_delete_title">Excluir etiqueta?</string>
     <string name="label_name">Nome da etiqueta</string>
@@ -555,6 +561,7 @@
     <string name="tab_arrange">Organizar</string>
     <string name="tab_properties">Propriedades</string>
     <string name="table_cell">Célula: linha %1$d, coluna %2$d</string>
+    <string name="table_cell_empty">Vazia</string>
     <string name="table_clear">Limpar tudo</string>
     <string name="table_column_delete">Excluir</string>
     <string name="table_column_left">Adicionar à esquerda</string>

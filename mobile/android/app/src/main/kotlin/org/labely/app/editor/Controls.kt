@@ -59,7 +59,10 @@ import org.labely.app.ui.theme.Type
 
 /** The small controls the editor's inspector and sheets are built from, in the design's style. */
 
-/** Square icon button that shows an on/off state, as Bold in M2. A screen reader announces [label], the button role and the on state. */
+/**
+ * Square icon button that shows an on/off state, as Bold in M2. A screen reader announces [label], the button role and the on state.
+ * It is drawn at 44 dp; Compose extends its touch area to 48 dp (`AccessibilityTest`).
+ */
 @Composable
 internal fun Toggle(icon: Ic, label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Box(

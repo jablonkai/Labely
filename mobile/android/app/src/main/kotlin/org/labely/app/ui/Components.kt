@@ -153,7 +153,11 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** Round icon button; [tint] colours the glyph, [fill] the circle. A screen reader announces [label] and the button role. */
+/**
+ * Round icon button; [tint] colours the glyph, [fill] the circle. A screen reader announces [label] and the button role.
+ * The circle is [size] in the layout; below 48 dp Compose extends the touch area of the clickable to 48 dp around it
+ * (`AccessibilityTest`), so do not wrap it in something that clips pointer input.
+ */
 @Composable
 fun IconButton(icon: Ic, label: String, onClick: () -> Unit, tint: Color = Palette.text2, fill: Color = Color.Transparent, size: Dp = 40.dp, enabled: Boolean = true) {
     Box(

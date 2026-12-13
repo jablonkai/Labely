@@ -408,6 +408,12 @@
     <string name="label_canvas">Vászon</string>
     <string name="label_color">Címke színe</string>
     <string name="label_color_sub">Csak a képernyőn</string>
+    <string name="label_color_white">Fehér</string>
+    <string name="label_color_yellow">Sárga</string>
+    <string name="label_color_pink">Rózsaszín</string>
+    <string name="label_color_blue">Kék</string>
+    <string name="label_color_green">Zöld</string>
+    <string name="label_color_transparent">Átlátszó</string>
     <string name="label_delete_body">A(z) „%1$s” törlődik a telefonról.</string>
     <string name="label_delete_title">Törlöd a címkét?</string>
     <string name="label_name">Címke neve</string>
@@ -549,6 +555,7 @@
     <string name="tab_arrange">Elrendezés</string>
     <string name="tab_properties">Tulajdonságok</string>
     <string name="table_cell">Cella: %1$d. sor, %2$d. oszlop</string>
+    <string name="table_cell_empty">Üres</string>
     <string name="table_clear">Mind ürítése</string>
     <string name="table_column_delete">Törlés</string>
     <string name="table_column_left">Új balra</string>
