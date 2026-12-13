@@ -16,6 +16,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.labely.app.engine.Paper
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -134,6 +135,44 @@ class LabelListTest {
         assertFalse(part.exists())
         assertTrue(label.exists())
         label.delete()
+    }
+
+    /** A status refresh that finds the printer gone drops the roll read from it too (#182). */
+    @Test
+    fun aStatusRefreshThatLosesThePrinterClearsTheDetectedRoll() {
+        // Not started, so no device event reaches it: only `refreshStatus` can notice the loss.
+        val state = AppState(context, app.engine, app.scope)
+        // The simulator's roll is known once its barcode is linked to a paper.
+        val barcode = onMain {
+            state.connectNow(SIM_ADDRESS, "Sim")
+            state.detectPaper()!!.barcode!!
+        }
+        try {
+            onMain {
+                val paper = Paper.list(app.engine.call("paper.list", "query" to "50x30")).first()
+                app.engine.call("paper.link", "barcode" to barcode, "id" to paper.id)
+                state.detectPaper()
+            }
+            assertNotNull(state.printer)
+            assertNotNull(state.detected?.paper)
+            // Listed for the roll: every template says whether it fits.
+            assertTrue(state.templates.isNotEmpty() && state.templates.all { it.fits != null })
+
+            // The connection ends behind the app's back; `device.status` then fails.
+            onMain { app.engine.call("device.disconnect", "address" to SIM_ADDRESS) }
+            assertNotNull(state.printer)
+            onMain { state.refreshStatus() }
+            assertEquals(null, state.printer)
+            assertEquals(null, state.printerStatus)
+            assertEquals(null, state.detected)
+            // Listed again without the roll.
+            assertTrue(state.templates.isNotEmpty() && state.templates.all { it.fits == null })
+        } finally {
+            onMain {
+                runCatching { app.engine.call("device.disconnect", "address" to SIM_ADDRESS) }
+                app.engine.call("paper.unlink", "barcode" to barcode)
+            }
+        }
     }
 
     private fun saveLabel(): Recent {
