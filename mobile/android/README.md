@@ -35,6 +35,12 @@ Below Android 12 (API 26 to 30) there is no such permission: a Bluetooth scan co
 location access there, so the app asks for the Location permission, and a search also needs
 Location switched on.
 
+A network printer (`tcp:<host>[:<port>]`) needs the local-network permission
+(`ACCESS_LOCAL_NETWORK`) from Android 17 (API 37), which the app asks for before the first
+connect. It is in the Nearby devices group, so Android grants it without a prompt when
+Bluetooth is already allowed. AppFunctions cannot ask: they fail with a permission error until
+the user has connected to the printer in the app once.
+
 While a job prints the screen stays on, and `PrintService` (a `connectedDevice` foreground
 service with a wake lock) keeps the job running when the app is in the background or the phone
 is locked (ADR-0045). A Play release needs the foreground-service declaration for it.

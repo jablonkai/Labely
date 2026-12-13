@@ -136,6 +136,7 @@
     <string name="ble_denied">O Labely precisa da permissão de Bluetooth para encontrar impressoras</string>
     <string name="ble_denied_location">Nesta versão do Android, o Labely precisa da permissão de localização para encontrar impressoras Bluetooth</string>
     <string name="ble_location_off">Ative a localização para encontrar impressoras Bluetooth</string>
+    <string name="local_network_denied">O Labely precisa da permissão de rede local para se conectar a impressoras de rede</string>
 
     <!-- Editor -->
     <string name="saved">Salvo</string>
@@ -320,6 +321,7 @@
     <string name="connect_failed">Não foi possível conectar a %1$s</string>
     <string name="connect_tip_address">Verifique o endereço e a porta (9100 por padrão).</string>
     <string name="connect_tip_distance">Aproxime a impressora do celular.</string>
+    <string name="connect_tip_local_network">Permita que o Labely use a rede local (Configurações → Permissões).</string>
     <string name="connect_tip_network">O celular e a impressora precisam estar na mesma rede.</string>
     <string name="connect_tip_other_app">Feche outros apps que possam estar conectados a ela (só um pode se conectar por vez).</string>
     <string name="connect_tip_permission">Permita que o Labely use o Bluetooth (Configurações → Permissões).</string>

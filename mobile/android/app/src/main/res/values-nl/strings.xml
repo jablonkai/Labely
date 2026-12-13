@@ -135,6 +135,7 @@
     <string name="ble_denied">Labely heeft toestemming voor Bluetooth nodig om printers te vinden</string>
     <string name="ble_denied_location">Op deze Android-versie heeft Labely toestemming voor Locatie nodig om Bluetooth-printers te vinden</string>
     <string name="ble_location_off">Zet Locatie aan om Bluetooth-printers te vinden</string>
+    <string name="local_network_denied">Labely heeft toestemming voor het lokale netwerk nodig om verbinding te maken met netwerkprinters</string>
 
     <!-- Editor -->
     <string name="saved">Opgeslagen</string>
@@ -314,6 +315,7 @@
     <string name="connect_failed">Kan geen verbinding maken met %1$s</string>
     <string name="connect_tip_address">Controleer het adres en de poort (standaard 9100).</string>
     <string name="connect_tip_distance">Breng de printer dichter bij de telefoon.</string>
+    <string name="connect_tip_local_network">Geef Labely toegang tot het lokale netwerk (Instellingen → Rechten).</string>
     <string name="connect_tip_network">De telefoon en de printer moeten op hetzelfde netwerk zitten.</string>
     <string name="connect_tip_other_app">Sluit andere apps die er misschien mee verbonden zijn (er kan er maar één tegelijk verbonden zijn).</string>
     <string name="connect_tip_permission">Geef Labely toegang tot Bluetooth (Instellingen → Rechten).</string>

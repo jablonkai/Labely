@@ -137,6 +137,7 @@
     <string name="ble_denied">Чтобы находить принтеры, Labely нужно разрешение на Bluetooth</string>
     <string name="ble_denied_location">В этой версии Android, чтобы находить принтеры Bluetooth, Labely нужно разрешение на определение местоположения</string>
     <string name="ble_location_off">Чтобы находить принтеры Bluetooth, включите определение местоположения</string>
+    <string name="local_network_denied">Чтобы подключаться к сетевым принтерам, Labely нужно разрешение на доступ к локальной сети</string>
 
     <!-- Editor -->
     <string name="saved">Сохранено</string>
@@ -326,6 +327,7 @@
     <string name="connect_failed">Не удалось подключиться к %1$s</string>
     <string name="connect_tip_address">Проверьте адрес и порт (по умолчанию 9100).</string>
     <string name="connect_tip_distance">Поднесите принтер ближе к телефону.</string>
+    <string name="connect_tip_local_network">Разрешите Labely использовать локальную сеть (Настройки → Разрешения).</string>
     <string name="connect_tip_network">Телефон и принтер должны быть в одной сети.</string>
     <string name="connect_tip_other_app">Закройте другие приложения, которые могут быть к нему подключены (одновременно может быть подключено только одно).</string>
     <string name="connect_tip_permission">Разрешите Labely использовать Bluetooth (Настройки → Разрешения).</string>

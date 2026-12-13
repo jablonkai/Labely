@@ -136,6 +136,7 @@
     <string name="ble_denied">Labely ha bisogno dell’autorizzazione Bluetooth per trovare le stampanti</string>
     <string name="ble_denied_location">Su questa versione di Android, Labely ha bisogno dell’autorizzazione alla geolocalizzazione per trovare le stampanti Bluetooth</string>
     <string name="ble_location_off">Attiva la geolocalizzazione per trovare le stampanti Bluetooth</string>
+    <string name="local_network_denied">Labely ha bisogno dell’autorizzazione alla rete locale per connettersi alle stampanti di rete</string>
 
     <!-- Editor -->
     <string name="saved">Salvato</string>
@@ -320,6 +321,7 @@
     <string name="connect_failed">Impossibile connettersi a %1$s</string>
     <string name="connect_tip_address">Controlla l’indirizzo e la porta (predefinita 9100).</string>
     <string name="connect_tip_distance">Avvicina la stampante al telefono.</string>
+    <string name="connect_tip_local_network">Consenti a Labely di usare la rete locale (Impostazioni → Autorizzazioni).</string>
     <string name="connect_tip_network">Il telefono e la stampante devono essere sulla stessa rete.</string>
     <string name="connect_tip_other_app">Chiudi le altre app che potrebbero essere connesse alla stampante (può esserlo solo una alla volta).</string>
     <string name="connect_tip_permission">Consenti a Labely di usare il Bluetooth (Impostazioni → Autorizzazioni).</string>

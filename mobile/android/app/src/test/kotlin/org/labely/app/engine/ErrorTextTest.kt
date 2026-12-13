@@ -79,6 +79,16 @@ class ErrorTextTest {
     }
 
     @Test
+    fun theLocalNetworkExplainsAnUnavailablePrinterOnly() {
+        assertEquals(ErrorText(R.string.local_network_denied), ErrorText.of("device_unavailable", "x", network = NetworkProblem.DENIED))
+        assertEquals(ErrorText(R.string.error_bad_params, "x"), ErrorText.of("bad_params", "x", network = NetworkProblem.DENIED))
+        assertEquals(
+            ErrorText(R.string.local_network_denied),
+            ErrorText.of(CommandFailure("device_unavailable", "connection timed out", null), network = NetworkProblem.DENIED),
+        )
+    }
+
+    @Test
     fun thrownFailuresAndJobErrorsUseTheSameMapping() {
         assertEquals(
             ErrorText(R.string.error_device_error, "cannot render page 2 of record 3: bad image"),
