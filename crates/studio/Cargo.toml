@@ -35,6 +35,10 @@ tracing-subscriber.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = { version = "0.30.13", default-features = false }
 muda = { version = "0.22.2", default-features = false }
+# `applicationShouldTerminate:` for the Dock's Quit, logout and shutdown, which winit's
+# application delegate does not answer (`mac_terminate.rs`).
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
 
 [dev-dependencies]
 egui_kittest = "0.37.0"

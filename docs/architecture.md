@@ -289,6 +289,10 @@ print.submit ─▶ DeviceHub ─▶ PrinterSession (worker thread per printer, 
   - **Autosave:** unsaved documents are copied to `<app-data>/recovery/` 3 s after a change,
     on a writer thread (`recovery.rs`), and removed when saved, discarded or on a clean quit.
     After a crash the next start offers to restore them (ADR-0046).
+  - **Quit:** closing the window, the Quit menu item and, on macOS, a quit from the system
+    (the Dock's Quit, logout, shutdown; `mac_terminate.rs`, ADR-0047) ask about each unsaved
+    document and then about unfinished print jobs. "Cancel" keeps the studio and cancels a
+    logout.
   - **Layout:** canvas, layers, properties, data, printer/queue panels and a command palette.
   - **Generated UI:** menus and shortcuts come from `CommandMeta`.
   - **Tests:** egui_kittest interaction tests through the AccessKit tree, without image

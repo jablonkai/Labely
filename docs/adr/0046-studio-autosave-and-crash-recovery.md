@@ -69,3 +69,5 @@ new agent surface for something only the studio does to its own data directory).
 - Tests: five egui_kittest cases in `crates/studio/tests/ui.rs` on temporary directories, with
   the time passed in. Not run in the packaged app: a real crash, a second running studio, and
   Windows and Linux file locks (the tests ran on macOS).
+- Update (#178): the Dock's Quit, a logout and a shutdown on macOS skipped the questions as
+  well. They ask now (ADR-0047), so the copies are for a crash or a killed process again.

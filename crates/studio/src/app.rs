@@ -30,6 +30,34 @@ pub fn ask_quit() {
     QUIT_ASKED.store(true, Ordering::Relaxed);
 }
 
+/// The system asked the studio to quit and waits for the answer; the next frame starts
+/// the quit.
+static SYSTEM_QUIT_ASKED: AtomicBool = AtomicBool::new(false);
+
+/// Every quit question is answered and the window closes.
+static QUIT_CONFIRMED: AtomicBool = AtomicBool::new(false);
+
+/// What the system is told when it asks the studio to quit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemQuit {
+    /// Nothing is left to ask: quit now.
+    Now,
+    /// The user is asked first; the answer goes to [`LabelyApp::system_quit_reply`].
+    Later,
+}
+
+/// The system asks the studio to quit without a close request: on macOS the Dock's Quit, a
+/// logout, a restart or a shutdown (`terminate:`). Like [`ask_quit`], and the system gets
+/// the user's answer, so a logout goes on after it or is cancelled. Request a repaint after
+/// [`SystemQuit::Later`].
+pub fn ask_system_quit() -> SystemQuit {
+    if QUIT_CONFIRMED.load(Ordering::Relaxed) {
+        return SystemQuit::Now;
+    }
+    SYSTEM_QUIT_ASKED.store(true, Ordering::Relaxed);
+    SystemQuit::Later
+}
+
 /// Spreadsheet-style column name: 0 → A, 26 → AA.
 pub fn column_name(i: usize) -> String {
     labely_core::commands::data::column_letter(i)
@@ -277,6 +305,8 @@ pub struct UiState {
     pub canvas_size: Option<egui::Vec2>,
     /// The window is closing; `None` while nobody asked it to.
     pub quit: Option<Quit>,
+    /// The system asked for the quit and waits to hear whether it goes ahead.
+    pub system_quit: bool,
 }
 
 /// A spreadsheet attached from the studio.
@@ -369,6 +399,7 @@ impl Default for UiState {
             templates_own: false,
             canvas_size: None,
             quit: None,
+            system_quit: false,
         }
     }
 }
@@ -435,6 +466,9 @@ pub struct LabelyApp {
     sent_title: Option<String>,
     /// Recovery copies of the unsaved documents, and the ones found at start-up.
     pub recovery: Recovery,
+    /// Tells the system whether a quit it asked for goes ahead (`true`) or was cancelled
+    /// (macOS `replyToApplicationShouldTerminate:`). Called on the UI thread.
+    pub system_quit_reply: Option<fn(bool)>,
 }
 
 impl std::fmt::Debug for LabelyApp {
@@ -480,6 +514,7 @@ impl LabelyApp {
         );
         let mut app = Self {
             recovery,
+            system_quit_reply: None,
             prefs,
             prefs_path,
             session,
@@ -651,9 +686,43 @@ impl LabelyApp {
         }
     }
 
+    /// Quit because the system asked for it ([`ask_system_quit`]): the same questions as
+    /// [`Self::request_quit`], and [`Self::system_quit_reply`] hears how they ended.
+    pub fn request_system_quit(&mut self) {
+        self.ui.system_quit = true;
+        self.request_quit();
+    }
+
     /// Handle a close request and move a pending quit on: one dialog per unsaved document,
     /// then one for unfinished print jobs, then the window closes.
     fn quit_step(&mut self, ctx: &Context) {
+        // The Dock's Quit, a logout or a shutdown on macOS arrives here.
+        if SYSTEM_QUIT_ASKED.swap(false, Ordering::Relaxed) {
+            self.request_system_quit();
+        }
+        self.quit_questions(ctx);
+        self.answer_system_quit();
+    }
+
+    /// Tell the system how the quit it asked for ended, once: it goes ahead when every
+    /// question is answered, and is cancelled when the user picked "Cancel" or a save did
+    /// not happen.
+    fn answer_system_quit(&mut self) {
+        if !self.ui.system_quit {
+            return;
+        }
+        let goes_ahead = match &self.ui.quit {
+            None => false,
+            Some(quit) if quit.confirmed => true,
+            Some(_) => return,
+        };
+        self.ui.system_quit = false;
+        if let Some(reply) = self.system_quit_reply {
+            reply(goes_ahead);
+        }
+    }
+
+    fn quit_questions(&mut self, ctx: &Context) {
         let closing = ctx.input(|i| i.viewport().close_requested());
         // The Quit item of the macOS application menu (and its Cmd+Q) arrives here.
         let quit_key = QUIT_ASKED.swap(false, Ordering::Relaxed);
@@ -686,6 +755,7 @@ impl LabelyApp {
             if let Some(q) = &mut self.ui.quit {
                 q.confirmed = true;
             }
+            QUIT_CONFIRMED.store(true, Ordering::Relaxed);
             // A clean quit: what was not saved, the user chose not to keep.
             self.recovery.finish();
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
