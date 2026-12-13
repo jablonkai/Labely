@@ -10,6 +10,11 @@
   snapped to whole dots.
 - **Images.** image 0.25 and imageproc 0.27.
 - **1-bit conversion.** Done per element, with threshold, Floyd–Steinberg, Atkinson or Bayer.
+- **Quarter turns.** A text, image, icon, table, barcode or 2D code with `rotation_deg` a
+  multiple of 90° is turned dot for dot: the element's layer is remapped by index and the turned
+  frame is snapped to whole dots, so a frame whose width minus height is an odd number of dots
+  moves by half a dot. Shapes, lines and borders, and every other angle, are drawn through the
+  rotation transform.
 - **Output.** `Bitmap1` in label orientation. Drivers rotate it for the model's print direction.
 - **Determinism.** Rendering must be byte-identical for the same input. Goldens use only bundled
   OFL fonts.

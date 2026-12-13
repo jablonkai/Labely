@@ -436,11 +436,11 @@ fn render_element(
         quality: FilterQuality::Nearest,
         ..PixmapPaint::default()
     };
-    // A code keeps every module through a quarter turn: its dots are remapped by index and
-    // the turned frame is snapped to whole dots. Resampling about the frame centre would put
-    // dot centres on dot edges when `w - h` is odd, and drop or double a column.
-    let is_code = matches!(el.kind, ElementKind::Barcode(_) | ElementKind::Code2d(_));
-    if let Some(turns) = quarter_turns(el.rotation_deg).filter(|_| is_code) {
+    // A layer keeps every dot through a quarter turn: its dots are remapped by index and the
+    // turned frame is snapped to whole dots. Resampling about the frame centre would put dot
+    // centres on dot edges when `w - h` is odd, and drop or double a column. The layer is
+    // copied as RGBA, so an image is still dithered after the turn.
+    if let Some(turns) = quarter_turns(el.rotation_deg) {
         let turned = turn_quarters(&local, turns, el.flip_h, el.flip_v)?;
         let dx = x0 + (i64::from(w) - i64::from(turned.width())).div_euclid(2);
         let dy = y0 + (i64::from(h) - i64::from(turned.height())).div_euclid(2);
