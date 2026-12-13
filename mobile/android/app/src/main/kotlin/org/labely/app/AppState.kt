@@ -836,11 +836,20 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
 
     private suspend fun disconnectQuietly(address: String) {
         runCatching { engine.call("device.disconnect", "address" to address) }
+        if (dropPrinter()) loadTemplates()
+    }
+
+    /**
+     * The connection ended: drop the printer and the roll read from it, so the templates and
+     * the new-label flow stop offering that roll (#182). True when the templates were listed
+     * for the roll and need re-reading.
+     */
+    private fun dropPrinter(): Boolean {
+        val hadRoll = detected?.paper != null
         printer = null
         printerStatus = null
-        val hadRoll = detected?.paper != null
         detected = null
-        if (hadRoll) loadTemplates()
+        return hadRoll
     }
 
     suspend fun refreshStatus() {
@@ -848,10 +857,7 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         try {
             printerStatus = DeviceStatus.from(engine.call("device.status", "address" to p.address))
         } catch (e: CommandFailure) {
-            if (e.code == "device_unavailable" || e.code == "not_found") {
-                printer = null
-                printerStatus = null
-            }
+            if ((e.code == "device_unavailable" || e.code == "not_found") && dropPrinter()) loadTemplates()
         }
     }
 
