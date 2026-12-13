@@ -114,7 +114,7 @@ stored as a command half-word, RX code passed to `jcSendCommand`). One-way means
 | 8D | — | Grayscale row (16-level, 16-bit length) | `[0x84 empty / 0x86 data][row u16][repeat][…]` | — | V:jc `cPrinterV6::sendPrintData` and `package16GrayData` use 0x84/0x86; O:nbl packet_generator.ts:335-423 | Confirmed |
 | 86 | D3 | Row check-line | `[row u16][01]` | D3 (sometimes preceded by C6) | V:jc `jcAskAfterPause` TX 86 len 3 → D3; O:nbl packet_generator.ts:328 | Confirmed |
 | E3 | E4 | PageEnd | `01` | bool (false = busy, retry) | V:jc `jcSetPageTerminal` @0xdedbc/0xdee98 | Confirmed |
-| A3 | B3 | Print status | `01` | ≥4 bytes: page u16, print progress %, feed progress %. A 10-byte reply carries an error code at byte 6 | V:jc `getPrinterPageStatus` (V2–V6); O:nbl packet_parser.ts:119-134 | Confirmed |
+| A3 | B3 | Print status | `01` | ≥4 bytes: page u16, print progress %, feed progress %. A 10-byte reply carries an error code at byte 6 (section 5.4; open question 13) | V:jc `getPrinterPageStatus` (V2–V6); O:nbl packet_parser.ts:119-134 | Confirmed (cmd); OSS-only (layout, the 10-byte form and its error byte) |
 | E0 (unsolicited) | — | Page index notification | — | u16 printed-page counter (old D11) | O:nbl protocol.ts:112-130 | OSS-only |
 | F3 | F4 | PrintEnd | `01` | bool (false = still printing, poll again) | V:jc `jcSetPrintTerminal` @0xdf59c/0xdf66c | Confirmed |
 | DA | D0 | Cancel print | `01` | bool | V:jc `jcSetCanclePrint` | Confirmed |
@@ -243,7 +243,8 @@ Two-colour pages can be sent by the B1 and D110M_V4 tasks, and grayscale pages b
 
 ### 5.4 Completion and status polling
 
-- Poll A3 about every 300 ms. Byte layout: page (u16), print % (u8), feed % (u8). The job is done when page equals the declared total. Time out after about 5 s with no progress [E: O:nbl AbstractPrintTask.ts:50-61; protocol.ts:154-170]. Polling A3: **Confirmed** [E: V:jc `getPrinterPageStatus`].
+- Poll A3 about every 300 ms. Byte layout: page (u16), print % (u8), feed % (u8). The job is done when page equals the declared total. Time out after about 5 s with no progress [E: O:nbl AbstractPrintTask.ts:50-61; protocol.ts:154-170]. Polling A3: **Confirmed** [E: V:jc `getPrinterPageStatus`]. The byte layout: **OSS-only**. The vendor evidence is the command pair only (section 2).
+- **Error byte:** a reply of 10 bytes carries an error code at byte 6. **OSS-only** [E: O:nbl packet_parser.ts:119-134]. Labely takes zero as no error and reads other values with the table of section 13 (Labely inference). Not seen on hardware and not traced in the vendor library. Which firmware sends the 10-byte form, what its other bytes carry, and whether the error repeats on later polls is UNCERTAIN (open question 13).
 - **In-page progress (Labely inference, not checked on hardware):** the bullet above names bytes 2 and 3 as print and feed progress in percent, and its time-out rule does not say what counts as progress; Labely first counted the page counter alone. Labely now takes a change in the page counter or in either percentage as progress and restarts the stall timer (10 s in Labely) on it, so that a single long label which takes longer than the timer to print is not reported as stalled. How these bytes move during a page on real firmware is UNCERTAIN; if they stay constant the behaviour equals the page-counter rule.
 - **Cancel while waiting (Labely behaviour):** a host-side cancel is checked at every A3 poll and before every re-send of a request that was answered `00` (PageStart, PageEnd, PrintEnd). The driver then stops waiting and runs the cleanup of section 5.1. Pages already sent may still come out: Labely's cleanup does not send DA.
 - **Pages rendered between pages (Labely behaviour, not checked on hardware):** Labely renders and encodes page n+1 after the PageEnd of page n, so the host is silent for the time of one render before the next PageStart; before, every page was built ahead of PrintStart. How long the firmware tolerates that gap is UNCERTAIN. If a later page cannot be rendered, the job stops there with fewer pages sent than PrintStart declared and runs the cleanup of section 5.1, the same sequence as a cancel between pages.
@@ -251,7 +252,7 @@ Two-colour pages can be sent by the B1 and D110M_V4 tasks, and grayscale pages b
 - Errors arrive as 0xDB at any time. Abort on them.
 - **Error paths in the simulator (Labely simulator assumption, not checked on hardware):** the spec gives the form of an error, not when a printer raises one, so Labely's simulator makes these up to test the driver:
   - 0xDB in place of the E4 of a chosen page (section 1: 0xDB can replace any expected reply);
-  - the 10-byte A3 reply with an error code at byte 6 (section 2) once a chosen number of pages is printed. Bytes 0–3 are as in the 4-byte reply and the other bytes are zero. Their real content, and whether the firmware repeats the error on later polls, is UNCERTAIN (open question 13);
+  - the 10-byte A3 reply with an error code at byte 6 (the OSS-only layout of the error-byte bullet above) once a chosen number of pages is printed. Bytes 0–3 are as in the 4-byte reply and the other bytes are zero. Their real content, and whether the firmware repeats the error on later polls, is UNCERTAIN (open question 13);
   - a link that drops after a chosen number of packets. This is a transport event, not a protocol message: the simulator answers nothing after it. Labely's driver reports the lost link and skips the rest of the cleanup of section 5.1, which cannot reach the printer.
 
 ---
@@ -451,6 +452,6 @@ The C2 connect result 90 (0x5A) means firmware errors [E: O:nbl enumerations.ts:
 10. RFID payload: is the trailing capacity / second UUID present? Units of total/used.
 11. USB VID:PID, and whether 115200 and 230400 both work.
 12. `blindZone` field order and whether the printer clips the 0.5 mm side margins in hardware.
-13. Status A3 reply length (4, 8 or 10 bytes) and the error-byte position.
+13. Status A3 reply on hardware: which length (4, 8 or 10 bytes) each firmware sends; whether the 10-byte form has the error code at byte 6, as OSS reads it (OSS-only, section 5.4); what its other bytes carry; and whether the error repeats on later polls.
 14. Calibration (0x8E): is the payload the label type, and what does the 0x8F reply carry? Does the B21 Pro answer only after feeding?
 15. Do the B21 Pro sound settings (0x58) and auto-off read-back (PrinterInfo 7) answer? Does the 0x68 reply repeat the request's mode and kind in bytes 0–1?
