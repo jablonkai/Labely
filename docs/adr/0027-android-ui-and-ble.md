@@ -18,7 +18,9 @@ templates and printing. The screens follow `design/labely-mobile.figcraft` (expo
     `labely_transport::gatt`, asks for a 247-byte MTU and enables notifications. A failed MTU
     request keeps the 20-byte default payload.
   - `write` is write-without-response. It waits for `onCharacteristicWrite` (flow control) and
-    retries while the controller reports busy. API 33+ uses the new `writeCharacteristic` and
+    retries while the controller reports busy. A write whose callback does not come in time
+    closes the link and reports it lost, because the callback has no id and a late one would
+    complete the next write (#183). API 33+ uses the new `writeCharacteristic` and
     `writeDescriptor` overloads; older versions use the deprecated ones.
   - A dropped link calls `BleNotifySink.disconnected`. A revoked permission becomes
     `BleError::Unavailable`.

@@ -259,19 +259,58 @@ class GattLinkTest {
     }
 
     @Test
-    fun aWriteThatTimesOutFailsAndItsLateCallbackIsIgnored() {
+    fun aWriteThatTimesOutClosesTheLinkAndReportsItLostOnce() {
         val link = open()
         gatt.onWrite = { true } // no callback: the zero wait times out
         failsWith<BleException.Failed>("write timed out") { link.write(byteArrayOf(1)) }
+        assertEquals(listOf("write:1", "disconnect", "close"), gatt.calls.takeLast(3))
+        assertEquals(1, sink.drops.get())
 
         gatt.events.onCharacteristicWrite(OK) // late: no operation is pending
 
-        // A callback of another operation does not finish a write either.
-        gatt.onWrite = { gatt.events.onServicesDiscovered(OK); gatt.events.onDescriptorWrite(OK); true }
-        failsWith<BleException.Failed>("write timed out") { link.write(byteArrayOf(2)) }
+        // Android answers the disconnect; the loss was already reported.
+        gatt.events.onDisconnected()
+        link.disconnect()
+        assertEquals(1, sink.drops.get())
+    }
 
-        gatt.onWrite = { gatt.events.onCharacteristicWrite(OK); true }
-        link.write(byteArrayOf(3))
+    @Test
+    fun theLateCallbackOfATimedOutWriteDoesNotCompleteTheNextWrite() {
+        // The late callback of write 1 arrives while write 2 would be waiting for its own (#183).
+        for (late in listOf(OK, 133)) {
+            val port = FakeGatt()
+            val link = GattLink.open(port, sink, noWait)
+            port.onWrite = { true }
+            failsWith<BleException.Failed>("write timed out") { link.write(byteArrayOf(1)) }
+
+            port.onWrite = { port.events.onCharacteristicWrite(late); true }
+            failsWith<BleException.NotFound>("printer disconnected") { link.write(byteArrayOf(2)) }
+            assertEquals("the next write reached the radio", 0, port.count("write:2"))
+        }
+    }
+
+    @Test
+    fun aWriteWaitingBehindOneThatTimesOutFindsTheLinkClosed() {
+        val link = open(GattTiming(connectMs = 60_000, opMs = 300, busyRetries = 3, busyWaitMs = 0))
+        gatt.onWrite = { true }
+        val (first, firstError) = async { link.write(byteArrayOf(1)) }
+        gatt.awaitStarted("write:1")
+        val (second, secondError) = async { link.write(byteArrayOf(2)) }
+        first.joined()
+        second.joined()
+        gatt.events.onCharacteristicWrite(OK) // the late callback of the first write
+
+        assertTrue("expected Failed, got ${firstError.get()}", firstError.get() is BleException.Failed)
+        assertTrue("expected NotFound, got ${secondError.get()}", secondError.get() is BleException.NotFound)
+        assertEquals(0, gatt.count("write:2"))
+        assertEquals(1, sink.drops.get())
+    }
+
+    @Test
+    fun aCallbackOfAnotherOperationDoesNotFinishAWrite() {
+        val link = open()
+        gatt.onWrite = { gatt.events.onServicesDiscovered(OK); gatt.events.onDescriptorWrite(OK); true }
+        failsWith<BleException.Failed>("write timed out") { link.write(byteArrayOf(1)) }
     }
 
     @Test
