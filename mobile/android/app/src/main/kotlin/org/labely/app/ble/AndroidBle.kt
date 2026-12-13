@@ -36,7 +36,7 @@ object BlePermissions {
 /** Why Bluetooth cannot be used now, or null when it can: the cause of a `device_unavailable` (#101). */
 fun bluetoothProblem(context: Context): BluetoothProblem? =
     when {
-        !BlePermissions.granted(context) -> BluetoothProblem.DENIED
+        !BlePermissions.granted(context) -> refusal(GateStep.ASK_PERMISSION)
         context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == false -> BluetoothProblem.OFF
         else -> null
     }

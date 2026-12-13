@@ -73,6 +73,7 @@ class ErrorTextTest {
     @Test
     fun bluetoothExplainsAnUnavailablePrinterOnly() {
         assertEquals(ErrorText(R.string.ble_denied), ErrorText.of("device_unavailable", "x", bluetooth = BluetoothProblem.DENIED))
+        assertEquals(ErrorText(R.string.ble_denied_location), ErrorText.of("device_unavailable", "x", bluetooth = BluetoothProblem.LOCATION_DENIED))
         assertEquals(ErrorText(R.string.error_bluetooth_off), ErrorText.of("device_unavailable", "x", bluetooth = BluetoothProblem.OFF))
         assertEquals(ErrorText(R.string.error_bad_params, "x"), ErrorText.of("bad_params", "x", bluetooth = BluetoothProblem.OFF))
     }
@@ -110,6 +111,12 @@ class ErrorTextTest {
         assertEquals("A Bluetooth ki van kapcsolva", ErrorText.of("device_unavailable", "x", bluetooth = BluetoothProblem.OFF).text(context))
         assertEquals("Megszakítva", ErrorText.of("cancelled", "print cancelled").text(context))
         assertEquals("Valami hiba történt: the tape ran out", ErrorText.of("out_of_tape", "the tape ran out").text(context))
+    }
+
+    @Test
+    fun belowAndroid12TheRefusedPermissionIsLocation() {
+        val text = ErrorText.of("device_unavailable", "x", bluetooth = BluetoothProblem.LOCATION_DENIED).text(context)
+        assertEquals("Labely needs the Location permission to find Bluetooth printers on this Android version", text)
     }
 
     @Test

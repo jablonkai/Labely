@@ -2,8 +2,10 @@ package org.labely.app.ble
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.labely.app.engine.BluetoothProblem
 
 /** The steps before a Bluetooth scan or connection, so none of them is a dead end (#111). */
 class BluetoothGateTest {
@@ -42,5 +44,22 @@ class BluetoothGateTest {
     fun onlyARefusalAndroidWillNotAskAgainNeedsTheAppSettings() {
         assertTrue(needsAppSettings(showRationale = false))
         assertFalse(needsAppSettings(showRationale = true))
+    }
+
+    @Test
+    fun aRefusedPermissionNamesTheOneAndroidAskedFor() {
+        for (sdk in 26..30) assertEquals("API $sdk", BluetoothProblem.LOCATION_DENIED, refusal(GateStep.ASK_PERMISSION, sdk))
+        for (sdk in listOf(31, 33, 36)) assertEquals("API $sdk", BluetoothProblem.DENIED, refusal(GateStep.ASK_PERMISSION, sdk))
+    }
+
+    @Test
+    fun aRefusalToSwitchBluetoothOnSaysItIsOff() {
+        for (sdk in listOf(26, 30, 31, 36)) assertEquals("API $sdk", BluetoothProblem.OFF, refusal(GateStep.TURN_ON_BLUETOOTH, sdk))
+    }
+
+    @Test
+    fun theOtherStepsAreNotRefusals() {
+        assertNull(refusal(GateStep.TURN_ON_LOCATION, 30))
+        assertNull(refusal(GateStep.READY, 36))
     }
 }

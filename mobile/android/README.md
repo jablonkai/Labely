@@ -31,6 +31,9 @@ of the `LABELY_KEYSTORE_FILE`, `LABELY_KEYSTORE_PASSWORD`, `LABELY_KEY_ALIAS` an
 The screens follow `design/labely-mobile.figcraft` (ADR-0027). Debug builds list the B21 Pro
 simulator under Printers, so editing and printing work without hardware. A real printer needs
 Bluetooth on and the Nearby devices permission, which the app asks for on the first search.
+Below Android 12 (API 26 to 30) there is no such permission: a Bluetooth scan counts as
+location access there, so the app asks for the Location permission, and a search also needs
+Location switched on.
 
 While a job prints the screen stays on, and `PrintService` (a `connectedDevice` foreground
 service with a wake lock) keeps the job running when the app is in the background or the phone
