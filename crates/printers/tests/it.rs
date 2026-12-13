@@ -257,6 +257,38 @@ fn an_error_at_a_later_page_stops_the_job_there() {
     assert_eq!(after_first_print_end(&log.commands), [0xDC, 0x23]);
 }
 
+// The reply to the one-way PrintStatus at the start of a D110M_V4 page is checked for its
+// error byte (protocol.md §5.4): the job stops at that page with the printer's error, not
+// after every page is sent.
+#[test]
+fn an_error_in_the_print_status_of_a_page_stops_the_job_there() {
+    let mut cfg = SimConfig::b21_pro();
+    // From the first printed page on: the PrintStatus that starts page 2 answers with it.
+    cfg.status_error = Some((1, 7));
+    let (sim, mut drv) = connect_sim(cfg);
+    let (pages, job) = Watched::job(3, None, None);
+    let control = JobControl::new();
+    let err = drv.print(&job, &control).unwrap_err();
+    assert!(
+        matches!(&err, DeviceError::Printer { message, .. } if message == "Overheat"),
+        "{err:?}"
+    );
+    // Page 1 came out, page 2 stopped before its rows and page 3 was never asked for.
+    assert_eq!((pages.asked(), sim.log().pages.len()), (vec![0, 1], 1));
+
+    // The cleanup left the printer ready for the next command.
+    assert_eq!(drv.status().unwrap().battery_percent, Some(100));
+    // After the PageEnd of page 1: the PrintStatus of page 2 and its SetPageSize, with no
+    // rows and no PageEnd, then the cleanup (PrintEnd and the one-way heartbeat) and the
+    // heartbeat and RFID read of the status.
+    let log = sim.log();
+    let last_page_end = log.commands.iter().rposition(|c| *c == 0xE3).unwrap();
+    assert_eq!(
+        log.commands[last_page_end + 1..],
+        [0xA3, 0x13, 0xF3, 0xDC, 0xDC, 0x1A]
+    );
+}
+
 // The error byte of the 10-byte PrintStatus reply (protocol.md §2, A3 row) ends the wait
 // for the pages, and the cleanup leaves the printer ready for the next command.
 #[test]
