@@ -18,8 +18,12 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Shows the progress notification of that service; asked for when the first job starts. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Network printers (tcp:<host>[:<port>]). -->
+    <!--
+      Network printers (tcp:<host>[:<port>]). From Android 17 a socket to the local network also
+      needs ACCESS_LOCAL_NETWORK, asked for before the first connect (#185).
+    -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- Scanning a barcode or QR code into a label (#41); the frames stay on the device. -->
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-permission android:name="android.permission.CAMERA" />

@@ -32,6 +32,7 @@ import org.labely.app.editor.EditorState
 import org.labely.app.editor.MAX_DATA_BYTES
 import org.labely.app.editor.Units
 import org.labely.app.ble.bluetoothProblem
+import org.labely.app.net.localNetworkProblem
 import org.labely.app.ui.theme.Appearance
 import org.labely.app.engine.Detected
 import org.labely.app.engine.JobInfo
@@ -941,10 +942,15 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
 
     /**
      * What failure [e] shows, by its stable error code (#101). When the call used Bluetooth
-     * ([address] is a `ble:` one), a missing permission or a switched-off radio is named.
+     * ([address] is a `ble:` one), a missing permission or a switched-off radio is named; for
+     * a network printer, the missing local-network permission of Android 17 (#185).
      */
     fun errorText(e: Throwable, address: String? = printer?.address): ErrorText =
-        ErrorText.of(e, if (address?.startsWith(BLE) == true) bluetoothProblem(context) else null)
+        ErrorText.of(
+            e,
+            bluetooth = if (address?.startsWith(BLE) == true) bluetoothProblem(context) else null,
+            network = address?.let { localNetworkProblem(context, it) },
+        )
 
     companion object {
         const val SCANNING = "scan"

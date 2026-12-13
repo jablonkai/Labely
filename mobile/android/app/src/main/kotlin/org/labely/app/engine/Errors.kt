@@ -21,6 +21,12 @@ enum class BluetoothProblem(@param:StringRes val text: Int) {
     OFF(R.string.error_bluetooth_off),
 }
 
+/** Why a network printer cannot be reached now, with the [text] that says so (#185). */
+enum class NetworkProblem(@param:StringRes val text: Int) {
+    /** The local-network permission of Android 17 and later is missing. */
+    DENIED(R.string.local_network_denied),
+}
+
 /**
  * What a failure shows (#101): a [title] in the user's language, picked by the stable error
  * code and never by the engine's English message; that message as [detail] where the title
@@ -59,12 +65,20 @@ data class ErrorText(@param:StringRes val title: Int, val detail: String? = null
 
         /**
          * The text for an error of the engine envelope. [bluetooth] is what the shell knows
-         * about Bluetooth when the call needed it; it explains a `device_unavailable`. A code
-         * this version does not know shows the engine's [message] under a general title.
+         * about Bluetooth when the call needed it, and [network] what it knows about the local
+         * network; either explains a `device_unavailable`. A code this version does not know
+         * shows the engine's [message] under a general title.
          */
-        fun of(code: String, message: String?, hint: String? = null, bluetooth: BluetoothProblem? = null): ErrorText {
+        fun of(
+            code: String,
+            message: String?,
+            hint: String? = null,
+            bluetooth: BluetoothProblem? = null,
+            network: NetworkProblem? = null,
+        ): ErrorText {
             val detail = message?.ifBlank { null }
             if (code == "device_unavailable" && bluetooth != null) return ErrorText(bluetooth.text)
+            if (code == "device_unavailable" && network != null) return ErrorText(network.text)
             val title = TITLES[code] ?: return ErrorText(R.string.error_unknown, detail ?: code.ifBlank { null })
             if (code in PLAIN) return ErrorText(title)
             // Only a printer's hint is for the user; the others tell an agent which command to run.
@@ -72,9 +86,9 @@ data class ErrorText(@param:StringRes val title: Int, val detail: String? = null
         }
 
         /** The text for anything thrown: a [CommandFailure] by its code, the rest with its own message. */
-        fun of(e: Throwable, bluetooth: BluetoothProblem? = null): ErrorText =
+        fun of(e: Throwable, bluetooth: BluetoothProblem? = null, network: NetworkProblem? = null): ErrorText =
             if (e is CommandFailure) {
-                of(e.code, e.message, e.hint, bluetooth)
+                of(e.code, e.message, e.hint, bluetooth, network)
             } else {
                 ErrorText(R.string.error_unknown, e.localizedMessage?.ifBlank { null } ?: e.javaClass.simpleName)
             }

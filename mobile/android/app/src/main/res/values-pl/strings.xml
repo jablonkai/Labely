@@ -137,6 +137,7 @@
     <string name="ble_denied">Labely potrzebuje uprawnienia Bluetooth, aby znajdować drukarki</string>
     <string name="ble_denied_location">W tej wersji Androida Labely potrzebuje uprawnienia do lokalizacji, aby znajdować drukarki Bluetooth</string>
     <string name="ble_location_off">Włącz lokalizację, aby znajdować drukarki Bluetooth</string>
+    <string name="local_network_denied">Labely potrzebuje uprawnienia do sieci lokalnej, aby łączyć się z drukarkami sieciowymi</string>
 
     <!-- Editor -->
     <string name="saved">Zapisano</string>
@@ -326,6 +327,7 @@
     <string name="connect_failed">Nie udało się połączyć z %1$s</string>
     <string name="connect_tip_address">Sprawdź adres i port (domyślnie 9100).</string>
     <string name="connect_tip_distance">Przysuń drukarkę bliżej telefonu.</string>
+    <string name="connect_tip_local_network">Zezwól aplikacji Labely na używanie sieci lokalnej (Ustawienia → Uprawnienia).</string>
     <string name="connect_tip_network">Telefon i drukarka muszą być w tej samej sieci.</string>
     <string name="connect_tip_other_app">Zamknij inne aplikacje, które mogą być z nią połączone (naraz może tylko jedna).</string>
     <string name="connect_tip_permission">Zezwól aplikacji Labely na używanie Bluetooth (Ustawienia → Uprawnienia).</string>

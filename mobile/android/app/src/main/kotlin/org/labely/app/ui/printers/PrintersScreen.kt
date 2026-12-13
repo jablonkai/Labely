@@ -51,6 +51,10 @@ import org.labely.app.ble.refusal
 import org.labely.app.editor.Sheet
 import org.labely.app.engine.BluetoothProblem
 import org.labely.app.engine.ErrorText
+import org.labely.app.engine.NetworkProblem
+import org.labely.app.net.LocalNetwork
+import org.labely.app.net.localNetworkStep
+import org.labely.app.net.needsLocalNetwork
 import org.labely.app.ui.Banner
 import org.labely.app.ui.Card
 import org.labely.app.ui.Group
@@ -120,6 +124,52 @@ fun rememberBluetoothGate(state: AppState, scan: Boolean = false, action: () -> 
         }
     }
     return { proceed() }
+}
+
+/**
+ * Run [action] once the app may reach [address] over the local network: from Android 17 a
+ * `tcp:` printer needs a permission (#185). It is in the Nearby devices group, so Android grants
+ * it without a prompt when Bluetooth is already allowed. A refusal Android will not ask about
+ * again shows a button to the app's settings, as [rememberBluetoothGate] does.
+ */
+@Composable
+fun rememberLocalNetworkGate(state: AppState, address: String, action: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val denied = stringResource(NetworkProblem.DENIED.text)
+    val openSettings = stringResource(R.string.scan_open_settings)
+    val latest by rememberUpdatedState(action)
+    val target by rememberUpdatedState(address)
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        when {
+            granted -> latest()
+            activity != null && needsAppSettings(activity.shouldShowRequestPermissionRationale(LocalNetwork.PERMISSION)) ->
+                state.notify(denied, openSettings) {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+            else -> state.message = denied
+        }
+    }
+    return {
+        when (localNetworkStep(target, LocalNetwork.granted(context))) {
+            // A device that cannot show the prompt gets the same message as a refusal.
+            GateStep.ASK_PERMISSION -> runCatching { permission.launch(LocalNetwork.PERMISSION) }.onFailure { state.message = denied }
+            else -> latest()
+        }
+    }
+}
+
+/**
+ * Connect to [address] after what its transport needs: the Bluetooth steps for a `ble:` printer,
+ * the local-network permission for a `tcp:` one, nothing for the others.
+ */
+@Composable
+fun rememberConnect(state: AppState, address: String, name: String): () -> Unit {
+    val connect = { state.connect(address, name); Unit }
+    val bluetooth = rememberBluetoothGate(state, action = connect)
+    val network = rememberLocalNetworkGate(state, address, connect)
+    return { if (address.startsWith("ble:")) bluetooth() else network() }
 }
 
 /** M8 · Nyomtatók: the connected printer, known printers and a Bluetooth scan. */
@@ -198,15 +248,20 @@ private fun ConnectTips(state: AppState, address: String, name: String, error: E
                 IconButton(Ic.Close, stringResource(R.string.close), { state.connectError = null }, size = 36.dp)
             }
             val tips = if (address.startsWith("tcp:")) {
-                listOf(R.string.connect_tip_power, R.string.connect_tip_network, R.string.connect_tip_address)
+                // The permission only exists from Android 17; the tip would mislead below it.
+                listOfNotNull(
+                    R.string.connect_tip_power,
+                    R.string.connect_tip_network,
+                    R.string.connect_tip_local_network.takeIf { needsLocalNetwork(address) },
+                    R.string.connect_tip_address,
+                )
             } else {
                 listOf(R.string.connect_tip_power, R.string.connect_tip_other_app, R.string.connect_tip_permission, R.string.connect_tip_distance, R.string.connect_tip_rescan)
             }
             tips.forEach { Text("• " + stringResource(it), style = Type.caption.copy(color = Palette.text2)) }
-            val retry = rememberBluetoothGate(state) { state.connect(address, name) }
             SecondaryButton(
                 stringResource(R.string.retry),
-                { if (address.startsWith("ble:")) retry() else state.connect(address, name) },
+                rememberConnect(state, address, name),
                 Modifier.fillMaxWidth(),
                 Ic.Rotate,
                 enabled = state.busy == null,
@@ -235,7 +290,7 @@ private fun ManualAddress(state: AppState) {
                 }
                 SecondaryButton(
                     stringResource(R.string.connect),
-                    { state.connect(org.labely.app.editor.manualAddress(address, model), "") },
+                    rememberConnect(state, org.labely.app.editor.manualAddress(address, model), ""),
                     enabled = state.busy == null && address.isNotBlank(),
                 )
             }
@@ -261,13 +316,11 @@ fun PrinterRow(state: AppState, address: String, name: String, onForget: (() -> 
         if (connecting) {
             CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
         } else {
-            val connect = rememberBluetoothGate(state) { state.connect(address, name) }
+            val connect = rememberConnect(state, address, name)
             Text(
                 stringResource(R.string.connect),
                 style = Type.bodyStrong.copy(color = Palette.primary),
-                modifier = Modifier.clickable(enabled = state.busy == null) {
-                    if (address.startsWith("ble:")) connect() else state.connect(address, name)
-                },
+                modifier = Modifier.clickable(enabled = state.busy == null, onClick = connect),
             )
             if (onForget != null) IconButton(Ic.Trash, stringResource(R.string.printer_forget), onForget, Palette.muted, size = 36.dp)
         }

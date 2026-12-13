@@ -27,6 +27,7 @@ import org.labely.app.engine.Element
 import org.labely.app.engine.Issue
 import org.labely.app.engine.Template
 import org.labely.app.engine.objects
+import org.labely.app.net.localNetworkProblem
 import org.labely.app.ui.templates.displayName
 
 /**
@@ -182,13 +183,15 @@ abstract class LabelyFunctions : AppFunctionService() {
      *
      * @param printerId Printer id from "listPrinters".
      * @return Battery and paper state.
+     * @throws AppFunctionPermissionRequiredException If it is a network printer and Labely may
+     *   not use the local network. Ask the user to open Labely and connect to the printer once.
      * @throws AppFunctionAppUnknownException If the printer does not answer. Ask the user to
      *   switch it on and bring it close to the phone.
      */
     @AppFunctionDeclaration(isDescribedByKDoc = true)
     suspend fun getPrinterStatus(printerId: String): PrinterStatus =
         mapped {
-            val dev = app.connectNow(printerId)
+            val dev = connect(printerId)
             val s = DeviceStatus.from(app.engine.call("device.status", "address" to printerId))
             PrinterStatus(
                 printerId = dev.address,
@@ -216,6 +219,8 @@ abstract class LabelyFunctions : AppFunctionService() {
      * @return The finished print job.
      * @throws AppFunctionPermissionRequiredException If the user has not allowed assistants to
      *   print. Ask the user to turn on "Allow assistants to print" in Labely's settings, once.
+     *   Also if it is a network printer and Labely may not use the local network. Ask the user
+     *   to open Labely and connect to the printer once.
      * @throws AppFunctionElementNotFoundException If no label has this id.
      * @throws AppFunctionInvalidArgumentException If no printer is given and none is known; call
      *   "listPrinters" with scan set.
@@ -238,7 +243,7 @@ abstract class LabelyFunctions : AppFunctionService() {
                 ?: app.printer?.address
                 ?: app.known.singleOrNull()?.address
                 ?: throw AppFunctionInvalidArgumentException("no printer chosen; call listPrinters and pass a printerId")
-            app.connectNow(address)
+            connect(address)
             val docId = app.engine.call("doc.open", "path" to file.path).getString("doc_id")
             val job = withDoc(docId) {
                 val jobId = app.engine.call("print.submit", "doc_id" to docId, "address" to address, "copies" to n, "wait" to false)
@@ -262,6 +267,20 @@ abstract class LabelyFunctions : AppFunctionService() {
         }
 
     // ---- helpers ----
+
+    /**
+     * Connect to [address]. A network printer needs the local-network permission from Android
+     * 17, and a function cannot ask for it: say so at once instead of waiting for the connect
+     * to time out (#185).
+     */
+    private suspend fun connect(address: String): Device {
+        if (localNetworkProblem(applicationContext, address) != null) {
+            throw AppFunctionPermissionRequiredException(
+                "Labely is not allowed to use the local network; ask the user to open Labely and connect to the printer once to allow it",
+            )
+        }
+        return app.connectNow(address)
+    }
 
     /** Run [block] on an open document and close it afterwards, whatever happens. */
     private suspend fun <T> withDoc(docId: String, block: suspend () -> T): T =

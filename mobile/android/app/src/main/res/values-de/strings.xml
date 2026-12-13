@@ -135,6 +135,7 @@
     <string name="ble_denied">Labely benötigt die Bluetooth-Berechtigung, um Drucker zu finden</string>
     <string name="ble_denied_location">Auf dieser Android-Version benötigt Labely die Standortberechtigung, um Bluetooth-Drucker zu finden</string>
     <string name="ble_location_off">Schalten Sie den Standort ein, um Bluetooth-Drucker zu finden</string>
+    <string name="local_network_denied">Labely benötigt die Berechtigung für das lokale Netzwerk, um sich mit Netzwerkdruckern zu verbinden</string>
 
     <!-- Editor -->
     <string name="saved">Gespeichert</string>
@@ -314,6 +315,7 @@
     <string name="connect_failed">Verbindung mit %1$s fehlgeschlagen</string>
     <string name="connect_tip_address">Prüfen Sie die Adresse und den Port (standardmäßig 9100).</string>
     <string name="connect_tip_distance">Bringen Sie den Drucker näher an das Telefon.</string>
+    <string name="connect_tip_local_network">Erlauben Sie Labely, das lokale Netzwerk zu verwenden (Einstellungen → Berechtigungen).</string>
     <string name="connect_tip_network">Telefon und Drucker müssen im selben Netzwerk sein.</string>
     <string name="connect_tip_other_app">Schließen Sie andere Apps, die mit ihm verbunden sein könnten (es kann immer nur eine verbunden sein).</string>
     <string name="connect_tip_permission">Erlauben Sie Labely, Bluetooth zu verwenden (Einstellungen → Berechtigungen).</string>
