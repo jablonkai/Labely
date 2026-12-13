@@ -36,7 +36,7 @@ transport are in `protocol-languages.md` (ADR-0037). This file covers NIIMBOT on
 | Family / task | Command family, then the OSS print task (nbl print_tasks/index.ts:77-85). "auto" means chosen from the protocol version. |
 | RFID | V:dev `rfidType`: 0 none, 1 label RFID, 2/3 other classes (thermal-transfer/ribbon). The exact meaning of 2 and 3 is UNCERTAIN. |
 | Density | V:dev `solubilitySetStart`–`End` / `Default`. |
-| Dir | V:dev `printDirection` 0 → top, 90/270 → left (rotate the image 90°). |
+| Dir | V:dev `printDirection` 0 → top, 90/270 → left (the OSS app turns its sideways design 90°, OSS-only; Labely documents are already in head order and are not turned, protocol.md §7.1). |
 | Tag | Confirmed = id, dpi, density range and direction all match nbl. Conflict notes say what differs. |
 
 ## Model table

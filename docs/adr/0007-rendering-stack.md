@@ -15,7 +15,9 @@
   frame is snapped to whole dots, so a frame whose width minus height is an odd number of dots
   moves by half a dot. Shapes, lines and borders, and every other angle, are drawn through the
   rotation transform.
-- **Output.** `Bitmap1` in label orientation. Drivers rotate it for the model's print direction.
+- **Output.** `Bitmap1` in label orientation: the width is the side across the printhead and
+  rows are in feed order. Drivers fit it to the head and do not turn it. (Until issue #89 the
+  drivers turned it for `left` models, which contradicted the width convention.)
 - **Determinism.** Rendering must be byte-identical for the same input. Goldens use only bundled
   OFL fonts.
 - **Readability check.** The `doc.check` round-trip decodes codes with the same rxing build that

@@ -168,8 +168,9 @@ otherwise only the media type.
 - **Pipeline.** Document plus record → layout in mm → rasterise to 8-bit gray at the model dpi
   (`tiny-skia`) → per-element conversion to 1-bit (threshold, Floyd–Steinberg, Atkinson,
   ordered/Bayer) → `Bitmap1`.
-- **Bitmap1 orientation.** `Bitmap1` is in label orientation. The printer driver rotates it for
-  the model's print direction and fits it to the head ([protocol.md §7.1](protocol.md)).
+- **Bitmap1 orientation.** `Bitmap1` is in label orientation, and the label's width is the side
+  across the printhead. The printer driver fits it to the head and does not turn it, whatever
+  the model's print direction ([protocol.md §7.1](protocol.md)).
 - **Text.** `cosmic-text` (shaping, fallback, wrapping, auto-shrink). Bundled OFL fonts make
   goldens deterministic, and system fonts are optional. Vertical and curved text are added in
   Phase 3.

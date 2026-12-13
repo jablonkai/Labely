@@ -37,9 +37,11 @@ re-read for this spec. It is written from general knowledge of the two languages
   Bluetooth name (§7.2) or from the user, as `?model=<id>` on the address.
 - **Raster only.** Labely sends the rendered page as a 1-bit bitmap. It never uses the text,
   font or barcode commands of these languages.
-- **Bitmap geometry.** As for NIIMBOT (protocol.md §7.1): the page is turned for `left` models,
-  padded to a whole number of bytes, and cropped symmetrically to the head width. Rows are sent
-  top first, most significant bit left.
+- **Bitmap geometry.** As for NIIMBOT (protocol.md §7.1): the page is not turned, also not for
+  `left` models, because a document's width is the side across the head. It is padded to a
+  whole number of bytes and cropped symmetrically to the head width. Rows are sent top first,
+  most significant bit left. No `left` model has been printed from Labely, so the orientation on
+  paper is *unverified*.
 - **Status before a job.** Where a status request exists, the driver asks before printing and
   refuses with a printer error if the cover is open or the paper is out. A printer that does not
   answer within 500 ms is taken as ready, and its status fields are unknown.
@@ -115,8 +117,8 @@ Labely follows `O:pt`, which is a printer driver that lists the M220 as supporte
 
 ### 3.3 D30: task `d30`
 
-A 12 mm label printer with a 96-dot head; the label runs along the tape, so the page is turned
-(`left`). One page (`O:phy`, `O:d30w`; the raster header agrees with `O:d30`):
+A 12 mm label printer with a 96-dot head; the label runs along the tape (`left`), so the
+document is 12 mm wide and as long as the label (§1). One page (`O:phy`, `O:d30w`; the raster header agrees with `O:d30`):
 
 | Bytes | Meaning |
 |---|---|

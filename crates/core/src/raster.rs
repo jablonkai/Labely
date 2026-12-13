@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 /// 1-bit bitmap. Rows are packed MSB first; a set bit is black (burned).
 ///
-/// Orientation is the label as designed (x to the right, y down); drivers rotate for the
-/// model's print direction.
+/// Orientation is the label as designed (x to the right, y down). A row runs across the
+/// printhead and rows are in feed order; drivers fit the width to the head and never turn it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bitmap1 {
     width: u32,
