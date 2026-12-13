@@ -61,10 +61,28 @@ no post step of an action sees a signing secret. Keep it that way when you chang
 ## Third-party actions
 
 An action that is not GitHub's own (`actions/*`) is pinned to a full commit SHA, with the
-version in a comment: `uses: owner/action@<40-character SHA> # v1.2.3`. To update one, take
-the commit of the new version tag from the repository of the action
-(`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`) and change the SHA and the comment in
-every workflow. `ci.yml` and `advisories.yml` run with a read-only token.
+version in a comment: `uses: owner/action@<40-character SHA> # v1.2.3`. `ci.yml` and
+`advisories.yml` run with a read-only token.
+
+Dependabot (`.github/dependabot.yml`) opens one pull request a week with the action updates:
+the new SHA and version comment of each pinned action, and the new major tag of GitHub's own
+actions. Before you merge it, check that:
+
+- Each pin is still a 40-character SHA with its `# vX.Y.Z` comment, and it is the same in
+  every workflow that uses the action.
+- The SHA is the commit of that version tag in the repository of the action
+  (`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`).
+- The release notes of the action name no change that the workflows depend on, above all for
+  a new major version.
+- `.github/workflows/release.yml` is not in the diff. Dependabot is told to skip it, because
+  the file is generated (see below).
+
+CI on the pull request runs `ci.yml`, and `release-mobile.yml` when that file changes. The
+other release workflows do not run for such a pull request, so read their part of the diff
+with more care.
+
+To update an action by hand, take the SHA with the same `gh api` command and change the SHA
+and the comment in every workflow.
 
 ## Changing the release workflow
 
