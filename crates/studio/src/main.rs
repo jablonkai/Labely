@@ -47,6 +47,8 @@ fn parse_args() -> Result<StudioOptions, String> {
 
 #[cfg(target_os = "macos")]
 mod mac_menu;
+#[cfg(target_os = "macos")]
+mod mac_terminate;
 
 fn main() -> Result<(), String> {
     tracing_subscriber::fmt()
@@ -86,10 +88,18 @@ fn main() -> Result<(), String> {
         "Labely",
         native,
         Box::new(move |cc| {
-            let app = LabelyApp::new(Some(&cc.egui_ctx), opts);
+            #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+            let mut app = LabelyApp::new(Some(&cc.egui_ctx), opts);
             #[cfg(target_os = "macos")]
             if let Err(e) = mac_menu::install(&app.i18n, &cc.egui_ctx) {
                 tracing::warn!("no application menu: {e}");
+            }
+            // The Dock's Quit, a logout and a shutdown skip the window and the menu; they
+            // are asked about unsaved documents and print jobs as well.
+            #[cfg(target_os = "macos")]
+            match mac_terminate::install(&cc.egui_ctx) {
+                Ok(()) => app.system_quit_reply = Some(mac_terminate::reply),
+                Err(e) => tracing::warn!("a quit from the system is not asked about: {e}"),
             }
             Ok(Box::new(app))
         }),

@@ -48,3 +48,4 @@
 | [0044](0044-zpl-import.md) | ZPL import | proposed |
 | [0045](0045-mobile-background-printing.md) | Print jobs in the background on the phone | proposed |
 | [0046](0046-studio-autosave-and-crash-recovery.md) | Autosave and crash recovery in the studio | proposed |
+| [0047](0047-studio-quit-from-the-system-on-macos.md) | A quit from the system on macOS | proposed |
