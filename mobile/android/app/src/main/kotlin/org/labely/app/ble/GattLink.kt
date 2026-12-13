@@ -81,6 +81,10 @@ internal class GattTiming(
  * One connected printer. Android allows one outstanding GATT operation per connection, so every
  * operation goes through [op]: it holds the queue lock, starts the operation and blocks until
  * its callback arrives (ADR-0027).
+ *
+ * A callback carries no id, so it is matched to the pending operation by type alone. A write
+ * whose callback did not come in time therefore ends the link ([lost]): its callback may still
+ * arrive, and on an open link it would complete the next write (#183).
  */
 internal class GattLink private constructor(
     private val port: GattPort,
@@ -149,6 +153,8 @@ internal class GattLink private constructor(
         try {
             if (!guard(start)) throw BleException.Failed("${op.name.lowercase()} could not start")
             if (!p.done.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+                // Still under the queue lock, so a write waiting for it finds the link closed.
+                if (op == Op.WRITE) lost()
                 throw BleException.Failed("${op.name.lowercase()} timed out")
             }
             if (p.status == STATUS_DISCONNECTED) throw BleException.NotFound("printer disconnected")
@@ -156,6 +162,22 @@ internal class GattLink private constructor(
         } finally {
             pending = null
         }
+    }
+
+    /**
+     * Give the link up after a write timed out: close it and report it lost, so the engine
+     * reconnects and the callback still owed meets a closed link.
+     */
+    private fun lost() {
+        val notify = opened && !closed
+        closed = true
+        runCatching {
+            guard {
+                port.disconnect()
+                port.close()
+            }
+        }
+        if (notify) sink.disconnected()
     }
 
     private fun open() {
