@@ -34,8 +34,19 @@ val labelyVersionCode: Int =
                             "X.Y.Z or X.Y.Z-rc.N (such as 1.2.3 or 1.2.3-rc.4)",
                     )
             val (major, minor, patch) = parts.drop(1).take(3).map(String::toInt)
-            // The number of the release candidate; 99 is the release itself.
-            val stage = if (parts[4].isEmpty()) 99 else (parts[4].toIntOrNull() ?: 98).coerceAtMost(98)
+            // The number of the release candidate; 99 is the release itself. A candidate above 98
+            // has no code of its own left, so it fails the build like an unsupported suffix.
+            val stage =
+                if (parts[4].isEmpty()) {
+                    99
+                } else {
+                    parts[4].toIntOrNull()?.takeIf { it in 0..98 }
+                        ?: error(
+                            "Unsupported version \"$labelyVersion\" in Cargo.toml: the Android version code takes " +
+                                "release candidates rc.0 to rc.98 only. Use a new X.Y.Z, or pass " +
+                                "-Plabely.versionCode=<code> to set the version code yourself",
+                        )
+                }
             (major * 1_000_000 + minor * 1_000 + patch) * 100 + stage
         }
 
