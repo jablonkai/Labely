@@ -6,13 +6,15 @@ use labely_core::document::MediaType;
 use labely_core::services::{CutMode, ModelInfo};
 use serde::{Deserialize, Serialize};
 
-/// Print direction: how the label maps onto the head (docs/protocol.md §7.1).
+/// Print direction: how the other apps lay the label out for the head (docs/protocol.md
+/// §7.1). Registry data only: a Labely document's width is the side across the head for both
+/// values, so the driver sends the page the same way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PrintDirection {
-    /// Label rows go straight to the head.
+    /// The label is designed as it leaves the printer: its rows go to the head.
     Top,
-    /// Label is rotated 90° clockwise first.
+    /// The OSS app designs the label on its side and turns it 90° clockwise to print.
     Left,
 }
 

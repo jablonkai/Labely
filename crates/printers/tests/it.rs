@@ -10,7 +10,7 @@ use labely_core::{Bitmap1, Gray4};
 use labely_printers::Hub;
 use labely_printers::driver::{Driver, prepare_for_head, prepare_gray_for_head};
 use labely_printers::niimbot::NiimbotDriver;
-use labely_printers::registry::Registry;
+use labely_printers::registry::{PrintDirection, Registry};
 use labely_printers::sim::{SimConfig, Simulator};
 
 fn test_label() -> Bitmap1 {
@@ -1079,6 +1079,63 @@ fn half_cut_is_set_before_the_job() {
     assert_eq!((log.page_size_len, log.cut), (Some(9), Some((0, 0))));
 }
 
+/// An "L" in the top left corner and one dot further down: no turn or mirror maps it to itself.
+fn asymmetric_label(width: u32, height: u32) -> Bitmap1 {
+    let mut b = Bitmap1::new(width, height);
+    for (x, y) in [(0, 0), (1, 0), (2, 0), (0, 1), (0, 2), (0, 3), (5, 7)] {
+        b.set(x, y, true);
+    }
+    b
+}
+
+/// Issue #89: a document's width is the side across the head for a `left` model too, so the
+/// driver sends the page as rendered: label row `y` is printer row `y`.
+#[test]
+fn left_model_page_reaches_the_printer_unturned() {
+    let registry = Registry::builtin();
+    for id in ["niimbot.d11", "niimbot.d110", "niimbot.h1s"] {
+        let model = registry.by_id(id).unwrap();
+        assert_eq!(model.print_direction, PrintDirection::Left, "{id}");
+        assert_eq!(model.head_dots, 96, "{id}");
+        let (sim, mut drv) = connect_sim(SimConfig::for_model(model));
+        // 12 × 40 mm at 203 dpi.
+        let label = asymmetric_label(96, 320);
+        let job = PrintRequest {
+            pages: Arc::new(MemoryPages::new(vec![label.clone()], PagePlanes::None)),
+            copies: 1,
+            density: 2,
+            media: MediaType::Gap,
+            cut: None,
+        };
+        drv.print(&job, &JobControl::new()).unwrap();
+        let log = sim.log();
+        assert_eq!(log.pages.len(), 1, "{id}");
+        let page = &log.pages[0].0;
+        assert_eq!((page.width(), page.height()), (96, 320), "{id}");
+        assert_eq!(page, &label, "{id}");
+        assert!(page.get(2, 0) && page.get(0, 3) && page.get(5, 7), "{id}");
+        assert!(!page.get(3, 0) && !page.get(0, 4), "{id}");
+    }
+}
+
+/// The same for a `top` model: nothing changed there.
+#[test]
+fn top_model_page_reaches_the_printer_unturned() {
+    let model = Registry::builtin().by_id("niimbot.b21_pro").unwrap();
+    assert_eq!(model.print_direction, PrintDirection::Top);
+    let (sim, mut drv) = connect_sim(SimConfig::b21_pro());
+    let label = asymmetric_label(96, 320);
+    let job = PrintRequest {
+        pages: Arc::new(MemoryPages::new(vec![label.clone()], PagePlanes::None)),
+        copies: 1,
+        density: 3,
+        media: MediaType::Gap,
+        cut: None,
+    };
+    drv.print(&job, &JobControl::new()).unwrap();
+    assert_eq!(sim.log().pages[0].0, label);
+}
+
 #[test]
 fn oss_only_models_are_registered() {
     let registry = Registry::builtin();
@@ -1178,6 +1235,26 @@ fn every_stream_model_prints_on_the_simulator() {
         // TSPL and ZPL carry the copy count; the others get the page once per copy.
         let counted = matches!(model.driver.as_str(), "tspl" | "zpl");
         assert_eq!(pages.len(), if counted { 1 } else { 2 }, "{}", model.id);
+    }
+}
+
+/// Issue #89 for the stream languages: the `left` label printers get the page unturned.
+#[test]
+fn left_stream_model_page_reaches_the_printer_unturned() {
+    for id in ["phomemo.d30", "marklife.p12", "marklife.p15"] {
+        let model = Registry::builtin().by_id(id).unwrap();
+        assert_eq!(model.print_direction, PrintDirection::Left, "{id}");
+        assert_eq!(model.head_dots, 96, "{id}");
+        let (sim, mut drv) = connect_stream(id);
+        let label = asymmetric_label(96, 320);
+        drv.print(
+            &stream_job(&label, 1, model.density.default),
+            &JobControl::new(),
+        )
+        .unwrap_or_else(|e| panic!("{id}: {e}"));
+        let pages = sim.pages().unwrap_or_else(|e| panic!("{id}: {e}"));
+        assert_eq!(pages.len(), 1, "{id}");
+        assert_eq!(pages[0].0, label, "{id}");
     }
 }
 
@@ -1316,10 +1393,11 @@ fn stream_job_bytes_follow_the_request() {
     );
     assert_eq!(labels[0].size, (320, 240));
 
-    // The D30 prints along the tape: the label is turned.
+    // The D30 prints along the tape. The document's width is already the side across the
+    // head, so the page is sent as it is (issue #89).
     let (sim, mut drv) = connect_stream("phomemo.d30");
     drv.print(
-        &stream_job(&Bitmap1::new(320, 96), 1, 1),
+        &stream_job(&Bitmap1::new(96, 320), 1, 1),
         &JobControl::new(),
     )
     .unwrap();
