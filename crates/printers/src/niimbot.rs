@@ -46,6 +46,9 @@ pub struct NiimbotDriver {
     fallback_model: Option<Model>,
     /// Last page reported by an unsolicited PageIndex (old D11 task).
     page_index: u16,
+    /// A print job is running: a PrintStatus reply that no request waits for is checked
+    /// for its error byte (protocol.md §5.4).
+    in_job: bool,
 }
 
 /// A page of a job as it goes to the head.
@@ -101,6 +104,14 @@ fn io_err(e: TransportError) -> DeviceError {
     }
 }
 
+/// The error of a PrintStatus reply (protocol.md §5.4, error byte).
+fn status_error(e: response::PrinterError) -> DeviceError {
+    DeviceError::Printer {
+        message: format!("{e:?}"),
+        hint: e.hint().into(),
+    }
+}
+
 fn parse_err(e: ParseError) -> DeviceError {
     match e {
         ParseError::Printer(p) => DeviceError::Printer {
@@ -141,6 +152,7 @@ impl NiimbotDriver {
             color: false,
             fallback_model: None,
             page_index: 0,
+            in_job: false,
         }
     }
 
@@ -158,7 +170,8 @@ impl NiimbotDriver {
 
     /// Wait for a reply with one of the commands in `accept` (or a generic error /
     /// not-supported reply). Any other packet is skipped: it is unsolicited, or the late
-    /// reply of an earlier request (protocol.md §1).
+    /// reply of an earlier request (protocol.md §1). During a print job a skipped
+    /// PrintStatus reply with an error ends the wait with that error (protocol.md §5.4).
     fn wait_for(&mut self, accept: &[u8], timeout: Duration) -> Result<Packet, DeviceError> {
         self.wait_where(accept, timeout, |_| true)
     }
@@ -193,6 +206,17 @@ impl NiimbotDriver {
                     Ok(p) if accept.contains(&p.cmd) && answers(&p) => {
                         trace!(rx = p.cmd, "niimbot rx");
                         return Ok(p);
+                    }
+                    // The reply to the one-way PrintStatus of a D110M_V4 page (protocol.md
+                    // §5.4): no request waits for it, its error still stops the job.
+                    Ok(p) if self.in_job && p.cmd == cmd::PRINT_STATUS_RESP => {
+                        match response::print_status(&p) {
+                            Ok(response::PrintStatus { error: Some(e), .. }) => {
+                                trace!(rx = p.cmd, "niimbot rx");
+                                return Err(status_error(e));
+                            }
+                            _ => debug!(cmd = p.cmd, "ignoring unsolicited packet"),
+                        }
                     }
                     Ok(p) => debug!(cmd = p.cmd, "ignoring unsolicited packet"),
                     Err(e) => debug!(%e, "dropping corrupt frame"),
@@ -495,10 +519,7 @@ impl NiimbotDriver {
                             self.exchange(&request::print_status(), cmd::PRINT_STATUS_RESP)?;
                         let st = response::print_status(&reply).map_err(parse_err)?;
                         if let Some(e) = st.error {
-                            return Err(DeviceError::Printer {
-                                message: format!("{e:?}"),
-                                hint: e.hint().into(),
-                            });
+                            return Err(status_error(e));
                         }
                         if st.page != last_page {
                             last_page = st.page;
@@ -706,6 +727,7 @@ impl Driver for NiimbotDriver {
         control.set_progress(0, total);
         let mut run = Run::new(has_wait(&end));
         self.page_index = 0;
+        self.in_job = true;
         let printed = (|| {
             self.run(&mut run, &plan.start(), control, total)?;
             self.run(&mut run, &first, control, total)?;
@@ -722,6 +744,8 @@ impl Driver for NiimbotDriver {
             self.run(&mut run, &end, control, total)?;
             Ok(run.printed)
         })();
+        // The cleanup and every later command skip a late PrintStatus reply unread.
+        self.in_job = false;
         if printed.is_err() {
             self.run_cleanup(&job::cleanup(task));
         }

@@ -58,6 +58,7 @@ pub struct SimConfig {
     pub fail_page: u16,
     /// `(pages, code)`: once this many pages of the job are printed, PrintStatus answers in
     /// its 10-byte form with this error code at byte 6 (protocol.md §2, A3 row; §5.4).
+    /// Every answered PrintStatus does, the one-way one at the start of a D110M_V4 page too.
     pub status_error: Option<(u16, u8)>,
     /// Drop the link when this many request packets have arrived, as a printer that powers
     /// off does: they are handled as usual and no later one is answered (protocol.md §5.4).

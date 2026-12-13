@@ -170,6 +170,10 @@ pub struct PrintStatus {
     pub error: Option<PrinterError>,
 }
 
+/// Parse a PrintStatus reply (docs/protocol.md §2, A3 row; §5.4).
+///
+/// The error code at byte 6 of the 10-byte form is OSS-only: no vendor evidence confirms it
+/// and it has not been seen on hardware (open question 13).
 pub fn print_status(p: &Packet) -> Result<PrintStatus, ParseError> {
     check(p, cmd::PRINT_STATUS_RESP)?;
     need(p, 4)?;
