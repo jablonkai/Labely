@@ -133,6 +133,7 @@
     <string name="transport_sim">Simulator</string>
     <string name="simulator">B21 Pro simulator</string>
     <string name="ble_denied">Labely needs the Bluetooth permission to find printers</string>
+    <string name="ble_denied_location">Labely needs the Location permission to find Bluetooth printers on this Android version</string>
     <string name="ble_location_off">Turn on Location to find Bluetooth printers</string>
 
     <!-- Editor -->

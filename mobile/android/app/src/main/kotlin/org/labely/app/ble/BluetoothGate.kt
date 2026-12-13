@@ -1,6 +1,7 @@
 package org.labely.app.ble
 
 import android.os.Build
+import org.labely.app.engine.BluetoothProblem
 
 /** What stands between the user and a Bluetooth [action][GateStep.READY], in the order it is asked for. */
 enum class GateStep {
@@ -27,6 +28,18 @@ fun gateStep(granted: Boolean, bluetoothOn: Boolean, scanning: Boolean, location
         !bluetoothOn -> GateStep.TURN_ON_BLUETOOTH
         scanning && sdk < Build.VERSION_CODES.S && !locationOn -> GateStep.TURN_ON_LOCATION
         else -> GateStep.READY
+    }
+
+/**
+ * What to tell the user when [step] was asked for and refused, or could not be asked for
+ * (#181); null for a step that is not a question. Below Android 12 ([sdk] < 31) the permission
+ * Android asks for is Location, so that is the one the message names.
+ */
+fun refusal(step: GateStep, sdk: Int = Build.VERSION.SDK_INT): BluetoothProblem? =
+    when (step) {
+        GateStep.ASK_PERMISSION -> if (sdk < Build.VERSION_CODES.S) BluetoothProblem.LOCATION_DENIED else BluetoothProblem.DENIED
+        GateStep.TURN_ON_BLUETOOTH -> BluetoothProblem.OFF
+        GateStep.TURN_ON_LOCATION, GateStep.READY -> null
     }
 
 /**

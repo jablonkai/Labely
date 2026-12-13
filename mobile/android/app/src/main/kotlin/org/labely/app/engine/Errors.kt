@@ -6,8 +6,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import org.labely.app.R
 
-/** Why Bluetooth cannot be used now. The shell knows this itself; the engine only says `device_unavailable`. */
-enum class BluetoothProblem { DENIED, OFF }
+/**
+ * Why Bluetooth cannot be used now, with the [text] that says so. The shell knows this itself;
+ * the engine only says `device_unavailable`.
+ */
+enum class BluetoothProblem(@param:StringRes val text: Int) {
+    /** The Bluetooth permissions of Android 12 and later are missing. */
+    DENIED(R.string.ble_denied),
+
+    /** The location permission is missing, which is what Bluetooth needs below Android 12 (#181). */
+    LOCATION_DENIED(R.string.ble_denied_location),
+
+    /** The Bluetooth radio is off. */
+    OFF(R.string.error_bluetooth_off),
+}
 
 /**
  * What a failure shows (#101): a [title] in the user's language, picked by the stable error
@@ -52,13 +64,7 @@ data class ErrorText(@param:StringRes val title: Int, val detail: String? = null
          */
         fun of(code: String, message: String?, hint: String? = null, bluetooth: BluetoothProblem? = null): ErrorText {
             val detail = message?.ifBlank { null }
-            if (code == "device_unavailable") {
-                when (bluetooth) {
-                    BluetoothProblem.DENIED -> return ErrorText(R.string.ble_denied)
-                    BluetoothProblem.OFF -> return ErrorText(R.string.error_bluetooth_off)
-                    null -> {}
-                }
-            }
+            if (code == "device_unavailable" && bluetooth != null) return ErrorText(bluetooth.text)
             val title = TITLES[code] ?: return ErrorText(R.string.error_unknown, detail ?: code.ifBlank { null })
             if (code in PLAIN) return ErrorText(title)
             // Only a printer's hint is for the user; the others tell an agent which command to run.

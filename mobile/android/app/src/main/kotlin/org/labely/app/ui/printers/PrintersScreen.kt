@@ -47,7 +47,9 @@ import org.labely.app.ble.BlePermissions
 import org.labely.app.ble.GateStep
 import org.labely.app.ble.gateStep
 import org.labely.app.ble.needsAppSettings
+import org.labely.app.ble.refusal
 import org.labely.app.editor.Sheet
+import org.labely.app.engine.BluetoothProblem
 import org.labely.app.engine.ErrorText
 import org.labely.app.ui.Banner
 import org.labely.app.ui.Card
@@ -75,7 +77,9 @@ import org.labely.app.ui.theme.Type
 fun rememberBluetoothGate(state: AppState, scan: Boolean = false, action: () -> Unit): () -> Unit {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    val denied = stringResource(R.string.ble_denied)
+    // Below Android 12 the permission is Location, and the text says so (#181).
+    val denied = stringResource((refusal(GateStep.ASK_PERMISSION) ?: BluetoothProblem.DENIED).text)
+    val bluetoothOff = stringResource(BluetoothProblem.OFF.text)
     val locationOff = stringResource(R.string.ble_location_off)
     val openSettings = stringResource(R.string.scan_open_settings)
     val latest by rememberUpdatedState(action)
@@ -85,7 +89,8 @@ fun rememberBluetoothGate(state: AppState, scan: Boolean = false, action: () -> 
     // Set below; the launchers and the steps call each other.
     var proceed: () -> Unit = {}
     val enable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true) proceed()
+        // Declining the prompt leaves Bluetooth off: say so instead of doing nothing (#181).
+        if (context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true) proceed() else state.message = bluetoothOff
     }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val refused = result.filterValues { !it }.keys
@@ -107,7 +112,9 @@ fun rememberBluetoothGate(state: AppState, scan: Boolean = false, action: () -> 
         )
         when (step) {
             GateStep.ASK_PERMISSION -> permissions.launch(BlePermissions.required)
-            GateStep.TURN_ON_BLUETOOTH -> runCatching { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
+            GateStep.TURN_ON_BLUETOOTH ->
+                // A device that cannot show the prompt gets the same message as a refusal.
+                runCatching { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }.onFailure { state.message = bluetoothOff }
             GateStep.TURN_ON_LOCATION -> state.notify(locationOff, openSettings) { open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
             GateStep.READY -> latest()
         }
