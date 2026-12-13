@@ -399,3 +399,143 @@ fn a_worker_panic_fails_the_running_job_and_restarts_the_worker() {
     let done = ok(&mut kit.session, "print.submit", json!({}));
     assert_eq!(state(&done), "done");
 }
+
+/// `print_total` is what a frontend shows before printing: for every form it is the
+/// `pages_total` of the job `print.submit` queues, or the error `print.submit` refuses with.
+#[test]
+fn print_total_matches_the_queued_job() {
+    use labely_core::commands::device::{JobPick, print_total};
+
+    let mut kit = kit_with_label();
+    let s = &mut kit.session;
+    let check = |s: &mut labely_core::Session, pick: JobPick<'_>| {
+        let mut p = json!({});
+        if let Some(v) = pick.records {
+            p["records"] = json!(v);
+        }
+        if let Some(v) = pick.count {
+            p["count"] = json!(v);
+        }
+        if let Some(v) = pick.copies {
+            p["copies"] = json!(v);
+        }
+        if let Some(v) = pick.copies_column {
+            p["copies_column"] = json!(v);
+        }
+        let doc = s.doc_arc(None).unwrap();
+        match print_total(&doc, pick) {
+            Ok(total) => {
+                let r = ok(s, "print.submit", p);
+                let job = ok(s, "job.get", json!({"id": r["job_id"]}));
+                assert_eq!(job["pages_total"].as_u64(), Some(total), "{pick:?}");
+                Ok(total)
+            }
+            Err(e) => {
+                let got = err(s, "print.submit", p);
+                assert_eq!((got.code, &got.message), (e.code, &e.message), "{pick:?}");
+                assert_eq!(got.param, e.param, "{pick:?}");
+                Err(e.message)
+            }
+        }
+    };
+    let pick = JobPick::default;
+
+    // Without data: count times copies.
+    assert_eq!(check(s, pick()), Ok(1));
+    let p = JobPick {
+        count: Some(3),
+        copies: Some(2),
+        ..pick()
+    };
+    assert_eq!(check(s, p), Ok(6));
+    for p in [
+        JobPick {
+            count: Some(5001),
+            ..pick()
+        },
+        JobPick {
+            copies: Some(1000),
+            ..pick()
+        },
+        JobPick {
+            records: Some("1"),
+            ..pick()
+        },
+    ] {
+        assert!(check(s, p).is_err(), "{p:?}");
+    }
+
+    // With data: the records, times copies or the copies column.
+    ok(
+        s,
+        "data.attach_csv",
+        json!({"text": "name,qty,bad\nAda,2,2\nBob,,x\nCy,0,5000\nDee, 3 ,-1\n"}),
+    );
+    let p = JobPick {
+        records: Some("2-"),
+        copies: Some(2),
+        ..pick()
+    };
+    assert_eq!(check(s, p), Ok(6));
+    let qty = JobPick {
+        copies_column: Some("qty"),
+        ..pick()
+    };
+    // An empty cell and 0 skip the record; the column overrides `copies`.
+    assert_eq!(check(s, qty), Ok(5));
+    let p = JobPick {
+        copies: Some(7),
+        records: Some("1,2"),
+        ..qty
+    };
+    assert_eq!(check(s, p), Ok(2));
+    let p = JobPick {
+        records: Some("2,3"),
+        ..qty
+    };
+    assert_eq!(
+        check(s, p),
+        Err("every selected record has 0 copies; nothing to print".into())
+    );
+    for records in ["2", "3", "4"] {
+        let p = JobPick {
+            records: Some(records),
+            copies_column: Some("bad"),
+            ..pick()
+        };
+        assert!(check(s, p).unwrap_err().contains("is not 0–999"));
+    }
+    for p in [
+        JobPick {
+            copies_column: Some("nope"),
+            ..pick()
+        },
+        JobPick {
+            count: Some(2),
+            ..pick()
+        },
+        JobPick {
+            records: Some("9"),
+            ..pick()
+        },
+    ] {
+        assert!(check(s, p).is_err(), "{p:?}");
+    }
+
+    // More than 5000 labels in one job.
+    let rows: String = (0..6).map(|_| "999\n").collect();
+    ok(
+        s,
+        "data.attach_csv",
+        json!({"text": format!("qty\n{rows}")}),
+    );
+    assert_eq!(
+        check(s, qty),
+        Err("the job has 5994 labels; at most 5000 are printed at once".into())
+    );
+    let p = JobPick {
+        records: Some("1-5"),
+        ..qty
+    };
+    assert_eq!(check(s, p), Ok(4995));
+}
