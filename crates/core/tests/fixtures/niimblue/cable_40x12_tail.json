@@ -1,0 +1,46 @@
+{
+  "title": "Cable 40x12",
+  "timestamp": 1763800002,
+  "label": {
+    "printDirection": "left",
+    "size": {
+      "width": 320,
+      "height": 96
+    },
+    "shape": "rect",
+    "split": "none",
+    "tailPos": "right",
+    "tailLength": 160,
+    "mirror": "none"
+  },
+  "canvas": {
+    "version": "7.4.0",
+    "objects": [
+      {
+        "type": "Text",
+        "version": "7.4.0",
+        "originX": "left",
+        "originY": "top",
+        "left": 8,
+        "top": 24,
+        "width": 140,
+        "height": 48,
+        "fill": "black",
+        "stroke": null,
+        "strokeWidth": 1,
+        "scaleX": 1,
+        "scaleY": 1,
+        "angle": 0,
+        "text": "LAN 12",
+        "fontSize": 40,
+        "fontWeight": "bold",
+        "fontFamily": "Noto Sans Variable",
+        "fontStyle": "normal",
+        "textAlign": "center",
+        "lineHeight": 1.16,
+        "charSpacing": 0,
+        "styles": []
+      }
+    ]
+  }
+}

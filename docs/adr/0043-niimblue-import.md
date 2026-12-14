@@ -31,7 +31,8 @@ has no format version and no dpi.
     then turned clockwise with its content (`Document::rotate_label`), because Labely's width
     is the width across the printhead. This is the only turn: the driver sends the page as
     rendered (protocol.md §7.1).
-  - `split`, the cable tail, `mirror` and the print `offset` are dropped.
+  - `split`, `mirror` and the print `offset` are dropped. The cable tail is kept as the
+    label's tail (ADR-0054, #227).
 - **Placement.** Fabric places an object's origin point (`originX/Y`) at `left/top` and turns
   the box about it. The size is `width × scaleX` (`height × scaleY`). For shapes, the stroke
   width is added the way Fabric does (before scaling, or after it with `strokeUniform`). The
