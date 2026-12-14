@@ -54,5 +54,6 @@ branch and the `*[other]` default in Fluent.
 | sheet (of labels, A4/Letter) | vel met labels | gap (between labels on a sheet) | ruimte |
 | tail (of a cable label) | staart | cable label | kabellabel |
 | contact (address book) | contact | vCard file | vCard-bestand |
+| content type (2D code) | inhoudstype | network name (Wi-Fi SSID) | netwerknaam |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, mm, dpi) stay as they are.

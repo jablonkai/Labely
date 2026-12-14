@@ -74,6 +74,15 @@ data class DataInfo(val origin: String?, val columns: List<String>, val rowCount
 data class CodeCheck(val error: String?, val checkDigit: Int? = null)
 
 /**
+ * A 2D code's data read as content (`qr.parse`): [exact] when building [content] gives the data
+ * back, so the sheet only rewrites the data when a field is edited.
+ */
+data class QrRead(val content: QrContent, val exact: Boolean, val problems: List<QrProblem>)
+
+/** The data `qr.build` wrote for some content, and the problems of its fields. */
+data class QrBuilt(val data: String, val problems: List<QrProblem>)
+
+/**
  * One open document. Every change is an engine command with this document's `doc_id`; after it
  * the document and its print raster are read back, so what the canvas shows is what prints.
  */
@@ -706,6 +715,27 @@ class EditorState(val app: AppState, val docId: String) {
     }
 
     // ---- barcodes and 2D codes ----
+
+    /** Read a 2D code's [data] as Wi-Fi, contact, e-mail, phone, SMS, link or text (ADR-0060). */
+    suspend fun readQr(data: String): QrRead {
+        val r = engine.call("qr.parse", "data" to data)
+        val c = r.getJSONObject("content")
+        val fields = QR_FIELDS.values.flatten().toSet().associateWith { c.optString(it) }.filterValues { it.isNotEmpty() }
+        val content = QrContent(c.optString("kind", "text"), fields, c.optString("security", "wpa"), c.optBoolean("hidden"))
+        return QrRead(content, r.optBoolean("exact"), qrProblems(r))
+    }
+
+    /** The escaped data of [content] from the engine; the element is not changed. */
+    suspend fun buildQr(content: QrContent): QrBuilt {
+        val params = JSONObject().put("kind", content.kind)
+        for (f in QR_FIELDS[content.kind].orEmpty()) params.put(f, content[f])
+        if (content.kind == "wifi") params.put("security", content.security).put("hidden", content.hidden)
+        val r = engine.call("qr.build", params)
+        return QrBuilt(r.getString("data"), qrProblems(r))
+    }
+
+    private fun qrProblems(r: JSONObject): List<QrProblem> =
+        r.optJSONArray("problems").objects().map { QrProblem(it.getString("field"), it.getString("kind")) }
 
     /**
      * Set a code's [symbology] and [data] if the engine can encode them; otherwise the element

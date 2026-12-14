@@ -3909,6 +3909,71 @@ fn gs1_fields_edit_the_element_string() {
     assert!(h.query_by_label("Valid GS1 data").is_some());
 }
 
+/// The content helper of a QR code (ADR-0060) reads the data into fields and writes the
+/// escaped string back when a field is edited; data with parts it does not show stays.
+#[test]
+fn qr_content_fields_edit_the_data() {
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 50, "height_mm": 30}));
+    app.run(
+        "element.add_code2d",
+        json!({"x_mm": 1, "y_mm": 1, "width_mm": 20, "height_mm": 20,
+            "data": "BEGIN:VCARD\nVERSION:3.0\nTEL:112\nEND:VCARD"}),
+    );
+    let card = app.session.doc(None).unwrap().elements().next().unwrap().id;
+    let sae = "WIFI:S:Home;T:SAE;P:secret123;;";
+    app.run(
+        "element.add_code2d",
+        json!({"x_mm": 25, "y_mm": 1, "width_mm": 20, "height_mm": 20, "data": sae}),
+    );
+    let wifi = app.session.doc(None).unwrap().elements().nth(1).unwrap().id;
+    app.select(&[card]);
+    let mut h = harness(app);
+    h.run();
+    let data = |h: &Harness<'_, LabelyApp>, id| match &h
+        .state()
+        .session
+        .doc(None)
+        .unwrap()
+        .element(id)
+        .unwrap()
+        .kind
+    {
+        labely_core::ElementKind::Code2d(c) => c.data.clone(),
+        k => panic!("{k:?}"),
+    };
+    assert!(h.query_by_label("Content type").is_some());
+    assert!(
+        h.query_all_by_role_and_label(egui::accesskit::Role::ComboBox, "Contact")
+            .next()
+            .is_some(),
+        "the vCard is read as a contact"
+    );
+    let name = h
+        .get_all_by_role_and_label(egui::accesskit::Role::TextInput, "Name")
+        .last()
+        .unwrap();
+    name.focus();
+    name.type_text("Doe, Ann");
+    h.run();
+    assert_eq!(
+        data(&h, card),
+        "BEGIN:VCARD\nVERSION:3.0\nN:Doe\\, Ann;;;;\nFN:Doe\\, Ann\nTEL:112\nEND:VCARD"
+    );
+
+    // Another writer's Wi-Fi string is shown as fields but not rewritten until edited.
+    h.state_mut().select(&[wifi]);
+    h.run();
+    assert!(h.query_by_label_contains("rewrites this content").is_some());
+    assert!(
+        h.query_all_by_role_and_label(egui::accesskit::Role::TextInput, "Network name")
+            .next()
+            .is_some()
+    );
+    h.run();
+    assert_eq!(data(&h, wifi), sae);
+}
+
 /// A template with a variable asked at print time, saved to `dir`; returns its path.
 fn asked_template(dir: &std::path::Path, ask: bool) -> std::path::PathBuf {
     let mut app = LabelyApp::new(None, options());

@@ -17,6 +17,7 @@ pub mod jobs;
 pub mod paper;
 pub mod pdf;
 pub mod policy;
+pub mod qr;
 pub mod raster;
 pub mod registry;
 pub mod schema;

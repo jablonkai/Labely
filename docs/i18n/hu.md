@@ -39,5 +39,6 @@ A number is followed by a singular noun, so plural branches rarely differ:
 | sheet (of labels, A4/Letter) | címkeív | gap (between labels on a sheet) | rés |
 | tail (of a cable label) | farok | cable label | kábelcímke |
 | contact (address book) | névjegy | vCard file | vCard-fájl |
+| content type (2D code) | tartalomtípus | network name (Wi-Fi SSID) | hálózatnév |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF) stay as they are.

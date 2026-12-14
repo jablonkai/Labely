@@ -19,6 +19,7 @@ mod niimblue;
 mod paper;
 mod pdf;
 mod phase2;
+mod qr;
 mod schema;
 mod share;
 mod sheet;
