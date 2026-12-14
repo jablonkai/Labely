@@ -794,7 +794,31 @@ pub enum Symbology1d {
     UpcA,
     UpcE,
     Itf,
+    /// ITF-14: 13 digits and a check digit (added when left out), drawn inside a bearer-bar
+    /// frame.
+    #[serde(rename = "itf14")]
+    Itf14,
     Codabar,
+    /// MSI (Modified Plessey), digits only, with one mod-10 check digit.
+    Msi,
+    /// MSI with two mod-10 check digits.
+    #[serde(rename = "msi_1010")]
+    Msi1010,
+    /// MSI without a check digit.
+    MsiPlain,
+}
+
+impl Symbology1d {
+    /// GS1 data with application identifiers (`gs1.parse` checks it).
+    pub fn is_gs1(self) -> bool {
+        self == Self::Gs1128
+    }
+
+    /// Whether Labely's decoder reads it back, so `doc.check` can test the drawn code. MSI
+    /// has no decoder; its encoder is covered by structural tests instead.
+    pub fn decodable(self) -> bool {
+        !matches!(self, Self::Msi | Self::Msi1010 | Self::MsiPlain)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -831,6 +855,19 @@ pub enum Symbology2d {
     DataMatrix,
     Pdf417,
     Aztec,
+    /// GS1 DataMatrix: GS1 data with application identifiers, like GS1-128.
+    #[serde(rename = "gs1_data_matrix")]
+    Gs1DataMatrix,
+    /// GS1 QR Code: GS1 data with application identifiers, like GS1-128.
+    #[serde(rename = "gs1_qr")]
+    Gs1Qr,
+}
+
+impl Symbology2d {
+    /// GS1 data with application identifiers (`gs1.parse` checks it).
+    pub fn is_gs1(self) -> bool {
+        matches!(self, Self::Gs1DataMatrix | Self::Gs1Qr)
+    }
 }
 
 /// QR error-correction level.

@@ -394,6 +394,12 @@ public struct CheckIssue: Sendable, Equatable {
     /// The cause on its own; `encode_failed` has it.
     public var detail: String?
 
+    /// The code is not encoded: `encode_failed`, or GS1 data that breaks the AI table
+    /// (`gs1_data` as an error; an AI outside the table is only a warning, ADR-0056).
+    public var blocksEncoding: Bool {
+        rule == "encode_failed" || (rule == "gs1_data" && severity == "error")
+    }
+
     static func list(_ r: JSON) -> [CheckIssue] {
         (r["issues"]?.objects ?? []).map {
             CheckIssue(

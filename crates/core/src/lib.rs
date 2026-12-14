@@ -12,6 +12,7 @@ pub mod document;
 pub mod envelope;
 pub mod file;
 pub mod fit;
+pub mod gs1;
 pub mod jobs;
 pub mod paper;
 pub mod pdf;

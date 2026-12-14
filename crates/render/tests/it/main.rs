@@ -530,6 +530,56 @@ fn codes_round_trip() {
     golden("codes_300", &out.bitmap);
 }
 
+/// The symbologies of ADR-0056: ITF-14 in its bearer frame, MSI, GS1 DataMatrix, GS1 QR.
+#[test]
+fn more_symbologies_golden() {
+    let mut d = Doc::new(80.0, 50.0);
+    d.add(
+        2.0,
+        2.0,
+        48.0,
+        20.0,
+        0.0,
+        barcode("1234567890123", Symbology1d::Itf14),
+    );
+    d.add(
+        2.0,
+        27.0,
+        48.0,
+        20.0,
+        0.0,
+        barcode("1234567", Symbology1d::Msi),
+    );
+    let gs1 = "(01)09501101530003(10)LOT7";
+    d.add(
+        56.0,
+        2.0,
+        20.0,
+        20.0,
+        0.0,
+        code2d(gs1, Symbology2d::Gs1DataMatrix),
+    );
+    d.add(56.0, 27.0, 20.0, 20.0, 0.0, code2d(gs1, Symbology2d::Gs1Qr));
+    let out = render(&d.doc, 203);
+    assert!(
+        !has_issue(&out, |i| matches!(i, RenderIssue::EncodeFailed { .. })),
+        "{:?}",
+        out.issues
+    );
+    let codes = decoded(&out.bitmap);
+    for want in [
+        ("itf", "12345678901231"),
+        ("data_matrix", "010950110153000310LOT7"),
+        ("qr", "010950110153000310LOT7"),
+    ] {
+        assert!(
+            codes.iter().any(|(f, t)| f == want.0 && t == want.1),
+            "{want:?} not in {codes:?}"
+        );
+    }
+    golden("codes_more_203", &out.bitmap);
+}
+
 #[test]
 fn every_symbology_decodes() {
     let one_d: &[(Symbology1d, &str, &str, &str)] = &[
@@ -550,6 +600,13 @@ fn every_symbology_decodes() {
             "(01)09501101530003(17)250101",
             "code128",
             "010950110153000317250101",
+        ),
+        (Symbology1d::Itf14, "1234567890123", "itf", "12345678901231"),
+        (
+            Symbology1d::Itf14,
+            "09501101530003",
+            "itf",
+            "09501101530003",
         ),
     ];
     for (sym, data, fmt, text) in one_d {
@@ -577,6 +634,30 @@ fn every_symbology_decodes() {
         let codes = decoded(&out.bitmap);
         assert!(
             codes.iter().any(|(f, t)| f == fmt && t == "Labely 2D 123"),
+            "{sym:?}: {codes:?} {:?}",
+            out.issues
+        );
+    }
+    // GS1 DataMatrix and GS1 QR: FNC1 in first position, GS between variable fields.
+    for (sym, fmt) in [
+        (Symbology2d::Gs1DataMatrix, "data_matrix"),
+        (Symbology2d::Gs1Qr, "qr"),
+    ] {
+        let mut d = Doc::new(50.0, 30.0);
+        d.add(
+            2.0,
+            2.0,
+            46.0,
+            26.0,
+            0.0,
+            code2d("(01)09501101530003(10)LOT7(17)250101", sym),
+        );
+        let out = render(&d.doc, 300);
+        let codes = decoded(&out.bitmap);
+        assert!(
+            codes
+                .iter()
+                .any(|(f, t)| f == fmt && t == "010950110153000310LOT7\u{1d}17250101"),
             "{sym:?}: {codes:?} {:?}",
             out.issues
         );

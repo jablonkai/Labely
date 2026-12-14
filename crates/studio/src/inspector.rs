@@ -4,6 +4,7 @@
 
 use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, Ui, vec2};
 use labely_core::document::{LabelSpec, TailSide};
+use labely_core::gs1::{self, Field, Problem, ProblemKind};
 use labely_core::{Document, Element, InkColor};
 use labely_i18n::Arg;
 use serde_json::{Map, Value, json};
@@ -358,7 +359,11 @@ const SYMBOLOGIES: &[(&str, &str)] = &[
     ("upc_a", "UPC-A"),
     ("upc_e", "UPC-E"),
     ("itf", "ITF"),
+    ("itf14", "ITF-14"),
     ("codabar", "Codabar"),
+    ("msi", "MSI Mod 10"),
+    ("msi_1010", "MSI Mod 10/10"),
+    ("msi_plain", "MSI"),
 ];
 
 /// Modulo-10 check digit of EAN/UPC data without its last digit.
@@ -475,6 +480,10 @@ pub fn barcode_section(app: &mut LabelyApp, ui: &mut Ui, whole: &Value, edits: &
         }
         None => {}
     }
+    if sym == "gs1_128" {
+        gs1_section(app, ui, &data, edits);
+        divider(ui);
+    }
     let hr = whole
         .get("human_readable")
         .and_then(Value::as_str)
@@ -500,6 +509,194 @@ pub fn barcode_section(app: &mut LabelyApp, ui: &mut Ui, whole: &Value, edits: &
                 edits.push(("human_readable".into(), json!(v)));
             }
         });
+    }
+}
+
+/// The studio text of a GS1 problem. Core messages stay English for agents (ADR-0009).
+pub fn gs1_problem_text(i18n: &labely_i18n::I18n, p: &Problem) -> String {
+    let key = match p.kind {
+        ProblemKind::Syntax => "gs1-problem-syntax",
+        ProblemKind::UnknownAi => "gs1-problem-unknown-ai",
+        ProblemKind::Length => "gs1-problem-length",
+        ProblemKind::Digits => "gs1-problem-digits",
+        ProblemKind::Charset => "gs1-problem-charset",
+        ProblemKind::CheckDigit => "gs1-problem-check-digit",
+        ProblemKind::Date => "gs1-problem-date",
+    };
+    i18n.t_args(
+        key,
+        &[
+            ("ai", Arg::Str(p.ai.as_deref().unwrap_or(""))),
+            ("expected", Arg::Str(p.expected.as_deref().unwrap_or(""))),
+        ],
+    )
+}
+
+/// `(01) GTIN (Global Trade Item Number)`, with the localised title when the AI is known.
+fn gs1_ai_label(i18n: &labely_i18n::I18n, ai: &str) -> String {
+    match gs1::lookup(ai) {
+        Some(d) => format!("({ai}) {}", i18n.t(&format!("gs1-ai-{}", d.key))),
+        None => format!("({ai})"),
+    }
+}
+
+/// One status line under a GS1 field: amber for a warning, red for an error.
+fn gs1_status(ui: &mut Ui, text: &str, error: bool) {
+    let color = if error {
+        theme::pal().red
+    } else {
+        theme::pal().amber
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        icons::show(ui, "warn", 13.0, color);
+        ui.label(RichText::new(text).size(11.5).color(color));
+    });
+}
+
+/// AIs offered first when a field is added.
+const GS1_NEW_AIS: &[&str] = &["01", "10", "17", "21", "11", "15", "3103", "00", "37"];
+
+/// GS1 data as a list of AI fields (ADR-0056): pick the AI, type the value, reorder or remove,
+/// with the rules of `labely_core::gs1` checked live. Every change writes the bracketed
+/// element string to `data`, the same `element.set_props` edit as typing it.
+pub fn gs1_section(app: &mut LabelyApp, ui: &mut Ui, data: &str, edits: &mut Edits) {
+    divider(ui);
+    theme::section(ui, &app.i18n.t("props-gs1"));
+    let mut fields = if data.trim().is_empty() {
+        Vec::new()
+    } else {
+        match gs1::parse(data) {
+            Ok(f) => f,
+            Err(p) => {
+                gs1_status(ui, &gs1_problem_text(&app.i18n, &p), true);
+                return;
+            }
+        }
+    };
+    let i18n = &app.i18n;
+    let mut changed = false;
+    // (index, -1 up / +1 down / 0 remove)
+    let mut moved: Option<(usize, i8)> = None;
+    let count = fields.len();
+    for (i, f) in fields.iter_mut().enumerate() {
+        ui.push_id(("gs1", i), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let def = gs1::lookup(&f.ai);
+                let decimals = def.and_then(|d| d.decimals);
+                let reserve = 3.0 * 26.0 + if decimals.is_some() { 46.0 } else { 0.0 } + 6.0;
+                let shown = gs1_ai_label(i18n, &f.ai);
+                let r = egui::ComboBox::from_id_salt("gs1-ai")
+                    .selected_text(shown.clone())
+                    .width((ui.available_width() - reserve).max(60.0))
+                    .show_ui(ui, |ui| {
+                        for (name, d) in gs1::ai_names() {
+                            let ai = match d.decimals {
+                                // Keep the decimal digit when switching between such AIs.
+                                Some(max) => {
+                                    let n = f.ai.get(3..4).filter(|n| {
+                                        n.bytes().all(|b| b.is_ascii_digit() && b - b'0' <= max)
+                                    });
+                                    format!("{}{}", d.ai, n.unwrap_or("0"))
+                                }
+                                None => d.ai.to_owned(),
+                            };
+                            let text = format!("({name}) {}", i18n.t(&format!("gs1-ai-{}", d.key)));
+                            let on = def.is_some_and(|cur| cur.ai == d.ai);
+                            if ui.selectable_label(on, text).clicked() && ai != f.ai {
+                                f.ai = ai;
+                                changed = true;
+                            }
+                        }
+                    })
+                    .response;
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &shown));
+                if let (Some(d), Some(max)) = (def, decimals) {
+                    let mut n = f.ai.bytes().last().map_or(0, |b| b.saturating_sub(b'0'));
+                    let r = ui
+                        .add(egui::DragValue::new(&mut n).range(0..=max).prefix(", "))
+                        .on_hover_text(i18n.t("gs1-decimals"));
+                    if r.changed() {
+                        f.ai = format!("{}{n}", d.ai);
+                        changed = true;
+                    }
+                }
+                ui.add_enabled_ui(i > 0, |ui| {
+                    if icons::button_sized(ui, "up", &i18n.t("gs1-move-up"), false, 24.0).clicked()
+                    {
+                        moved = Some((i, -1));
+                    }
+                });
+                ui.add_enabled_ui(i + 1 < count, |ui| {
+                    if icons::button_sized(ui, "down", &i18n.t("gs1-move-down"), false, 24.0)
+                        .clicked()
+                    {
+                        moved = Some((i, 1));
+                    }
+                });
+                if icons::button_sized(ui, "close", &i18n.t("gs1-remove"), false, 24.0).clicked() {
+                    moved = Some((i, 0));
+                }
+            });
+            let mut value = f.value.clone();
+            let lbl = gs1_ai_label(i18n, &f.ai);
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut value)
+                    .id_salt("gs1-value")
+                    .desired_width(f32::INFINITY),
+            );
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &lbl));
+            if r.changed() {
+                f.value = value;
+                changed = true;
+            }
+            if let Some(p) = gs1::validate(f) {
+                gs1_status(ui, &gs1_problem_text(i18n, &p), p.is_error());
+            }
+            ui.add_space(4.0);
+        });
+    }
+    match moved {
+        Some((i, 0)) => {
+            fields.remove(i);
+            changed = true;
+        }
+        Some((i, -1)) if i > 0 => {
+            fields.swap(i, i - 1);
+            changed = true;
+        }
+        Some((i, 1)) if i + 1 < fields.len() => {
+            fields.swap(i, i + 1);
+            changed = true;
+        }
+        _ => {}
+    }
+    let label = i18n.t("gs1-add");
+    if icons::text_button(ui, "plus", &label, None, theme::pal().text2, None).clicked() {
+        let ai = GS1_NEW_AIS
+            .iter()
+            .find(|a| !fields.iter().any(|f| f.ai == **a))
+            .unwrap_or(&"10");
+        fields.push(Field {
+            ai: (*ai).to_owned(),
+            value: String::new(),
+        });
+        changed = true;
+    }
+    if !fields.is_empty() && fields.iter().all(|f| gs1::validate(f).is_none()) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            icons::show(ui, "check", 13.0, theme::pal().green);
+            ui.label(
+                RichText::new(i18n.t("gs1-valid"))
+                    .size(11.5)
+                    .color(theme::pal().green),
+            );
+        });
+    }
+    if changed {
+        edits.push(("data".into(), json!(gs1::build(&fields))));
     }
 }
 
@@ -1131,6 +1328,35 @@ pub fn text_of(e: &Element) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every AI title and problem text exists in every locale.
+    #[test]
+    fn gs1_texts_exist_in_every_locale() {
+        for lang in labely_i18n::Lang::ALL {
+            let i18n = labely_i18n::I18n::new(lang);
+            for d in gs1::TABLE {
+                let key = format!("gs1-ai-{}", d.key);
+                assert_ne!(i18n.t(&key), key, "{lang:?} {key}");
+            }
+            for data in [
+                "(1A)",
+                "(7003)x",
+                "(01)1",
+                "(01)A",
+                "(10)a b",
+                "(01)09501101530004",
+                "(17)251301",
+            ] {
+                for p in gs1::check(data) {
+                    let text = gs1_problem_text(&i18n, &p);
+                    assert!(!text.starts_with("gs1-problem"), "{lang:?} {text}");
+                    if let Some(ai) = &p.ai {
+                        assert!(text.contains(ai.as_str()), "{lang:?} {text}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn gtin_check_digits() {

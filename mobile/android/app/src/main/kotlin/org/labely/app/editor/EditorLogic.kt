@@ -294,13 +294,17 @@ val SYMBOLOGIES_1D = listOf(
     "ean13" to "EAN-13", "code128" to "Code 128", "code39" to "Code 39", "ean8" to "EAN-8", "upc_a" to "UPC-A", "upc_e" to "UPC-E",
     "itf" to "ITF", "code93" to "Code 93", "codabar" to "Codabar", "gs1_128" to "GS1-128",
     "code128_a" to "Code 128 A", "code128_b" to "Code 128 B", "code128_c" to "Code 128 C",
+    "itf14" to "ITF-14", "msi" to "MSI Mod 10", "msi_1010" to "MSI Mod 10/10", "msi_plain" to "MSI",
 )
 
-val SYMBOLOGIES_2D = listOf("qr" to "QR", "data_matrix" to "Data Matrix", "pdf417" to "PDF417", "aztec" to "Aztec")
+val SYMBOLOGIES_2D = listOf(
+    "qr" to "QR", "data_matrix" to "Data Matrix", "pdf417" to "PDF417", "aztec" to "Aztec",
+    "gs1_data_matrix" to "GS1 DataMatrix", "gs1_qr" to "GS1 QR",
+)
 
 /**
  * A code the camera read, in Labely's terms: [format] is the zxing-cpp format name and
- * [symbologyId] its AIM identifier (`]C1` marks GS1-128). Null for a format Labely cannot print
+ * [symbologyId] its AIM identifier (`]C1`, `]d2` and `]Q3` mark GS1-128, GS1 DataMatrix and GS1 QR). Null for a format Labely cannot print
  * or an empty [text].
  */
 fun scannedCode(format: String, symbologyId: String?, text: String?): FoundCode? {
@@ -313,10 +317,11 @@ fun scannedCode(format: String, symbologyId: String?, text: String?): FoundCode?
         "CODE_128" -> if (symbologyId == "]C1") "gs1_128" else "code128"
         "CODE_39", "CODE_39_STD", "CODE_39_EXT" -> "code39"
         "CODE_93" -> "code93"
-        "ITF", "ITF_14" -> "itf"
+        "ITF" -> "itf"
+        "ITF_14" -> "itf14"
         "CODABAR" -> "codabar"
-        "QR_CODE", "QR_CODE_MODEL_1", "QR_CODE_MODEL_2" -> "qr"
-        "DATA_MATRIX" -> "data_matrix"
+        "QR_CODE", "QR_CODE_MODEL_1", "QR_CODE_MODEL_2" -> if (symbologyId == "]Q3") "gs1_qr" else "qr"
+        "DATA_MATRIX" -> if (symbologyId == "]d2") "gs1_data_matrix" else "data_matrix"
         "PDF_417", "COMPACT_PDF_417" -> "pdf417"
         "AZTEC", "AZTEC_CODE" -> "aztec"
         else -> return null

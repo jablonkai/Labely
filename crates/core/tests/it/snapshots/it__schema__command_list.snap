@@ -2053,6 +2053,26 @@ expression: r
                                     "const": "gs1_128",
                                     "description": "GS1-128: application identifiers in brackets, e.g. `(01)09501101530003(17)250101`.",
                                     "type": "string"
+                                  },
+                                  {
+                                    "const": "itf14",
+                                    "description": "ITF-14: 13 digits and a check digit (added when left out), drawn inside a bearer-bar\nframe.",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "msi",
+                                    "description": "MSI (Modified Plessey), digits only, with one mod-10 check digit.",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "msi_1010",
+                                    "description": "MSI with two mod-10 check digits.",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "msi_plain",
+                                    "description": "MSI without a check digit.",
+                                    "type": "string"
                                   }
                                 ]
                               },
@@ -2094,13 +2114,27 @@ expression: r
                               "symbology": {
                                 "default": "qr",
                                 "description": "2D symbologies.",
-                                "enum": [
-                                  "qr",
-                                  "data_matrix",
-                                  "pdf417",
-                                  "aztec"
-                                ],
-                                "type": "string"
+                                "oneOf": [
+                                  {
+                                    "enum": [
+                                      "qr",
+                                      "data_matrix",
+                                      "pdf417",
+                                      "aztec"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "gs1_data_matrix",
+                                    "description": "GS1 DataMatrix: GS1 data with application identifiers, like GS1-128.",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "gs1_qr",
+                                    "description": "GS1 QR Code: GS1 data with application identifiers, like GS1-128.",
+                                    "type": "string"
+                                  }
+                                ]
                               },
                               "type": {
                                 "const": "code2d",
@@ -3809,7 +3843,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Find print problems. Rules: out_of_bounds, in_margin (with margin_mm), outside_printable, label_too_wide, dpi_mismatch, density_out_of_range, paper_mismatch (the printer's RFID paper: size when the barcode is linked in the paper library, else media), binding_missing, binding_empty, nothing_drawn (rect or ellipse without stroke and fill), render_failed, text_overflow, text_shrunk (< 5 pt is a warning), encode_failed, module_too_narrow (< 2 dots), quiet_zone, code_unreadable (render, decode, compare), bad_asset, font_fallback, low_contrast, length_cut (a label with fit_length needs more than fit_max_mm), in_tail (an element reaches into the tail of a cable label). Returns {ok, dpi, issues:[{rule, severity, element_id?, message, hint}]}; ok is false when any issue has severity error.",
+      "description": "Find print problems. Rules: out_of_bounds, in_margin (with margin_mm), outside_printable, label_too_wide, dpi_mismatch, density_out_of_range, paper_mismatch (the printer's RFID paper: size when the barcode is linked in the paper library, else media), binding_missing, binding_empty, nothing_drawn (rect or ellipse without stroke and fill), render_failed, text_overflow, text_shrunk (< 5 pt is a warning), encode_failed, module_too_narrow (< 2 dots), quiet_zone, code_unreadable (render, decode, compare), bad_asset, font_fallback, low_contrast, length_cut (a label with fit_length needs more than fit_max_mm), in_tail (an element reaches into the tail of a cable label), gs1_data (an AI value of a gs1_128, gs1_data_matrix or gs1_qr code breaks the AI table: which AI and which rule; an AI outside the table is a warning). Returns {ok, dpi, issues:[{rule, severity, element_id?, message, hint}]}; ok is false when any issue has severity error.",
       "id": "doc.check",
       "journal": false,
       "kind": "query",
@@ -4310,6 +4344,26 @@ expression: r
                     "const": "gs1_128",
                     "description": "GS1-128: application identifiers in brackets, e.g. `(01)09501101530003(17)250101`.",
                     "type": "string"
+                  },
+                  {
+                    "const": "itf14",
+                    "description": "ITF-14: 13 digits and a check digit (added when left out), drawn inside a bearer-bar\nframe.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "msi",
+                    "description": "MSI (Modified Plessey), digits only, with one mod-10 check digit.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "msi_1010",
+                    "description": "MSI with two mod-10 check digits.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "msi_plain",
+                    "description": "MSI without a check digit.",
+                    "type": "string"
                   }
                 ]
               },
@@ -4435,19 +4489,37 @@ expression: r
             ]
           },
           "symbology": {
-            "default": null,
-            "description": "2D symbology (default `qr`).",
-            "enum": [
-              "qr",
-              "data_matrix",
-              "pdf417",
-              "aztec",
-              null
+            "anyOf": [
+              {
+                "description": "2D symbologies.",
+                "oneOf": [
+                  {
+                    "enum": [
+                      "qr",
+                      "data_matrix",
+                      "pdf417",
+                      "aztec"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "const": "gs1_data_matrix",
+                    "description": "GS1 DataMatrix: GS1 data with application identifiers, like GS1-128.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "gs1_qr",
+                    "description": "GS1 QR Code: GS1 data with application identifiers, like GS1-128.",
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
-            "type": [
-              "string",
-              "null"
-            ]
+            "default": null,
+            "description": "2D symbology (default `qr`)."
           },
           "width_mm": {
             "description": "Frame width, mm.",
@@ -5933,6 +6005,26 @@ expression: r
                         "const": "gs1_128",
                         "description": "GS1-128: application identifiers in brackets, e.g. `(01)09501101530003(17)250101`.",
                         "type": "string"
+                      },
+                      {
+                        "const": "itf14",
+                        "description": "ITF-14: 13 digits and a check digit (added when left out), drawn inside a bearer-bar\nframe.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi",
+                        "description": "MSI (Modified Plessey), digits only, with one mod-10 check digit.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi_1010",
+                        "description": "MSI with two mod-10 check digits.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi_plain",
+                        "description": "MSI without a check digit.",
+                        "type": "string"
                       }
                     ]
                   },
@@ -5974,13 +6066,27 @@ expression: r
                   "symbology": {
                     "default": "qr",
                     "description": "2D symbologies.",
-                    "enum": [
-                      "qr",
-                      "data_matrix",
-                      "pdf417",
-                      "aztec"
-                    ],
-                    "type": "string"
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "qr",
+                          "data_matrix",
+                          "pdf417",
+                          "aztec"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "const": "gs1_data_matrix",
+                        "description": "GS1 DataMatrix: GS1 data with application identifiers, like GS1-128.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "gs1_qr",
+                        "description": "GS1 QR Code: GS1 data with application identifiers, like GS1-128.",
+                        "type": "string"
+                      }
+                    ]
                   },
                   "type": {
                     "const": "code2d",
@@ -7110,6 +7216,311 @@ expression: r
       "undoable": false
     },
     {
+      "description": "Split GS1 data (bracketed `(01)…(10)…` or a raw element string) into AI fields and check each against the AI table: length, digits, GS1 character set, GTIN/SSCC/GLN check digits and YYMMDD dates. Returns {ok, data (bracketed), fields:[{ai, value, title?}], problems:[{ai?, kind, expected?, message}]}. Use it before setting the data of a gs1_128, gs1_data_matrix or gs1_qr code.",
+      "id": "gs1.parse",
+      "journal": false,
+      "kind": "query",
+      "label": "Parse GS1 data",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "data": {
+            "description": "The data in bracketed form, ready for `data` of a GS1 barcode or code2d.",
+            "type": "string"
+          },
+          "fields": {
+            "description": "The fields in order; empty when the syntax is broken.",
+            "items": {
+              "description": "One AI of parsed GS1 data.",
+              "properties": {
+                "ai": {
+                  "type": "string"
+                },
+                "title": {
+                  "description": "English title from the AI table; absent for an AI that is not in it.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ai",
+                "value"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "description": "No problem is an error: the data encodes as GS1-128, GS1 DataMatrix or GS1 QR.",
+            "type": "boolean"
+          },
+          "problems": {
+            "description": "Rule problems: `kind` is syntax, unknown_ai (a warning), length, digits, charset,\ncheck_digit or date; `ai` names the field; `expected` is the length, digit or format.",
+            "items": {
+              "description": "A problem in GS1 data.",
+              "properties": {
+                "ai": {
+                  "description": "The AI the problem is in; absent for syntax problems outside any AI.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "expected": {
+                  "description": "The length, digit or format that is expected, where the kind has one.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "description": "What a [`Problem`] is about.",
+                  "oneOf": [
+                    {
+                      "const": "syntax",
+                      "description": "The data is not GS1 syntax (brackets, AI digits, empty data).",
+                      "type": "string"
+                    },
+                    {
+                      "const": "unknown_ai",
+                      "description": "The AI is not in the table; only its characters were checked. A warning.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "length",
+                      "description": "The value is too short or too long; `expected` is the length or range.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "digits",
+                      "description": "The value must be digits only.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "charset",
+                      "description": "The value has a character outside the GS1 character set 82.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "check_digit",
+                      "description": "The check digit is wrong; `expected` is the right digit.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "date",
+                      "description": "The date (or time) is not valid; `expected` is the format, e.g. `YYMMDD`.",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "message": {
+                  "description": "English sentence naming the AI and the rule.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "data",
+          "fields",
+          "problems"
+        ],
+        "title": "Gs1Output",
+        "type": "object"
+      },
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "description": "GS1 data: bracketed AIs such as `(01)09501101530003(10)LOT7`, or a raw element string\nwith ASCII GS (0x1D) after variable-length values.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ParseParams",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Build bracketed GS1 data from AI fields and check it like gs1.parse. Brackets in values are escaped as `\\(` and `\\)`. Returns {ok, data, fields, problems}; set `data` on a gs1_128, gs1_data_matrix or gs1_qr code with element.set_props.",
+      "id": "gs1.build",
+      "journal": false,
+      "kind": "query",
+      "label": "Build GS1 data",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "data": {
+            "description": "The data in bracketed form, ready for `data` of a GS1 barcode or code2d.",
+            "type": "string"
+          },
+          "fields": {
+            "description": "The fields in order; empty when the syntax is broken.",
+            "items": {
+              "description": "One AI of parsed GS1 data.",
+              "properties": {
+                "ai": {
+                  "type": "string"
+                },
+                "title": {
+                  "description": "English title from the AI table; absent for an AI that is not in it.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ai",
+                "value"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "description": "No problem is an error: the data encodes as GS1-128, GS1 DataMatrix or GS1 QR.",
+            "type": "boolean"
+          },
+          "problems": {
+            "description": "Rule problems: `kind` is syntax, unknown_ai (a warning), length, digits, charset,\ncheck_digit or date; `ai` names the field; `expected` is the length, digit or format.",
+            "items": {
+              "description": "A problem in GS1 data.",
+              "properties": {
+                "ai": {
+                  "description": "The AI the problem is in; absent for syntax problems outside any AI.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "expected": {
+                  "description": "The length, digit or format that is expected, where the kind has one.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "description": "What a [`Problem`] is about.",
+                  "oneOf": [
+                    {
+                      "const": "syntax",
+                      "description": "The data is not GS1 syntax (brackets, AI digits, empty data).",
+                      "type": "string"
+                    },
+                    {
+                      "const": "unknown_ai",
+                      "description": "The AI is not in the table; only its characters were checked. A warning.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "length",
+                      "description": "The value is too short or too long; `expected` is the length or range.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "digits",
+                      "description": "The value must be digits only.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "charset",
+                      "description": "The value has a character outside the GS1 character set 82.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "check_digit",
+                      "description": "The check digit is wrong; `expected` is the right digit.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "date",
+                      "description": "The date (or time) is not valid; `expected` is the format, e.g. `YYMMDD`.",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "message": {
+                  "description": "English sentence naming the AI and the rule.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "data",
+          "fields",
+          "problems"
+        ],
+        "title": "Gs1Output",
+        "type": "object"
+      },
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "description": "The fields in order, e.g. `[{\"ai\": \"01\", \"value\": \"09501101530003\"}, {\"ai\": \"17\",\n\"value\": \"250101\"}]`. A value may hold `{{binding}}`s; those are not checked.",
+            "items": {
+              "additionalProperties": false,
+              "description": "One AI and its value.",
+              "properties": {
+                "ai": {
+                  "description": "Application identifier, 2 to 4 digits, e.g. `01` or `3103`.",
+                  "type": "string"
+                },
+                "value": {
+                  "description": "The value without the AI.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ai",
+                "value"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "title": "BuildParams",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
       "description": "Read a PDF (path or data_base64): the page count, the size of one page in mm and a gray PNG preview of it (or of `crop`), at most max_px on its longest side. Use it to pick the page and the crop for element.add_pdf_page. Password-protected files are refused.",
       "id": "pdf.page",
       "journal": false,
@@ -7519,6 +7930,26 @@ expression: r
                         "const": "gs1_128",
                         "description": "GS1-128: application identifiers in brackets, e.g. `(01)09501101530003(17)250101`.",
                         "type": "string"
+                      },
+                      {
+                        "const": "itf14",
+                        "description": "ITF-14: 13 digits and a check digit (added when left out), drawn inside a bearer-bar\nframe.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi",
+                        "description": "MSI (Modified Plessey), digits only, with one mod-10 check digit.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi_1010",
+                        "description": "MSI with two mod-10 check digits.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi_plain",
+                        "description": "MSI without a check digit.",
+                        "type": "string"
                       }
                     ]
                   },
@@ -7560,13 +7991,27 @@ expression: r
                   "symbology": {
                     "default": "qr",
                     "description": "2D symbologies.",
-                    "enum": [
-                      "qr",
-                      "data_matrix",
-                      "pdf417",
-                      "aztec"
-                    ],
-                    "type": "string"
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "qr",
+                          "data_matrix",
+                          "pdf417",
+                          "aztec"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "const": "gs1_data_matrix",
+                        "description": "GS1 DataMatrix: GS1 data with application identifiers, like GS1-128.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "gs1_qr",
+                        "description": "GS1 QR Code: GS1 data with application identifiers, like GS1-128.",
+                        "type": "string"
+                      }
+                    ]
                   },
                   "type": {
                     "const": "code2d",
@@ -8454,6 +8899,26 @@ expression: r
                         "const": "gs1_128",
                         "description": "GS1-128: application identifiers in brackets, e.g. `(01)09501101530003(17)250101`.",
                         "type": "string"
+                      },
+                      {
+                        "const": "itf14",
+                        "description": "ITF-14: 13 digits and a check digit (added when left out), drawn inside a bearer-bar\nframe.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi",
+                        "description": "MSI (Modified Plessey), digits only, with one mod-10 check digit.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi_1010",
+                        "description": "MSI with two mod-10 check digits.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi_plain",
+                        "description": "MSI without a check digit.",
+                        "type": "string"
                       }
                     ]
                   },
@@ -8495,13 +8960,27 @@ expression: r
                   "symbology": {
                     "default": "qr",
                     "description": "2D symbologies.",
-                    "enum": [
-                      "qr",
-                      "data_matrix",
-                      "pdf417",
-                      "aztec"
-                    ],
-                    "type": "string"
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "qr",
+                          "data_matrix",
+                          "pdf417",
+                          "aztec"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "const": "gs1_data_matrix",
+                        "description": "GS1 DataMatrix: GS1 data with application identifiers, like GS1-128.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "gs1_qr",
+                        "description": "GS1 QR Code: GS1 data with application identifiers, like GS1-128.",
+                        "type": "string"
+                      }
+                    ]
                   },
                   "type": {
                     "const": "code2d",
@@ -9395,6 +9874,26 @@ expression: r
                         "const": "gs1_128",
                         "description": "GS1-128: application identifiers in brackets, e.g. `(01)09501101530003(17)250101`.",
                         "type": "string"
+                      },
+                      {
+                        "const": "itf14",
+                        "description": "ITF-14: 13 digits and a check digit (added when left out), drawn inside a bearer-bar\nframe.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi",
+                        "description": "MSI (Modified Plessey), digits only, with one mod-10 check digit.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi_1010",
+                        "description": "MSI with two mod-10 check digits.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi_plain",
+                        "description": "MSI without a check digit.",
+                        "type": "string"
                       }
                     ]
                   },
@@ -9436,13 +9935,27 @@ expression: r
                   "symbology": {
                     "default": "qr",
                     "description": "2D symbologies.",
-                    "enum": [
-                      "qr",
-                      "data_matrix",
-                      "pdf417",
-                      "aztec"
-                    ],
-                    "type": "string"
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "qr",
+                          "data_matrix",
+                          "pdf417",
+                          "aztec"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "const": "gs1_data_matrix",
+                        "description": "GS1 DataMatrix: GS1 data with application identifiers, like GS1-128.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "gs1_qr",
+                        "description": "GS1 QR Code: GS1 data with application identifiers, like GS1-128.",
+                        "type": "string"
+                      }
+                    ]
                   },
                   "type": {
                     "const": "code2d",
@@ -10336,6 +10849,26 @@ expression: r
                         "const": "gs1_128",
                         "description": "GS1-128: application identifiers in brackets, e.g. `(01)09501101530003(17)250101`.",
                         "type": "string"
+                      },
+                      {
+                        "const": "itf14",
+                        "description": "ITF-14: 13 digits and a check digit (added when left out), drawn inside a bearer-bar\nframe.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi",
+                        "description": "MSI (Modified Plessey), digits only, with one mod-10 check digit.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi_1010",
+                        "description": "MSI with two mod-10 check digits.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "msi_plain",
+                        "description": "MSI without a check digit.",
+                        "type": "string"
                       }
                     ]
                   },
@@ -10377,13 +10910,27 @@ expression: r
                   "symbology": {
                     "default": "qr",
                     "description": "2D symbologies.",
-                    "enum": [
-                      "qr",
-                      "data_matrix",
-                      "pdf417",
-                      "aztec"
-                    ],
-                    "type": "string"
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "qr",
+                          "data_matrix",
+                          "pdf417",
+                          "aztec"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "const": "gs1_data_matrix",
+                        "description": "GS1 DataMatrix: GS1 data with application identifiers, like GS1-128.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "gs1_qr",
+                        "description": "GS1 QR Code: GS1 data with application identifiers, like GS1-128.",
+                        "type": "string"
+                      }
+                    ]
                   },
                   "type": {
                     "const": "code2d",
@@ -11520,6 +12067,26 @@ expression: r
                           "const": "gs1_128",
                           "description": "GS1-128: application identifiers in brackets, e.g. `(01)09501101530003(17)250101`.",
                           "type": "string"
+                        },
+                        {
+                          "const": "itf14",
+                          "description": "ITF-14: 13 digits and a check digit (added when left out), drawn inside a bearer-bar\nframe.",
+                          "type": "string"
+                        },
+                        {
+                          "const": "msi",
+                          "description": "MSI (Modified Plessey), digits only, with one mod-10 check digit.",
+                          "type": "string"
+                        },
+                        {
+                          "const": "msi_1010",
+                          "description": "MSI with two mod-10 check digits.",
+                          "type": "string"
+                        },
+                        {
+                          "const": "msi_plain",
+                          "description": "MSI without a check digit.",
+                          "type": "string"
                         }
                       ]
                     },
@@ -11558,13 +12125,27 @@ expression: r
                     "symbology": {
                       "default": "qr",
                       "description": "2D symbologies.",
-                      "enum": [
-                        "qr",
-                        "data_matrix",
-                        "pdf417",
-                        "aztec"
-                      ],
-                      "type": "string"
+                      "oneOf": [
+                        {
+                          "enum": [
+                            "qr",
+                            "data_matrix",
+                            "pdf417",
+                            "aztec"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "const": "gs1_data_matrix",
+                          "description": "GS1 DataMatrix: GS1 data with application identifiers, like GS1-128.",
+                          "type": "string"
+                        },
+                        {
+                          "const": "gs1_qr",
+                          "description": "GS1 QR Code: GS1 data with application identifiers, like GS1-128.",
+                          "type": "string"
+                        }
+                      ]
                     },
                     "type": {
                       "const": "code2d",

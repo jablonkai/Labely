@@ -3798,3 +3798,57 @@ fn label_tab_sets_a_cable_tail() {
             .is_none()
     );
 }
+
+/// The GS1 field list (ADR-0056): fields come from the data, problems show per field, and
+/// adding, editing or removing a field writes the bracketed string back.
+#[test]
+fn gs1_fields_edit_the_element_string() {
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 50, "height_mm": 30}));
+    app.run(
+        "element.add_barcode",
+        json!({"x_mm": 1, "y_mm": 1, "width_mm": 46, "height_mm": 12,
+            "symbology": "gs1_128", "data": "(01)09501101530004"}),
+    );
+    let id = app.session.doc(None).unwrap().elements().next().unwrap().id;
+    app.select(&[id]);
+    let mut h = harness(app);
+    h.run();
+    let data = |h: &Harness<'_, LabelyApp>| match &h
+        .state()
+        .session
+        .doc(None)
+        .unwrap()
+        .element(id)
+        .unwrap()
+        .kind
+    {
+        labely_core::ElementKind::Barcode(b) => b.data.clone(),
+        k => panic!("{k:?}"),
+    };
+    assert!(
+        h.query_all_by_label_contains("check digit should be 3")
+            .next()
+            .is_some(),
+        "the wrong GTIN check digit is shown"
+    );
+    // Accessibility clicks: the field list sits below the fold of the inspector.
+    h.get_by_label("Add field").click_accesskit();
+    h.run();
+    assert_eq!(data(&h), "(01)09501101530004(10)");
+    let value = h
+        .get_all_by_role_and_label(egui::accesskit::Role::TextInput, "(10) Batch or lot number")
+        .next()
+        .unwrap();
+    value.focus();
+    value.type_text("LOT7");
+    h.run();
+    assert_eq!(data(&h), "(01)09501101530004(10)LOT7");
+    h.get_all_by_label("Remove field")
+        .next()
+        .unwrap()
+        .click_accesskit();
+    h.run();
+    assert_eq!(data(&h), "(10)LOT7");
+    assert!(h.query_by_label("Valid GS1 data").is_some());
+}

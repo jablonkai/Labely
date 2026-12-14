@@ -50,6 +50,7 @@ Russian needs the CLDR categories `one`, `few`, `many` and `other` everywhere En
 | printer | принтер | paper / roll | бумага / рулон |
 | element | элемент | record / column | запись / столбец |
 | barcode | штрихкод | QR / 2D code | QR-код / 2D-код |
+| application identifier (GS1 AI) | идентификатор применения (AI) | check digit | контрольная цифра |
 | print (verb / noun) | напечатать / печать | print history | история печати |
 | print job / queue | задание печати / очередь печати | copies | копии |
 | serial number (counter) | порядковый номер | serial number (device S/N) | серийный номер, `S/N` |

@@ -10,8 +10,8 @@ use serde_json::Value;
 
 use crate::command::{Command, CommandError, CommandKind, CommandMeta, Ctx, ErrorCode};
 use crate::commands::{
-    arrange, data, decor, device, doc, element, export, history, images, jobs, meta, paper, pdf,
-    render, selection, table, template, variable,
+    arrange, data, decor, device, doc, element, export, gs1, history, images, jobs, meta, paper,
+    pdf, render, selection, table, template, variable,
 };
 use crate::schema::{output_schema, params_schema};
 
@@ -332,6 +332,8 @@ fn builtin_entries() -> Vec<Entry> {
         Entry::of::<decor::FontList>(),
         Entry::of::<decor::FontAdd>(),
         Entry::of::<decor::CodeDecode>(),
+        Entry::of::<gs1::Gs1Parse>(),
+        Entry::of::<gs1::Gs1Build>(),
         Entry::of::<pdf::PdfPage>(),
         Entry::of::<element::SetProps>(),
         Entry::of::<element::Move>(),

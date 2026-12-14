@@ -11,6 +11,7 @@ mod device;
 mod elements;
 mod file;
 mod fit;
+mod gs1;
 mod history;
 mod jobs;
 mod lazy_print;

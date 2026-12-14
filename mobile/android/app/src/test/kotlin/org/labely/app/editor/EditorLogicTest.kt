@@ -202,7 +202,11 @@ class EditorLogicTest {
         assertEquals(FoundCode("barcode", "code128", "ABC-1"), scannedCode("CODE_128", "]C0", "ABC-1"))
         // FNC1 first marks GS1-128; HRI text keeps the (AI) form the engine encodes.
         assertEquals(FoundCode("barcode", "gs1_128", "(01)09501101530003"), scannedCode("CODE_128", "]C1", "(01)09501101530003"))
-        assertEquals("itf", scannedCode("ITF_14", null, "15400141288763")?.symbology)
+        assertEquals("itf14", scannedCode("ITF_14", null, "15400141288763")?.symbology)
+        assertEquals("itf", scannedCode("ITF", "]I0", "123456")?.symbology)
+        // FNC1 in first position marks GS1 DataMatrix and GS1 QR.
+        assertEquals(FoundCode("code2d", "gs1_data_matrix", "0109501101530003"), scannedCode("DATA_MATRIX", "]d2", "0109501101530003"))
+        assertEquals("gs1_qr", scannedCode("QR_CODE", "]Q3", "0109501101530003")?.symbology)
         assertEquals(FoundCode("code2d", "qr", "https://labely.org"), scannedCode("QR_CODE", "]Q1", "https://labely.org"))
         assertEquals("data_matrix", scannedCode("DATA_MATRIX", null, "x")?.symbology)
         assertEquals("pdf417", scannedCode("PDF_417", null, "x")?.symbology)

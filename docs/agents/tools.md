@@ -75,6 +75,8 @@ Hints:
 | `font.list` | query | → fonts (family names for font_family) |
 | `font.add` | ui | path (TTF/OTF/TTC) → added, fonts; loads the file for this session |
 | `code.decode` | query | path or data_base64 → codes [{kind, symbology, text}] |
+| `gs1.parse` | query | data (bracketed `(01)…` or raw with GS) → ok, data (bracketed), fields [{ai, value, title}], problems [{ai, kind, expected, message}] |
+| `gs1.build` | query | fields [{ai, value}] → ok, data, fields, problems (as `gs1.parse`) |
 | `pdf.page` | query | path or data_base64 (PDF, ≤ 32 MiB), page (1-based, default 1), crop {left, top, right, bottom} (fractions of the page), max_px (preview side, default 1024, ≤ 2048, 0 = none) → pages, page, page_width_mm, page_height_mm, width_mm, height_mm, png_base64, width_px, height_px |
 | `element.set_props` | edit | id, props (any frame or kind property, plus hide_when_empty (leave the element out of a label on which all its bindings are empty), flip_h, flip_v, color `black`/`red` (red prints red on models with `red`); text `spans` [{start, end, bold, italic, underline, font_size_pt}]; image `crop` {left, top, right, bottom} in 0–1; `mirror: null` unlinks a mirror copy) |
 | `element.move` / `.resize` / `.rotate` | edit | id, x_mm, y_mm / width_mm, height_mm / rotation_deg |
@@ -306,6 +308,28 @@ Letter or custom pages, for sticker sheets in an office printer (ADR-0052):
   design length on a sheet (a warning says so).
 - The result has `pages` (sheets), `labels` and `sheet`, the layout with the defaults filled in.
 
+## Symbologies and GS1 data
+
+`element.add_barcode` `symbology`: `code128` (default), `code128_a`, `code128_b`, `code128_c`,
+`gs1_128`, `code39`, `code93`, `ean13`, `ean8`, `upc_a`, `upc_e`, `itf`, `itf14`, `codabar`,
+`msi`, `msi_1010`, `msi_plain`. `element.add_code2d` `symbology`: `qr` (default), `data_matrix`,
+`pdf417`, `aztec`, `gs1_data_matrix`, `gs1_qr` (ADR-0056).
+
+- `ean13`, `ean8`, `upc_a`, `upc_e` and `itf14` add the check digit when the data leaves it out.
+  `itf14` takes 13 or 14 digits and is drawn inside a bearer-bar frame.
+- `msi` adds one mod-10 check digit, `msi_1010` two, `msi_plain` none. MSI takes digits only.
+  MSI cannot be decoded back, so `doc.check` does not report it as `code_unreadable`.
+- `gs1_128`, `gs1_data_matrix` and `gs1_qr` take GS1 data: AIs in brackets,
+  `(01)09501101530003(17)250101(10)LOT7`, or a raw element string with ASCII GS (0x1D) after
+  variable-length values. Write a bracket inside a value as `\(` or `\)`. The encoder adds the
+  FNC1 in first position and the separators.
+- The AI table checks length, digits, the GS1 character set, the GTIN/SSCC/GLN/GSIN/GRAI check
+  digit and `YYMMDD` dates (day `00` allowed) of 00, 01, 02, 10–17, 20–22, 30, 37, 240, 241,
+  250, 251, 310n–316n, 320n, 330n–337n, 340n, 390n–393n (n = decimal places), 400–403,
+  410–417, 420–422, 8003, 8004, 8008, 8020 and 90–99. Any other AI encodes with a warning.
+- Check before setting the data: `gs1.parse {data}` or `gs1.build {fields}`; then
+  `element.set_props {id, props: {data}}`. `doc.check` reports problems as `gs1_data`.
+
 ## A PDF page as an image (`pdf.page`, `element.add_pdf_page`)
 
 A PDF page, or a part of it, is placed as an image element (ADR-0053): a shipping label cut
@@ -363,5 +387,6 @@ out of an A4 page. Look at the page first, then import the part:
 | `low_contrast` | warning | The dithered image is under 2 % or over 98 % black. |
 | `length_cut` | warning | A label with `fit_length` needs more than `fit_max_mm` for its first record: it is cut off there. |
 | `in_tail` | warning | The element's box reaches into the tail of a cable label (one issue per element). |
+| `gs1_data` | error, or warning for an AI outside the table | An AI value of a `gs1_128`, `gs1_data_matrix` or `gs1_qr` code breaks the AI table. `detail` names the AI and the rule, e.g. `AI (01) check digit should be 3, not 4`. Such a code is not encoded, and no `encode_failed` is reported for it. |
 
 Paper size is not compared yet, because that needs the label paper database (Phase 3).

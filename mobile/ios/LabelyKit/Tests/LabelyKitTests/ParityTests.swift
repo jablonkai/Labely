@@ -618,6 +618,18 @@ struct ParityTests {
         #expect(qr.symbology == "qr")
         #expect(await ed.setCode(qr.id, ["symbology": "data_matrix"]) == nil)
         #expect(ed.selected?.symbology == "data_matrix")
+
+        // GS1 data (ADR-0056): the engine names the AI and the rule, and the value is not applied.
+        #expect(await ed.setCode(qr.id, ["symbology": "gs1_qr", "data": "(01)09501101530004"])
+            == "AI (01) check digit should be 3, not 4")
+        #expect(ed.selected?.symbology == "data_matrix")
+        #expect(await ed.setCode(qr.id, ["symbology": "gs1_data_matrix", "data": "(01)09501101530003(10)LOT7"]) == nil)
+        #expect(ed.selected?.symbology == "gs1_data_matrix")
+        // Every new 1D symbology encodes.
+        for (symbology, data) in [("itf14", "1540014128876"), ("msi", "1234567"), ("msi_1010", "1234567"), ("msi_plain", "1234567")] {
+            #expect(await ed.setCode(code.id, ["symbology": .string(symbology), "data": .string(data)]) == nil, "\(symbology)")
+            #expect(ed.doc?.elements.first(where: { $0.id == code.id })?.symbology == symbology)
+        }
         #expect(app.message == nil)
     }
 

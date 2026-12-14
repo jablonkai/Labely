@@ -96,6 +96,8 @@ fn rewritten_codes_are_not_unreadable() {
         ("gs1_128", "(01)09501101530003(17)250101"),
         ("gs1_128", "(10)ABC(21)XYZ"),
         ("gs1_128", "(01)09501101530003(10)LOT7"),
+        ("itf14", "1234567890123"),
+        ("itf14", "12345678901231"),
     ] {
         let mut s = session();
         let id = add(
@@ -147,4 +149,58 @@ fn starters_print_cleanly() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// GS1 DataMatrix and GS1 QR pass the round-trip; broken GS1 data is reported once, as
+/// gs1_data naming the AI and the rule; MSI, which has no decoder, is not reported unreadable.
+#[test]
+fn gs1_codes_and_msi_in_doc_check() {
+    let mut s = session();
+    let mut ids = Vec::new();
+    for (i, sym) in ["gs1_data_matrix", "gs1_qr"].iter().enumerate() {
+        ids.push(add(
+            &mut s,
+            "element.add_code2d",
+            json!({"x_mm": 2 + 24 * i, "y_mm": 2, "width_mm": 20, "height_mm": 20,
+                "data": "(01)09501101530003(10)LOT7(17)250101", "symbology": sym}),
+        ));
+    }
+    let msi = add(
+        &mut s,
+        "element.add_barcode",
+        json!({"x_mm": 2, "y_mm": 23, "width_mm": 40, "height_mm": 6,
+            "data": "1234567", "symbology": "msi"}),
+    );
+    let r = rules(&mut s);
+    for id in ids.iter().copied().chain([msi]) {
+        assert!(
+            !r.iter().any(|(rule, e)| *e == Some(id)
+                && matches!(
+                    rule.as_str(),
+                    "code_unreadable" | "encode_failed" | "gs1_data"
+                )),
+            "{id}: {r:?}"
+        );
+    }
+    let env = s.execute(
+        "element.set_props",
+        json!({"id": ids[1], "props": {"data": "(01)09501101530004(17)251301"}}),
+    );
+    assert!(env.ok, "{:?}", env.error);
+    let env = s.execute("doc.check", json!({"dpi": 300}));
+    let result = env.result.unwrap();
+    let issues: Vec<&Value> = result["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["element_id"].as_u64() == Some(ids[1]))
+        .collect();
+    let rules: Vec<&str> = issues.iter().map(|i| i["rule"].as_str().unwrap()).collect();
+    assert_eq!(rules, ["gs1_data", "gs1_data"], "{issues:?}");
+    assert_eq!(
+        issues[0]["detail"], "AI (01) check digit should be 3, not 4",
+        "{issues:?}"
+    );
+    assert!(issues[1]["detail"].as_str().unwrap().starts_with("AI (17)"));
+    assert_eq!(result["ok"], false);
 }

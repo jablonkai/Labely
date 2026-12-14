@@ -324,6 +324,8 @@ fn capability_flags_are_pinned() {
     /// Commands without any flag: a failed atomic batch takes them back in full.
     const PLAIN: &[&str] = &[
         "command.list",
+        "gs1.parse",
+        "gs1.build",
         "pdf.page",
         "element.add_pdf_page",
         "doc.new",

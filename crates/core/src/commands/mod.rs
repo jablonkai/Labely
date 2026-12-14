@@ -7,6 +7,7 @@ pub mod device;
 pub mod doc;
 pub mod element;
 pub mod export;
+pub mod gs1;
 pub mod history;
 pub mod images;
 pub mod jobs;
