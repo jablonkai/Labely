@@ -405,7 +405,8 @@ impl Command for PaperApply {
         CommandMeta::edit(
             "Use label paper",
             "Set the label's width, height, corner radius and media from a paper. Elements \
-             keep their positions. Undoable.",
+             keep their positions; a cable-label tail stays if it still fits, else it is \
+             removed with a warning. Undoable.",
         )
     }
 
@@ -418,6 +419,14 @@ impl Command for PaperApply {
         label.height_mm = paper.height_mm;
         label.corner_radius_mm = paper.corner_radius_mm;
         label.media = paper.media;
+        // A tail the new paper has no room for, or one beside a length fit, goes (ADR-0054).
+        if label.tail.is_some() && validate_label(&label).is_err() {
+            label.tail = None;
+            validate_label(&label)?;
+            doc.label = label.clone();
+            ctx.warn("the cable-label tail did not fit the paper and was removed");
+            return Ok(ApplyOutput { label });
+        }
         validate_label(&label)?;
         doc.label = label.clone();
         Ok(ApplyOutput { label })

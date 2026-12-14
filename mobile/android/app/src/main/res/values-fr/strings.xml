@@ -177,6 +177,10 @@
     <string name="label_fit_min">Étiquette la plus courte</string>
     <string name="label_fit_max">Étiquette la plus longue</string>
     <string name="label_fit_margin">Marge après le contenu</string>
+    <string name="label_tail">Queue de câble</string>
+    <string name="label_tail_sub">Extrémité vierge de l’étiquette qui s’enroule autour du câble et reste sans contenu</string>
+    <string name="label_tail_length">Longueur de la queue</string>
+    <string name="label_tail_side">Côté de la queue</string>
     <string name="orientation">Orientation</string>
     <string name="landscape">Paysage</string>
     <string name="portrait">Portrait</string>

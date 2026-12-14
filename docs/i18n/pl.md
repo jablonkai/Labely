@@ -55,5 +55,6 @@ English puts a bare `{ $count }` before a noun, use a selector or a `noun: { $co
 | tap (iOS) | stuknij | tap / click (Android, studio) | kliknij |
 | margin (blank space) | margines | length (of a label) | długość |
 | sheet (of labels, A4/Letter) | arkusz etykiet | gap (between labels on a sheet) | odstęp |
+| tail (of a cable label) | ogonek | cable label | etykieta na kabel |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, MCP, mm, dpi) stay as they are.

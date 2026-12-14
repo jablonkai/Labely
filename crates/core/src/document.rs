@@ -257,6 +257,51 @@ pub struct LabelSpec {
     /// `height_mm` is then the length of the design only. Ignored on other media.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit_length: Option<FitLength>,
+    /// The tail of a cable label (ADR-0054): blank media at one edge that wraps around the
+    /// cable. It is part of `width_mm` × `height_mm`; content belongs in the rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail: Option<Tail>,
+}
+
+/// The tail of a cable label: the strip of the label at `side`, `length_mm` deep, that is
+/// left blank and wraps around the cable (ADR-0054).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Tail {
+    /// Edge of the label the tail is on, as the label is drawn (`top` leaves the printer
+    /// first, `left` and `right` are across the printhead).
+    pub side: TailSide,
+    /// Depth of the tail from that edge, mm: along the height for `top`/`bottom`, along the
+    /// width for `left`/`right`.
+    pub length_mm: f64,
+}
+
+/// Edge of the label a [`Tail`] is on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TailSide {
+    Top,
+    #[default]
+    Bottom,
+    Left,
+    Right,
+}
+
+impl TailSide {
+    /// The side after a quarter turn of the label.
+    pub fn turned(self, cw: bool) -> Self {
+        match (self, cw) {
+            (Self::Top, true) | (Self::Bottom, false) => Self::Right,
+            (Self::Right, true) | (Self::Left, false) => Self::Bottom,
+            (Self::Bottom, true) | (Self::Top, false) => Self::Left,
+            (Self::Left, true) | (Self::Right, false) => Self::Top,
+        }
+    }
+
+    /// Along the height (`top`, `bottom`) rather than the width.
+    pub fn along_height(self) -> bool {
+        matches!(self, Self::Top | Self::Bottom)
+    }
 }
 
 /// How the length of a continuous label follows its content: the label ends `margin_mm`
@@ -298,6 +343,34 @@ impl LabelSpec {
         self.fit_length
             .filter(|_| self.media == MediaType::Continuous)
     }
+
+    /// The tail area as `(x0, y0, x1, y1)` in mm, if the label has a tail.
+    pub fn tail_rect(&self) -> Option<(f64, f64, f64, f64)> {
+        let t = self.tail?;
+        let (w, h, l) = (self.width_mm, self.height_mm, t.length_mm);
+        Some(match t.side {
+            TailSide::Top => (0.0, 0.0, w, l),
+            TailSide::Bottom => (0.0, h - l, w, h),
+            TailSide::Left => (0.0, 0.0, l, h),
+            TailSide::Right => (w - l, 0.0, w, h),
+        })
+    }
+
+    /// The part of the label meant for content, `(x0, y0, x1, y1)` in mm: all of it
+    /// without a tail.
+    pub fn printable_rect(&self) -> (f64, f64, f64, f64) {
+        let (w, h) = (self.width_mm, self.height_mm);
+        let Some(t) = self.tail else {
+            return (0.0, 0.0, w, h);
+        };
+        let l = t.length_mm;
+        match t.side {
+            TailSide::Top => (0.0, l, w, h),
+            TailSide::Bottom => (0.0, 0.0, w, h - l),
+            TailSide::Left => (l, 0.0, w, h),
+            TailSide::Right => (0.0, 0.0, w - l, h),
+        }
+    }
 }
 
 impl Default for LabelSpec {
@@ -310,6 +383,7 @@ impl Default for LabelSpec {
             printer_model: None,
             density: None,
             fit_length: None,
+            tail: None,
         }
     }
 }
@@ -515,6 +589,10 @@ impl Document {
         }
         self.label.width_mm = h;
         self.label.height_mm = w;
+        // The tail is part of the paper, so it turns with it either way.
+        if let Some(t) = self.label.tail.as_mut() {
+            t.side = t.side.turned(cw);
+        }
     }
 }
 

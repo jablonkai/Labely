@@ -3,6 +3,7 @@
 //! `element.set_props` or `doc.set_label` edit, as before.
 
 use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, Ui, vec2};
+use labely_core::document::{LabelSpec, TailSide};
 use labely_core::{Document, Element, InkColor};
 use labely_i18n::Arg;
 use serde_json::{Map, Value, json};
@@ -752,6 +753,73 @@ pub fn label_tab(app: &mut LabelyApp, ui: &mut Ui, doc: &Document) {
             }
         }
     }
+    // A cable label's tail: blank media at one edge that wraps the cable (ADR-0054). It and
+    // the length fit exclude each other, so it is offered only without an active fit.
+    if doc.label.active_fit().is_none() {
+        let tail = doc.label.tail;
+        let mut on = tail.is_some();
+        let row = ui.scope(|ui| switch_row(ui, &app.i18n.t("prop-tail"), &mut on));
+        row.response.on_hover_text(app.i18n.t("prop-tail-hint"));
+        if row.inner {
+            let len = if on { default_tail_mm(&doc.label) } else { 0.0 };
+            edits.push(("tail_length_mm".into(), json!(len)));
+        }
+        if let Some(t) = tail {
+            let sides = [
+                (TailSide::Top, "top"),
+                (TailSide::Bottom, "bottom"),
+                (TailSide::Left, "left"),
+                (TailSide::Right, "right"),
+            ];
+            let mut pick = t.side;
+            ui.horizontal(|ui| {
+                let lbl = ui
+                    .label(RichText::new(app.i18n.t("prop-tail-side")).color(theme::pal().text2))
+                    .id;
+                let name = |s: TailSide| {
+                    sides
+                        .iter()
+                        .find(|(v, _)| *v == s)
+                        .map_or_else(String::new, |(_, k)| app.i18n.t(&format!("crop-{k}")))
+                };
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("tail_side")
+                        .selected_text(name(pick))
+                        .width(96.0)
+                        .show_ui(ui, |ui| {
+                            for (s, _) in sides {
+                                ui.selectable_value(&mut pick, s, name(s));
+                            }
+                        })
+                        .response
+                        .labelled_by(lbl);
+                });
+            });
+            if pick != t.side {
+                edits.push(("tail_side".into(), json!(pick)));
+            }
+            let mut v = t.length_mm;
+            let changed = ui
+                .horizontal(|ui| {
+                    let lbl = ui
+                        .label(
+                            RichText::new(app.i18n.t("prop-tail-length")).color(theme::pal().text2),
+                        )
+                        .id;
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        field(ui, "", &mut v, Some(units), "", 96.0)
+                            .labelled_by(lbl)
+                            .changed()
+                    })
+                    .inner
+                })
+                .inner;
+            // 0 would remove the tail; the switch does that.
+            if changed && v > 0.0 {
+                edits.push(("tail_length_mm".into(), json!(v)));
+            }
+        }
+    }
     label_colors(app, ui);
     divider(ui);
 
@@ -839,6 +907,18 @@ fn circle_points(c: egui::Pos2, r: f32) -> Vec<egui::Pos2> {
 }
 
 /// Paper type combo box.
+/// Length of a tail switched on in the inspector: a third of the height (a new tail is at the
+/// bottom), in whole mm when that leaves room.
+fn default_tail_mm(label: &LabelSpec) -> f64 {
+    let third = label.height_mm / 3.0;
+    let whole = third.round();
+    if whole > 0.0 && whole < label.height_mm {
+        whole
+    } else {
+        third
+    }
+}
+
 pub fn media_combo(
     app: &LabelyApp,
     ui: &mut Ui,

@@ -43,9 +43,41 @@ data class Label(
     val cornerRadiusMm: Double = 0.0,
     /** The length follows the content on continuous paper (`fit_length`); null when it is fixed. */
     val fit: FitLength? = null,
+    /** The cable-label tail (`tail`): blank media at one edge that wraps the cable; null without one. */
+    val tail: Tail? = null,
 ) {
     /** Whether each label is printed as long as its content: the fit is set and the paper is continuous. */
     val fitsLength: Boolean get() = fit != null && media == "continuous"
+
+    /** The tail area in mm as (x0, y0, x1, y1), or null without a tail. */
+    val tailRect: List<Double>?
+        get() = tail?.let { t ->
+            val n = t.lengthMm
+            when (t.side) {
+                "top" -> listOf(0.0, 0.0, widthMm, n)
+                "left" -> listOf(0.0, 0.0, n, heightMm)
+                "right" -> listOf(widthMm - n, 0.0, widthMm, heightMm)
+                else -> listOf(0.0, heightMm - n, widthMm, heightMm)
+            }
+        }
+
+    /** Length of a tail switched on in the settings: a third of the height (a new tail is at the bottom), in whole mm when that leaves room. */
+    val defaultTailMm: Double
+        get() {
+            val third = heightMm / 3.0
+            val whole = Math.round(third).toDouble()
+            return if (whole > 0 && whole < heightMm) whole else third
+        }
+}
+
+/** The tail of a cable label: [lengthMm] deep at [side] (`top`, `bottom`, `left`, `right`), part of the label size. */
+data class Tail(val side: String, val lengthMm: Double) {
+    companion object {
+        val SIDES = listOf("top", "bottom", "left", "right")
+
+        fun from(o: JSONObject?): Tail? =
+            o?.let { Tail(it.optString("side", "bottom"), it.optDouble("length_mm")) }
+    }
 }
 
 /** How a continuous label follows its content: between [minMm] and [maxMm], [marginMm] after the last printed dot. */
@@ -196,6 +228,7 @@ data class Doc(
                     density = if (l.has("density") && !l.isNull("density")) l.getInt("density") else null,
                     cornerRadiusMm = l.optDouble("corner_radius_mm", 0.0),
                     fit = FitLength.from(l.optJSONObject("fit_length")),
+                    tail = Tail.from(l.optJSONObject("tail")),
                 ),
                 variables = variables,
                 asked = AskedVariable.list(d.optJSONObject("ask_at_print"), variables),

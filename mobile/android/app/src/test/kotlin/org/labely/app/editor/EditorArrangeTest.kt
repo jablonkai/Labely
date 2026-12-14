@@ -245,6 +245,26 @@ class EditorArrangeTest {
         assertEquals(null, ed.printed)
     }
 
+    /** Issue #218: the label settings give a cable label a tail, which the canvas shades. */
+    @Test
+    fun cableLabelTailIsSetMovedAndRemoved() {
+        val ed = editor()
+        assertNull(ed.doc!!.label.tail)
+        onMain { ed.setLabelProps("tail_length_mm" to ed.doc!!.label.defaultTailMm).join() }
+        assertEquals(org.labely.app.engine.Tail("bottom", 10.0), ed.doc!!.label.tail)
+        assertEquals(listOf(0.0, 20.0, 50.0, 30.0), ed.doc!!.label.tailRect)
+        onMain { ed.setLabelProps("tail_side" to "right").join() }
+        assertEquals(listOf(40.0, 0.0, 50.0, 30.0), ed.doc!!.label.tailRect)
+        // A tail as long as the label is refused and the old one stays.
+        onMain { ed.setLabelProps("tail_length_mm" to 50.0).join() }
+        assertEquals(org.labely.app.engine.Tail("right", 10.0), ed.doc!!.label.tail)
+        // The tail is part of the label: the canvas keeps its size.
+        assertEquals(30.0, ed.doc!!.label.heightMm, 1e-6)
+        onMain { ed.setLabelProps("tail_length_mm" to 0.0).join() }
+        assertNull(ed.doc!!.label.tail)
+        assertNull(ed.doc!!.label.tailRect)
+    }
+
     @Test
     fun tableCellsRowsAndColumnsAreEdited() {
         val ed = editor()

@@ -94,6 +94,8 @@ Binding: any string property may be a template "{{column}}", "{{serial}}", "{{no
          modifiers "{{qty:05}}", "{{name|default=x|upper|skipline}}" and Element.hide_when_empty (ADR-0049)
 Fitted length: LabelSpec.fit_length {min_mm, max_mm, margin_mm} on continuous media; preview, export and
          print render each label through labely_core::fit at the length of its content (ADR-0050)
+Cable tail: LabelSpec.tail {side: top|bottom|left|right, length_mm}, a blank strip inside the label size
+         that wraps the cable; editors shade it, doc.check reports content in it (ADR-0054)
 ```
 
 - Units are mm (f64) everywhere in the model. Conversion to dots happens only in `labely-render`.
@@ -166,6 +168,7 @@ otherwise only the media type.
 - binding that references a missing data column, or an empty value in some record
 - image with low contrast after dithering
 - label fitted to its content that needs more than its longest length (ADR-0050)
+- element reaching into the tail of a cable label (ADR-0054)
 
 ## 4. Rendering (`labely-render`, ADR-0007)
 

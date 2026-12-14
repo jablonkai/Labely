@@ -55,3 +55,4 @@
 | [0051](0051-watch-folder-and-http-print.md) | Watch folder and local HTTP print endpoint | proposed |
 | [0052](0052-pdf-export-on-sheets.md) | PDF export multi-up on sheets | proposed |
 | [0053](0053-pdf-page-import.md) | PDF page import with a crop | proposed |
+| [0054](0054-cable-label-tail.md) | Cable labels with a tail | proposed |

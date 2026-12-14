@@ -133,6 +133,28 @@ struct FeatureTests {
         #expect(ed.doc?.label.fit == nil && ed.printed == nil)
     }
 
+    /// Issue #218: the label settings give a cable label a tail, which the canvas shades.
+    @Test func cableLabelTailIsSetMovedAndRemoved() async throws {
+        let ed = try await editor()
+        let label = try #require(ed.doc?.label)
+        #expect(label.tail == nil && label.tailRect == nil)
+        let (w, h) = (label.widthMm, label.heightMm)
+        await ed.setLabelProps(["tail_length_mm": JSON(label.defaultTailMm)]).value
+        let tail = try #require(ed.doc?.label.tail)
+        #expect(tail.side == "bottom" && tail.lengthMm == (h / 3).rounded())
+        #expect(ed.doc?.label.tailRect == CGRect(x: 0, y: h - tail.lengthMm, width: w, height: tail.lengthMm))
+        await ed.setLabelProps(["tail_side": "right"]).value
+        #expect(ed.doc?.label.tailRect == CGRect(x: w - tail.lengthMm, y: 0, width: tail.lengthMm, height: h))
+        // A tail as long as the label is refused and the old one stays.
+        await ed.setLabelProps(["tail_length_mm": JSON(w)]).value
+        #expect(ed.doc?.label.tail == Tail(side: "right", lengthMm: tail.lengthMm))
+        app.message = nil
+        // The tail is part of the label: the canvas keeps its size.
+        #expect(ed.doc?.label.widthMm == w && ed.doc?.label.heightMm == h)
+        await ed.setLabelProps(["tail_length_mm": 0.0]).value
+        #expect(ed.doc?.label.tail == nil && app.message == nil)
+    }
+
     @Test func labelSettingsCheckAndSaveACopy() async throws {
         let ed = try await editor()
         await ed.setLabelProps(["name": "Shelf", "corner_radius_mm": 2.0, "density": 4]).value

@@ -3757,3 +3757,44 @@ fn opening_a_pdf_offers_the_import() {
         Some(labely_studio::app::Dialog::PdfImport(_))
     ));
 }
+
+/// Issue #218: the label tab sets a cable-label tail, and hides it while the length is fitted.
+#[test]
+fn label_tab_sets_a_cable_tail() {
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 12, "height_mm": 60}));
+    app.select(&[]);
+    let mut h = harness(app);
+    h.run();
+    let tail = |h: &Harness<'static, LabelyApp>| h.state().session.doc(None).unwrap().label.tail;
+    assert!(h.query_by_label("Tail length").is_none());
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Cable tail")
+        .scroll_to_me();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Cable tail")
+        .click();
+    h.run();
+    let on = tail(&h).expect("switched on");
+    assert_eq!(on.side, labely_core::document::TailSide::Bottom);
+    assert_eq!(on.length_mm, 20.0, "a third of the 60 mm height");
+    assert!(h.query_by_label("Tail length").is_some());
+    assert!(h.query_by_label("Tail side").is_some());
+    // The tail is part of the label: its size stays.
+    assert_eq!(h.state().session.doc(None).unwrap().label.height_mm, 60.0);
+
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Cable tail")
+        .click();
+    h.run();
+    assert!(tail(&h).is_none());
+
+    // A fitted continuous label has no tail to offer.
+    h.state_mut().run(
+        "doc.set_label",
+        json!({"media": "continuous", "fit_length": true}),
+    );
+    h.run();
+    assert!(
+        h.query_by_role_and_label(egui::accesskit::Role::CheckBox, "Cable tail")
+            .is_none()
+    );
+}

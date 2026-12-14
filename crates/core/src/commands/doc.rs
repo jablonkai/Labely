@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::check_mm;
 use crate::command::{Command, CommandError, CommandMeta, Ctx};
-use crate::document::{Document, FitLength, LabelSpec, MediaType};
+use crate::document::{Document, FitLength, LabelSpec, MediaType, Tail, TailSide};
 use crate::file::{self, FileError};
 use crate::session::OpenDoc;
 
@@ -62,6 +62,29 @@ pub(crate) fn validate_label(l: &LabelSpec) -> Result<(), CommandError> {
             .with_param("fit_min_mm"));
         }
     }
+    if let Some(t) = &l.tail {
+        check_mm("tail_length_mm", t.length_mm, true)?;
+        let (axis, size) = if t.side.along_height() {
+            ("height_mm", l.height_mm)
+        } else {
+            ("width_mm", l.width_mm)
+        };
+        if t.length_mm >= size {
+            return Err(CommandError::bad_params(format!(
+                "`tail_length_mm` ({}) must be shorter than the label's {axis} ({size})",
+                t.length_mm
+            ))
+            .with_param("tail_length_mm")
+            .with_hint("the tail is part of the label: shorten it or enlarge the label"));
+        }
+        if l.active_fit().is_some() {
+            return Err(CommandError::bad_params(
+                "a label with a tail cannot fit its length to the content",
+            )
+            .with_param("tail_length_mm")
+            .with_hint("switch fit_length off, or remove the tail with tail_length_mm: 0"));
+        }
+    }
     Ok(())
 }
 
@@ -91,6 +114,7 @@ impl Command for DocNew {
             printer_model: p.printer_model.filter(|s| !s.is_empty()),
             density: p.density,
             fit_length: None,
+            tail: None,
         };
         validate_label(&label)?;
         let doc = Document::new(p.name.unwrap_or_else(|| "Untitled".to_owned()), label);
@@ -412,6 +436,14 @@ pub struct SetLabelParams {
     /// Blank feed after the last printed dot of a fitted label, mm (default 2).
     #[serde(default)]
     pub fit_margin_mm: Option<f64>,
+    /// Depth of the cable-label tail, mm: blank media at one edge that wraps around the
+    /// cable, part of the label size. 0 removes the tail.
+    #[serde(default)]
+    pub tail_length_mm: Option<f64>,
+    /// Edge the tail is on (default `bottom` for a new tail): `top` and `bottom` take it
+    /// from the height, `left` and `right` from the width.
+    #[serde(default)]
+    pub tail_side: Option<TailSide>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -436,7 +468,11 @@ impl Command for DocSetLabel {
              `continuous` label as long as its content, per record: it ends fit_margin_mm \
              (default 2) after the last printed dot, between fit_min_mm (default 10) and \
              fit_max_mm (default 300). Preview, export and print use the fitted length; \
-             height_mm stays the length of the design.",
+             height_mm stays the length of the design. tail_length_mm and tail_side give a \
+             cable label a tail: a blank strip at one edge (default bottom) that wraps around \
+             the cable; it is part of width_mm × height_mm and doc.check reports content in \
+             it (in_tail). tail_length_mm 0 removes it. A tail and fit_length exclude each \
+             other.",
         )
     }
 
@@ -493,6 +529,44 @@ impl Command for DocSetLabel {
             ))
             .with_param(*name)
             .with_hint("pass fit_length: true in the same call"));
+        }
+        match (p.tail_length_mm, p.tail_side) {
+            (Some(0.0), side) => {
+                if side.is_some() {
+                    return Err(CommandError::bad_params(
+                        "`tail_side` cannot be set while removing the tail",
+                    )
+                    .with_param("tail_side"));
+                }
+                l.tail = None;
+            }
+            (Some(len), side) => {
+                if len < 0.0 {
+                    return Err(CommandError::bad_params("`tail_length_mm` must be >= 0")
+                        .with_param("tail_length_mm"));
+                }
+                let old = l.tail.map(|t| t.side).unwrap_or_default();
+                l.tail = Some(Tail {
+                    side: side.unwrap_or(old),
+                    length_mm: len,
+                });
+            }
+            (None, Some(side)) => match l.tail.as_mut() {
+                Some(t) => t.side = side,
+                None => {
+                    return Err(CommandError::bad_params("`tail_side` needs a tail")
+                        .with_param("tail_side")
+                        .with_hint("pass tail_length_mm in the same call"));
+                }
+            },
+            (None, None) => {}
+        }
+        if p.fit_length == Some(true) && l.tail.is_some() && l.active_fit().is_some() {
+            return Err(CommandError::bad_params(
+                "a label with a tail cannot fit its length to the content",
+            )
+            .with_param("fit_length")
+            .with_hint("remove the tail with tail_length_mm: 0 first"));
         }
         validate_label(l)?;
         let label = l.clone();

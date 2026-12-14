@@ -177,6 +177,10 @@
     <string name="label_fit_min">Etiqueta mais curta</string>
     <string name="label_fit_max">Etiqueta mais longa</string>
     <string name="label_fit_margin">Margem após o conteúdo</string>
+    <string name="label_tail">Cauda para cabo</string>
+    <string name="label_tail_sub">Ponta da etiqueta sem impressão que envolve o cabo e fica sem conteúdo</string>
+    <string name="label_tail_length">Comprimento da cauda</string>
+    <string name="label_tail_side">Lado da cauda</string>
     <string name="orientation">Orientação</string>
     <string name="landscape">Paisagem</string>
     <string name="portrait">Retrato</string>

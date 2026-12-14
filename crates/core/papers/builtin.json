@@ -23,6 +23,13 @@
    "media": "gap"
   },
   {
+   "id": "std:12x60",
+   "name": "12 × 60 mm",
+   "width_mm": 12,
+   "height_mm": 60,
+   "media": "gap"
+  },
+  {
    "id": "std:14x22",
    "name": "14 × 22 mm",
    "width_mm": 14,

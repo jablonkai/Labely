@@ -400,6 +400,29 @@ struct LabelSettingsSheet: View {
                     }
                 }
 
+                // A cable label's tail: blank media that wraps the cable. It and the length fit
+                // exclude each other.
+                if !doc.label.fitsLength {
+                    ListGroup {
+                        SwitchRow(title: L("label_tail"), subtitle: L("label_tail_sub"), isOn: doc.label.tail != nil) {
+                            ed.setLabelProps(["tail_length_mm": JSON($0 ? doc.label.defaultTailMm : 0)])
+                        }
+                        if let tail = doc.label.tail {
+                            RowDivider()
+                            PickRow(
+                                title: L("label_tail_side"),
+                                value: tail.side,
+                                options: [("top", L("crop_top")), ("bottom", L("crop_bottom")), ("left", L("crop_left")), ("right", L("crop_right"))]
+                            ) { if $0 != tail.side { ed.setLabelProps(["tail_side": JSON($0)]) } }
+                            RowDivider()
+                            ListRow(title: L("label_tail_length")) {
+                                NumberField(label: "", value: tail.lengthMm, signed: false) { if $0 > 0 { ed.setLabelProps(["tail_length_mm": JSON($0)]) } }
+                                    .frame(width: 120)
+                            }
+                        }
+                    }
+                }
+
                 ListGroup {
                     ListRow(title: L("papers"), subtitle: L("papers_sub"), action: onPapers) {
                         IconTile(.label)

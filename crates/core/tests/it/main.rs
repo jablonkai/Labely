@@ -21,6 +21,7 @@ mod phase2;
 mod schema;
 mod sheet;
 mod shell;
+mod tail;
 mod templates;
 mod text_data;
 mod zpl;

@@ -178,6 +178,10 @@
     <string name="label_fit_min">Najkrótsza etykieta</string>
     <string name="label_fit_max">Najdłuższa etykieta</string>
     <string name="label_fit_margin">Margines za zawartością</string>
+    <string name="label_tail">Ogonek na kabel</string>
+    <string name="label_tail_sub">Niezadrukowany koniec etykiety, który owija się wokół kabla i pozostaje pusty</string>
+    <string name="label_tail_length">Długość ogonka</string>
+    <string name="label_tail_side">Strona ogonka</string>
     <string name="orientation">Orientacja</string>
     <string name="landscape">Pozioma</string>
     <string name="portrait">Pionowa</string>

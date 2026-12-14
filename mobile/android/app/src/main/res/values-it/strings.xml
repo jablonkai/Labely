@@ -177,6 +177,10 @@
     <string name="label_fit_min">Etichetta più corta</string>
     <string name="label_fit_max">Etichetta più lunga</string>
     <string name="label_fit_margin">Margine dopo il contenuto</string>
+    <string name="label_tail">Coda per cavo</string>
+    <string name="label_tail_sub">Estremità dell’etichetta non stampata che si avvolge sul cavo e resta senza contenuto</string>
+    <string name="label_tail_length">Lunghezza della coda</string>
+    <string name="label_tail_side">Lato della coda</string>
     <string name="orientation">Orientamento</string>
     <string name="landscape">Orizzontale</string>
     <string name="portrait">Verticale</string>

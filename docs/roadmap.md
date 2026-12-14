@@ -180,6 +180,9 @@ Ideas parked until everything above is done.
   - PDF page import with a crop (ADR-0053, #217) is in code on every frontend, rasterised by
     `hayro`. Open: a carrier's real label PDFs, the import sheets on a phone, and the first
     Linux and Windows builds, which CI makes.
+  - Cable labels with a tail (ADR-0054, #218) are in code on every frontend. Open: printing on
+    real cable stock with a tail, a paper library entry with a tail, and keeping NiimBlue's
+    `tailLength` on import (#227).
 
 - **Mobile parity.** Done in code on Android and iOS (ADR-0042): data merge, the barcode
   screen, export, printer settings, pinch zoom, resize handles and images. Nothing ran on a
