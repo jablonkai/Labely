@@ -200,10 +200,11 @@ pub(crate) fn raster_shown(app: &LabelyApp) -> bool {
 /// Keep the cached raster in step with the document.
 fn ensure_raster(app: &mut LabelyApp, ctx: &egui::Context, doc: &Arc<Document>) {
     let values = raster_values(app, doc);
+    let fitted = raster_shown(app);
     if app
         .raster
         .as_ref()
-        .is_some_and(|r| Arc::ptr_eq(&r.doc, doc) && r.values == values)
+        .is_some_and(|r| Arc::ptr_eq(&r.doc, doc) && r.values == values && r.fitted == fitted)
     {
         return;
     }
@@ -219,7 +220,14 @@ fn ensure_raster(app: &mut LabelyApp, ctx: &egui::Context, doc: &Arc<Document>) 
         page: 0,
         values: values.clone(),
     };
-    let Ok(out) = services.renderer.render(doc, &opts) else {
+    // The preview window and the print dialog show the label as it is printed: at the length
+    // fitted to this record (ADR-0050). As the canvas's stand-in it keeps the design length.
+    let rendered = if fitted {
+        labely_core::fit::render(&*services.renderer, doc, &opts)
+    } else {
+        services.renderer.render(doc, &opts)
+    };
+    let Ok(out) = rendered else {
         app.raster = None;
         return;
     };
@@ -242,6 +250,7 @@ fn ensure_raster(app: &mut LabelyApp, ctx: &egui::Context, doc: &Arc<Document>) 
             r.doc = doc.clone();
             r.dpi = dpi;
             r.values = values;
+            r.fitted = fitted;
         }
         _ => {
             let texture = ctx.load_texture("label-raster", image, egui::TextureOptions::NEAREST);
@@ -249,6 +258,7 @@ fn ensure_raster(app: &mut LabelyApp, ctx: &egui::Context, doc: &Arc<Document>) 
                 doc: doc.clone(),
                 dpi,
                 values,
+                fitted,
                 texture,
                 size: [w, h],
             });

@@ -205,8 +205,8 @@ extension EditorState {
         record = n
         return Task {
             await app.report {
-                let image = try await render()
-                if record == n { preview = image }
+                let images = try await rasters(doc?.label)
+                if record == n { show(images) }
             }
         }
     }

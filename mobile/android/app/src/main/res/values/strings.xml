@@ -171,6 +171,11 @@
     <string name="width">Width</string>
     <string name="height">Height</string>
     <string name="paper_type">Paper type</string>
+    <string name="label_fit_length">Fit length to content</string>
+    <string name="label_fit_length_sub">Each label is as long as its content</string>
+    <string name="label_fit_min">Shortest label</string>
+    <string name="label_fit_max">Longest label</string>
+    <string name="label_fit_margin">Margin after the content</string>
     <string name="orientation">Orientation</string>
     <string name="landscape">Landscape</string>
     <string name="portrait">Portrait</string>

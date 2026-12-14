@@ -33,5 +33,6 @@ A number is followed by a singular noun, so plural branches rarely differ:
 | serial number | sorszám | attach | csatolás |
 | undo / redo | Visszavonás / Mégis | select all | Az összes kijelölése |
 | open / save / close | Megnyitás / Mentés / Bezárás | starter / mine | Kezdő / Saját |
+| margin (blank space) | margó | length (of a label) | hossz |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF) stay as they are.

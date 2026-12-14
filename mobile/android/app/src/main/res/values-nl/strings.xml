@@ -171,6 +171,11 @@
     <string name="width">Breedte</string>
     <string name="height">Hoogte</string>
     <string name="paper_type">Papiersoort</string>
+    <string name="label_fit_length">Lengte aanpassen aan inhoud</string>
+    <string name="label_fit_length_sub">Elk label is zo lang als zijn inhoud</string>
+    <string name="label_fit_min">Kortste label</string>
+    <string name="label_fit_max">Langste label</string>
+    <string name="label_fit_margin">Marge na de inhoud</string>
     <string name="orientation">Stand</string>
     <string name="landscape">Liggend</string>
     <string name="portrait">Staand</string>

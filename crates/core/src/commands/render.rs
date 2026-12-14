@@ -56,6 +56,11 @@ pub struct PreviewParams {
     /// `ask_at_print` (see `variable.set`).
     #[serde(default)]
     pub variables: BTreeMap<String, String>,
+    /// For a label whose length follows its content (`fit_length` in `doc.set_label`): true
+    /// (default) renders it at the fitted length, as it is printed; false at `height_mm`,
+    /// the length of the design, as an editor lays it out.
+    #[serde(default)]
+    pub fit_length: Option<bool>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -82,7 +87,9 @@ impl Command for RenderPreview {
             "Render a page to the exact 1-bit print raster and return it as base64 PNG with its \
              size in dots. dpi defaults to the label's printer model (else 203). Bindings are \
              filled from `record` (1-based, default 1), serials and variables; `variables` \
-             gives variable values for this preview only.",
+             gives variable values for this preview only. A label with fit_length \
+             (doc.set_label) comes at the length fitted to that record (see height_dots), or \
+             at the length of the design with fit_length: false.",
         )
     }
 
@@ -94,7 +101,12 @@ impl Command for RenderPreview {
         let row = record_index(&doc, record)?;
         let opts = render_options_for(&doc, dpi, p.page.unwrap_or(0), row, record as u64 - 1);
         let renderer = ctx.services().renderer.clone();
-        let out = renderer.render(&doc, &opts).map_err(render_error)?;
+        let out = if p.fit_length.unwrap_or(true) {
+            crate::fit::render(&*renderer, &doc, &opts)
+        } else {
+            renderer.render(&doc, &opts)
+        }
+        .map_err(render_error)?;
         let png = renderer.to_png(&out.bitmap).map_err(render_error)?;
         if !out.issues.is_empty() {
             ctx.warn(format!(
@@ -212,20 +224,20 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
     let label = &doc.label;
     let visible: Vec<&Element> = doc.elements().filter(|e| !e.hidden).collect();
     let model = doc_model(ctx, doc);
+    // A label fitted to its content (ADR-0050) may be as long as its `max_mm`.
+    let length_mm = label.active_fit().map_or(label.height_mm, |f| f.max_mm);
 
     if o.margin_mm > 0.0 {
         let m = o.margin_mm;
         for e in &visible {
             let (x0, y0, x1, y1) = rotated_bounds(e);
-            let inside_label = x0 >= -EPS
-                && y0 >= -EPS
-                && x1 <= label.width_mm + EPS
-                && y1 <= label.height_mm + EPS;
+            let inside_label =
+                x0 >= -EPS && y0 >= -EPS && x1 <= label.width_mm + EPS && y1 <= length_mm + EPS;
             if inside_label
                 && (x0 < m - EPS
                     || y0 < m - EPS
                     || x1 > label.width_mm - m + EPS
-                    || y1 > label.height_mm - m + EPS)
+                    || y1 > length_mm - m + EPS)
             {
                 issues.push(CheckIssue::new(
                     "in_margin",
@@ -442,7 +454,7 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
 
     for e in doc.elements().filter(|e| !e.hidden) {
         let (x0, y0, x1, y1) = rotated_bounds(e);
-        if x0 < -EPS || y0 < -EPS || x1 > label.width_mm + EPS || y1 > label.height_mm + EPS {
+        if x0 < -EPS || y0 < -EPS || x1 > label.width_mm + EPS || y1 > length_mm + EPS {
             issues.push(CheckIssue::new(
                 "out_of_bounds",
                 Severity::Warning,
@@ -452,7 +464,7 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
                     e.kind.type_name(),
                     e.id.0,
                     label.width_mm,
-                    label.height_mm
+                    length_mm
                 ),
                 "move or resize it inside the label (element.move / element.resize)",
             ));
@@ -513,8 +525,23 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
     let mut pages = Vec::new();
     for page in 0..doc.pages.len() {
         let opts = super::render_options(doc, dpi, page);
-        match renderer.render(doc, &opts) {
-            Ok(out) => pages.push(out),
+        match crate::fit::render_label(&*renderer, doc, &opts, false, 0) {
+            Ok(label) => {
+                if let Some(fit) = label.fit.filter(|f| f.cut) {
+                    issues.push(CheckIssue::new(
+                        "length_cut",
+                        Severity::Warning,
+                        None,
+                        format!(
+                            "the content of page {page} and its margin need more than the \
+                             longest fitted label of {} mm; the label is cut off there",
+                            fit.length_mm
+                        ),
+                        "raise fit_max_mm with doc.set_label, or shorten the content",
+                    ));
+                }
+                pages.push(label.out);
+            }
             Err(e) => issues.push(CheckIssue::new(
                 "render_failed",
                 Severity::Error,
@@ -806,7 +833,8 @@ impl Command for DocCheck {
              paper_mismatch (the printer's RFID paper: size when the barcode is linked in the paper library, else media), binding_missing, binding_empty, \
              nothing_drawn (rect or ellipse without stroke and fill), render_failed, text_overflow, text_shrunk (< 5 pt is a warning), encode_failed, \
              module_too_narrow (< 2 dots), quiet_zone, code_unreadable (render, decode, \
-             compare), bad_asset, font_fallback, low_contrast. Returns {ok, dpi, \
+             compare), bad_asset, font_fallback, low_contrast, length_cut (a label with \
+             fit_length needs more than fit_max_mm). Returns {ok, dpi, \
              issues:[{rule, severity, element_id?, message, hint}]}; ok is false when any issue \
              has severity error.",
         )

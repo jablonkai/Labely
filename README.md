@@ -16,6 +16,8 @@ server for AI agents, and Android and iOS apps.
   and lower case, lines dropped when empty, and elements hidden when their data is empty.
 - Variables asked for at print time: the print dialog shows a field for each, and the value
   is used for that print only (`--var name=value` on the command line).
+- Labels on a continuous roll as long as their content: each label of a merge is fed at its
+  own length, between a shortest and a longest length, with a margin after the content.
 - Print queue and history, multiple printers, copies (also per record, from a column),
   density, offset, mirror, 180° rotation and cut options for printers with a cutter.
 - A check before printing that reports printing problems.

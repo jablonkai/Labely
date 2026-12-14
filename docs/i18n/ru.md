@@ -65,6 +65,7 @@ Russian needs the CLDR categories `one`, `few`, `many` and `other` everywhere En
 | battery | батарея | firmware | прошивка |
 | spreadsheet | таблица | sheet | лист |
 | settings / appearance | настройки / оформление | scan (printers / codes) | искать, поиск / сканировать |
+| margin (blank space) | отступ | length (of a label) | длина |
 
 Product names, units and codes (Labely, Bluetooth, Wi-Fi, QR, EAN, BLE, RFID, PDF, CSV, PNG,
 MCP, mm, pt, dpi, MB) stay as they are, as do keyboard keys (Enter, Shift) and command ids.

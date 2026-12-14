@@ -104,6 +104,35 @@ struct FeatureTests {
         #expect(ed.selected?.ecc == "H" && app.message == nil)
     }
 
+    /// Issue #214: the label settings fit the length to the content on continuous paper.
+    @Test func labelLengthFollowsTheContentOnContinuousPaper() async throws {
+        let ed = try await editor()
+        #expect(ed.doc?.label.fit == nil)
+        await ed.addRect().value
+        let fixed = try await app.engine.preview(dpi: 203, docId: ed.docId, record: nil)
+        // Die-cut labels have a fixed length: the engine refuses, and nothing changes.
+        await ed.setLabelProps(["fit_length": true]).value
+        #expect(ed.doc?.label.fit == nil)
+        app.message = nil
+        await ed.setLabelProps(["media": "continuous", "fit_length": true]).value
+        #expect(ed.doc?.label.fit == FitLength(minMm: 10, maxMm: 300, marginMm: 2))
+        await ed.setLabelProps(["fit_max_mm": 120.0]).value
+        await ed.setLabelProps(["fit_margin_mm": 0.0]).value
+        #expect(ed.doc?.label.fit == FitLength(minMm: 10, maxMm: 120, marginMm: 0))
+        // The design keeps its length; only what is printed follows the content.
+        let designed = try #require(ed.doc?.label.heightMm)
+        let fitted = try await app.engine.preview(dpi: 203, docId: ed.docId, record: nil)
+        #expect(fitted.width == fixed.width && fitted.height < fixed.height)
+        #expect(ed.doc?.label.heightMm == designed && app.message == nil)
+        // The canvas draws the design, the print sheet the label at its own length.
+        #expect(ed.preview?.height == fixed.height && ed.printed?.height == fitted.height)
+        // Gap paper keeps the setting and ignores it.
+        await ed.setLabelProps(["media": "gap"]).value
+        #expect(ed.doc?.label.fit != nil && ed.doc?.label.fitsLength == false && ed.printed == nil)
+        await ed.setLabelProps(["media": "continuous", "fit_length": false]).value
+        #expect(ed.doc?.label.fit == nil && ed.printed == nil)
+    }
+
     @Test func labelSettingsCheckAndSaveACopy() async throws {
         let ed = try await editor()
         await ed.setLabelProps(["name": "Shelf", "corner_radius_mm": 2.0, "density": 4]).value

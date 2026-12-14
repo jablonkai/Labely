@@ -52,5 +52,6 @@ plural form.
 | canvas | Arbeitsfläche | mirror copy | Spiegelkopie |
 | agent / assistant | Agent / Assistent | spreadsheet | Tabelle |
 | loaded (paper) | eingelegt | check (label) | Prüfung / prüfen |
+| margin (blank space) | Rand | length (of a label) | Länge |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, MCP, mm, dpi) stay as they are.

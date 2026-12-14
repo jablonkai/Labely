@@ -48,5 +48,6 @@ branch and the `*[other]` default in Fluent.
 | mirror copy | spiegelkopie | offset | verschuiving |
 | icon (element) | symbool | border | rand |
 | agents / assistants | agents / assistenten | appearance | weergave |
+| margin (blank space) | marge | length (of a label) | lengte |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, mm, dpi) stay as they are.

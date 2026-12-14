@@ -203,6 +203,65 @@ fn prints_over_native_ble() {
     run(&e, "device.disconnect", json!({"address": "ble:AA:BB"}));
 }
 
+/// A continuous label fitted to its content (ADR-0050): the driver sends each record's page
+/// at its own length, the one the preview shows.
+#[test]
+fn fitted_lengths_reach_the_printer() {
+    let dir = tempfile::tempdir().unwrap();
+    let ble = Arc::new(ShellBle::default());
+    let e = engine(Some(ble.clone()), dir.path());
+    run(
+        &e,
+        "doc.new",
+        json!({"width_mm": 20, "height_mm": 40, "media": "continuous", "printer_model": "niimbot.b21_pro"}),
+    );
+    run(
+        &e,
+        "data.attach_csv",
+        json!({"text": "name;note\nAda;fragile\nBob;\n"}),
+    );
+    run(
+        &e,
+        "element.add_text",
+        json!({"x_mm": 1, "y_mm": 1, "width_mm": 18, "height_mm": 6, "text": "{{name}}"}),
+    );
+    let note = run(
+        &e,
+        "element.add_text",
+        json!({"x_mm": 1, "y_mm": 20, "width_mm": 18, "height_mm": 6, "text": "{{note}}"}),
+    );
+    run(
+        &e,
+        "element.set_props",
+        json!({"id": note["id"], "props": {"hide_when_empty": true}}),
+    );
+    let fixed = run(&e, "render.preview", json!({"record": 2}))["height_dots"].clone();
+    run(&e, "doc.set_label", json!({"fit_length": true}));
+    let rows: Vec<u64> = [1, 2]
+        .iter()
+        .map(|r| {
+            run(&e, "render.preview", json!({"record": r}))["height_dots"]
+                .as_u64()
+                .unwrap()
+        })
+        .collect();
+    assert!(
+        rows[1] < rows[0] && rows[0] < fixed.as_u64().unwrap(),
+        "{rows:?} {fixed}"
+    );
+
+    run(&e, "device.scan", json!({"timeout_ms": 50}));
+    run(&e, "device.connect", json!({"address": "ble:AA:BB"}));
+    let job = run(&e, "print.submit", json!({"address": "ble:AA:BB"}));
+    assert_eq!(job["state"], "done", "{job}");
+    let sims = ble.sims.lock().unwrap();
+    let log = sims[0].log();
+    let sent: Vec<u64> = log.pages.iter().map(|p| u64::from(p.0.height())).collect();
+    assert_eq!(sent, rows);
+    drop(sims);
+    run(&e, "device.disconnect", json!({"address": "ble:AA:BB"}));
+}
+
 /// Edits and renders on another thread are served while a scan or a connect is in flight,
 /// and two connects to one address open one link.
 #[test]

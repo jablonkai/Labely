@@ -53,5 +53,6 @@ English puts a bare `{ $count }` before a noun, use a selector or a `noun: { $co
 | density (darkness) | gęstość druku, zaczernienie | dithering | rozpraszanie |
 | canvas | obszar roboczy | agent / assistant | agent / asystent |
 | tap (iOS) | stuknij | tap / click (Android, studio) | kliknij |
+| margin (blank space) | margines | length (of a label) | długość |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, MCP, mm, dpi) stay as they are.

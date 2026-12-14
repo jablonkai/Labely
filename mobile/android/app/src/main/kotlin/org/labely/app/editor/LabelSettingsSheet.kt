@@ -99,6 +99,16 @@ fun LabelSettingsSheet(ed: EditorState, onPaper: () -> Unit, onCheck: () -> Unit
         Group {
             MenuRow(stringResource(R.string.paper_type), mediaName(l.media), MEDIA.map { it to mediaName(it) }) { if (it != l.media) ed.setLabelProps("media" to it) }
             RowDivider()
+            // A continuous roll has no label edge, so the length can follow the content.
+            if (l.media == "continuous") {
+                SwitchRow(stringResource(R.string.label_fit_length), stringResource(R.string.label_fit_length_sub), l.fit != null) { ed.setLabelProps("fit_length" to it) }
+                RowDivider()
+                l.fit?.let { fit ->
+                    FitLengthRow(R.string.label_fit_min, fit.minMm) { if (it > 0) ed.setLabelProps("fit_min_mm" to it) }
+                    FitLengthRow(R.string.label_fit_max, fit.maxMm) { if (it > 0) ed.setLabelProps("fit_max_mm" to it) }
+                    FitLengthRow(R.string.label_fit_margin, fit.marginMm) { ed.setLabelProps("fit_margin_mm" to it.coerceAtLeast(0.0)) }
+                }
+            }
             ListRow(stringResource(R.string.orientation)) {
                 Segmented(listOf(stringResource(R.string.landscape), stringResource(R.string.portrait)), if (l.widthMm >= l.heightMm) 0 else 1) { i ->
                     if ((i == 0) != (l.widthMm >= l.heightMm)) ed.setLabel(l.heightMm, l.widthMm, l.media)
@@ -143,6 +153,16 @@ fun LabelSettingsSheet(ed: EditorState, onPaper: () -> Unit, onCheck: () -> Unit
 
         SecondaryButton(stringResource(R.string.check_label), onCheck, Modifier.fillMaxWidth(), Ic.Check)
     }
+}
+
+/** One length of the fitted label (shortest, longest, margin) with its field, and the divider after it. */
+@Composable
+private fun FitLengthRow(title: Int, valueMm: Double, onCommit: (Double) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(title), style = Type.bodyStrong, modifier = Modifier.weight(1f))
+        LengthField("", valueMm, onCommit, Modifier.weight(1f))
+    }
+    RowDivider()
 }
 
 /** Grid, grid step, snapping and rulers: view settings kept across documents. */

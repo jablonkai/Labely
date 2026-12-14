@@ -92,6 +92,8 @@ Element { id: ElementId(u64), name, frame{x_mm,y_mm,w_mm,h_mm,rotation_deg}, loc
           kind: Text|Barcode|Code2d|Image|Rect|Ellipse|Line|Table|Date|Serial|Icon|Border }
 Binding: any string property may be a template "{{column}}", "{{serial}}", "{{now:%Y-%m-%d}}";
          modifiers "{{qty:05}}", "{{name|default=x|upper|skipline}}" and Element.hide_when_empty (ADR-0049)
+Fitted length: LabelSpec.fit_length {min_mm, max_mm, margin_mm} on continuous media; preview, export and
+         print render each label through labely_core::fit at the length of its content (ADR-0050)
 ```
 
 - Units are mm (f64) everywhere in the model. Conversion to dots happens only in `labely-render`.
@@ -163,6 +165,7 @@ otherwise only the media type.
 - document dpi or width wider than the selected model's head
 - binding that references a missing data column, or an empty value in some record
 - image with low contrast after dithering
+- label fitted to its content that needs more than its longest length (ADR-0050)
 
 ## 4. Rendering (`labely-render`, ADR-0007)
 

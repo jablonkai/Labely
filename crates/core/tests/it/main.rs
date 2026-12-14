@@ -10,6 +10,7 @@ mod data;
 mod device;
 mod elements;
 mod file;
+mod fit;
 mod history;
 mod jobs;
 mod lazy_print;

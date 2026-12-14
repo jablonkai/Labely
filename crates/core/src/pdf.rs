@@ -54,7 +54,18 @@ fn text_string(s: &str) -> String {
 
 /// Write a PDF with one `width_mm` × `height_mm` page per bitmap.
 pub fn write_pdf(pages: &[Bitmap1], width_mm: f64, height_mm: f64, title: &str) -> Vec<u8> {
-    let (pw, ph) = (width_mm * PT_PER_MM, height_mm * PT_PER_MM);
+    write_pdf_lengths(pages, width_mm, |_| height_mm, title)
+}
+
+/// As [`write_pdf`], with the height of each page from `height_mm(index)`: labels whose
+/// length is fitted to their content differ in length (ADR-0050).
+pub fn write_pdf_lengths(
+    pages: &[Bitmap1],
+    width_mm: f64,
+    height_mm: impl Fn(usize) -> f64,
+    title: &str,
+) -> Vec<u8> {
+    let pw = width_mm * PT_PER_MM;
     let mut out: Vec<u8> = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut offsets: Vec<usize> = Vec::new();
     // Objects: 1 catalog, 2 pages, 3 info, then (page, content, image) per bitmap.
@@ -86,6 +97,7 @@ pub fn write_pdf(pages: &[Bitmap1], width_mm: f64, height_mm: f64, title: &str) 
     );
     for (i, b) in pages.iter().enumerate() {
         let (content_id, image_id) = (page_id(i) + 1, page_id(i) + 2);
+        let ph = height_mm(i) * PT_PER_MM;
         obj(
             &mut out,
             &mut offsets,
@@ -171,6 +183,18 @@ mod tests {
             assert_eq!(decode(&enc), input);
         }
         assert!(run_length(&[0; 1000]).len() < 20);
+    }
+
+    #[test]
+    fn pages_of_their_own_length() {
+        let pages = [Bitmap1::new(16, 8), Bitmap1::new(16, 4)];
+        let pdf = write_pdf_lengths(&pages, 50.0, |i| [30.0, 15.0][i], "t");
+        let s = String::from_utf8_lossy(&pdf);
+        assert!(s.contains("/MediaBox [0 0 141.732 85.039]"));
+        assert!(s.contains("/MediaBox [0 0 141.732 42.520]"));
+        assert_eq!(write_pdf(&pages, 50.0, 30.0, "t"), {
+            write_pdf_lengths(&pages, 50.0, |_| 30.0, "t")
+        });
     }
 
     #[test]

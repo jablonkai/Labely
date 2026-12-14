@@ -356,6 +356,32 @@ struct LabelSettingsSheet: View {
                     ed.setLabel(widthMm: w, heightMm: h, media: media)
                 }
 
+                // A continuous roll has no label edge, so the length can follow the content.
+                if doc.label.media == "continuous" {
+                    ListGroup {
+                        SwitchRow(title: L("label_fit_length"), subtitle: L("label_fit_length_sub"), isOn: doc.label.fit != nil) {
+                            ed.setLabelProps(["fit_length": JSON($0)])
+                        }
+                        if let fit = doc.label.fit {
+                            RowDivider()
+                            ListRow(title: L("label_fit_min")) {
+                                NumberField(label: "", value: fit.minMm, signed: false) { if $0 > 0 { ed.setLabelProps(["fit_min_mm": JSON($0)]) } }
+                                    .frame(width: 120)
+                            }
+                            RowDivider()
+                            ListRow(title: L("label_fit_max")) {
+                                NumberField(label: "", value: fit.maxMm, signed: false) { if $0 > 0 { ed.setLabelProps(["fit_max_mm": JSON($0)]) } }
+                                    .frame(width: 120)
+                            }
+                            RowDivider()
+                            ListRow(title: L("label_fit_margin")) {
+                                NumberField(label: "", value: fit.marginMm) { ed.setLabelProps(["fit_margin_mm": JSON(max($0, 0))]) }
+                                    .frame(width: 120)
+                            }
+                        }
+                    }
+                }
+
                 ListGroup {
                     ListRow(title: L("papers"), subtitle: L("papers_sub"), action: onPapers) {
                         IconTile(.label)

@@ -75,6 +75,12 @@ class EditorState(val app: AppState, val docId: String) {
         private set
     var preview by mutableStateOf<ImageBitmap?>(null)
         private set
+    /**
+     * The label as it is printed when its length follows the content (`fit_length`): the print
+     * sheet shows it. Null when the length is fixed; [preview] is then what is printed.
+     */
+    var printed by mutableStateOf<ImageBitmap?>(null)
+        private set
     /** The selected elements, in z-order. A group is selected as a whole. */
     var selection by mutableStateOf<List<Long>>(emptyList())
         private set
@@ -162,18 +168,29 @@ class EditorState(val app: AppState, val docId: String) {
         data = if (page.attached) DataInfo(page.origin, page.columns, page.rowCount) else null
         rows = page.rows
         record = record.coerceIn(1, page.rowCount.coerceAtLeast(1))
-        preview = render()
+        draw(d.label)
         doc = d
         val left = selection.filter { id -> d.elements.any { it.id == id } }
         if (left != selection) select(left)
     }
 
+    /**
+     * Draw [preview] at the length of the design, which the canvas lays the elements out on, and
+     * [printed] when the length of [label] follows its content.
+     */
+    private suspend fun draw(label: org.labely.app.engine.Label? = doc?.label) {
+        val design = render(fitted = false)
+        val fitted = if (label?.fitsLength == true) render(fitted = true) else null
+        preview = design
+        printed = fitted
+    }
+
     /** The print raster; with data, of the previewed record, and with the print sheet's [answers]. */
-    private suspend fun render(): ImageBitmap {
+    private suspend fun render(fitted: Boolean): ImageBitmap {
         val variables = jobVariables()
         return when {
-            variables.isNotEmpty() -> engine.preview(PREVIEW_DPI, docId, record.takeIf { recordCount > 0 }, variables)
-            recordCount > 0 -> engine.preview(PREVIEW_DPI, docId, record)
+            variables.isNotEmpty() || recordCount > 0 || fitted ->
+                engine.preview(PREVIEW_DPI, docId, record.takeIf { recordCount > 0 }, variables, fitted)
             else -> engine.render(PREVIEW_DPI, docId)
         }
     }
@@ -209,7 +226,7 @@ class EditorState(val app: AppState, val docId: String) {
 
     private fun renderAnswers(): Job {
         answerJob?.cancel()
-        return app.scope.launch { app.report { preview = render() } }.also { answerJob = it }
+        return app.scope.launch { app.report { draw() } }.also { answerJob = it }
     }
 
     /** Run a document command; with [select], the element it creates becomes the selection. */
@@ -569,7 +586,7 @@ class EditorState(val app: AppState, val docId: String) {
             val r = n.coerceIn(1, recordCount.coerceAtLeast(1))
             if (r != record) {
                 record = r
-                preview = render()
+                draw()
             }
         }
     }

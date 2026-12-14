@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::check_mm;
 use crate::command::{Command, CommandError, CommandMeta, Ctx};
-use crate::document::{Document, LabelSpec, MediaType};
+use crate::document::{Document, FitLength, LabelSpec, MediaType};
 use crate::file::{self, FileError};
 use crate::session::OpenDoc;
 
@@ -46,6 +46,22 @@ pub(crate) fn validate_label(l: &LabelSpec) -> Result<(), CommandError> {
         return Err(CommandError::bad_params("`corner_radius_mm` must be >= 0")
             .with_param("corner_radius_mm"));
     }
+    if let Some(f) = &l.fit_length {
+        check_mm("fit_min_mm", f.min_mm, true)?;
+        check_mm("fit_max_mm", f.max_mm, true)?;
+        check_mm("fit_margin_mm", f.margin_mm, false)?;
+        if f.margin_mm < 0.0 {
+            return Err(CommandError::bad_params("`fit_margin_mm` must be >= 0")
+                .with_param("fit_margin_mm"));
+        }
+        if f.min_mm > f.max_mm {
+            return Err(CommandError::bad_params(format!(
+                "`fit_min_mm` ({}) must not be above `fit_max_mm` ({})",
+                f.min_mm, f.max_mm
+            ))
+            .with_param("fit_min_mm"));
+        }
+    }
     Ok(())
 }
 
@@ -74,6 +90,7 @@ impl Command for DocNew {
             media: p.media.unwrap_or_default(),
             printer_model: p.printer_model.filter(|s| !s.is_empty()),
             density: p.density,
+            fit_length: None,
         };
         validate_label(&label)?;
         let doc = Document::new(p.name.unwrap_or_else(|| "Untitled".to_owned()), label);
@@ -370,6 +387,20 @@ pub struct SetLabelParams {
     /// Print density; 0 clears it (model default).
     #[serde(default)]
     pub density: Option<u8>,
+    /// Fit the length to the content of each label: true switches it on, false off. Only
+    /// for `continuous` media. The label then ends `fit_margin_mm` after its last printed
+    /// dot, per record, and `height_mm` is the length of the design only.
+    #[serde(default)]
+    pub fit_length: Option<bool>,
+    /// Shortest fitted label, mm (default 10).
+    #[serde(default)]
+    pub fit_min_mm: Option<f64>,
+    /// Longest fitted label, mm (default 300); content after it is cut off.
+    #[serde(default)]
+    pub fit_max_mm: Option<f64>,
+    /// Blank feed after the last printed dot of a fitted label, mm (default 2).
+    #[serde(default)]
+    pub fit_margin_mm: Option<f64>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -390,7 +421,11 @@ impl Command for DocSetLabel {
         CommandMeta::edit(
             "Label settings",
             "Change label stock settings; only the given fields change. Sizes in mm. \
-             printer_model \"\" and density 0 clear those fields.",
+             printer_model \"\" and density 0 clear those fields. fit_length: true makes a \
+             `continuous` label as long as its content, per record: it ends fit_margin_mm \
+             (default 2) after the last printed dot, between fit_min_mm (default 10) and \
+             fit_max_mm (default 300). Preview, export and print use the fitted length; \
+             height_mm stays the length of the design.",
         )
     }
 
@@ -414,6 +449,39 @@ impl Command for DocSetLabel {
         }
         if let Some(v) = p.density {
             l.density = (v != 0).then_some(v);
+        }
+        if p.fit_length == Some(false) {
+            l.fit_length = None;
+        }
+        let fit_given = [
+            ("fit_min_mm", p.fit_min_mm),
+            ("fit_max_mm", p.fit_max_mm),
+            ("fit_margin_mm", p.fit_margin_mm),
+        ];
+        if p.fit_length == Some(true) || (p.fit_length.is_none() && l.fit_length.is_some()) {
+            if p.fit_length == Some(true) && l.media != MediaType::Continuous {
+                return Err(CommandError::bad_params(
+                    "the length can only be fitted to the content on continuous media",
+                )
+                .with_param("fit_length")
+                .with_hint("pass media: \"continuous\" too, or leave fit_length out"));
+            }
+            let f = l.fit_length.get_or_insert_with(FitLength::default);
+            if let Some(v) = p.fit_min_mm {
+                f.min_mm = v;
+            }
+            if let Some(v) = p.fit_max_mm {
+                f.max_mm = v;
+            }
+            if let Some(v) = p.fit_margin_mm {
+                f.margin_mm = v;
+            }
+        } else if let Some((name, _)) = fit_given.iter().find(|(_, v)| v.is_some()) {
+            return Err(CommandError::bad_params(format!(
+                "`{name}` needs the length fit switched on"
+            ))
+            .with_param(*name)
+            .with_hint("pass fit_length: true in the same call"));
         }
         validate_label(l)?;
         let label = l.clone();

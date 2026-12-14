@@ -41,7 +41,20 @@ data class Label(
     val printerModel: String?,
     val density: Int?,
     val cornerRadiusMm: Double = 0.0,
-)
+    /** The length follows the content on continuous paper (`fit_length`); null when it is fixed. */
+    val fit: FitLength? = null,
+) {
+    /** Whether each label is printed as long as its content: the fit is set and the paper is continuous. */
+    val fitsLength: Boolean get() = fit != null && media == "continuous"
+}
+
+/** How a continuous label follows its content: between [minMm] and [maxMm], [marginMm] after the last printed dot. */
+data class FitLength(val minMm: Double, val maxMm: Double, val marginMm: Double) {
+    companion object {
+        fun from(o: JSONObject?): FitLength? =
+            o?.let { FitLength(it.optDouble("min_mm"), it.optDouble("max_mm"), it.optDouble("margin_mm", 0.0)) }
+    }
+}
 
 /** A serial counter of the document: `prefix + pad(start + step × n, digits) + suffix`. */
 data class Serial(val name: String, val start: Long, val step: Long, val digits: Int, val prefix: String, val suffix: String) {
@@ -182,6 +195,7 @@ data class Doc(
                     printerModel = l.optString("printer_model").ifEmpty { null },
                     density = if (l.has("density") && !l.isNull("density")) l.getInt("density") else null,
                     cornerRadiusMm = l.optDouble("corner_radius_mm", 0.0),
+                    fit = FitLength.from(l.optJSONObject("fit_length")),
                 ),
                 variables = variables,
                 asked = AskedVariable.list(d.optJSONObject("ask_at_print"), variables),

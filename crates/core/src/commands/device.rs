@@ -665,11 +665,11 @@ impl JobPages {
             page,
             values: super::binding_values_at(doc, row, n, Some(self.now)),
         };
-        let rendered = if self.grayscale {
-            self.renderer.render_with_preview(doc, &opts)
-        } else {
-            self.renderer.render(doc, &opts).map(|o| (o, None))
-        };
+        // A label fitted to its content (ADR-0050) comes at its own length, with room for a
+        // print moved down: the driver feeds as many rows as the page has.
+        let after = u32::try_from(self.transform.dy).unwrap_or(0);
+        let rendered = crate::fit::render_label(&*self.renderer, doc, &opts, self.grayscale, after)
+            .map(|r| (r.out, r.gray));
         let (out, preview) = rendered.map_err(|e| {
             let at = match row {
                 Some(r) => format!(" of record {}", r + 1),
@@ -933,7 +933,9 @@ impl Command for PrintSubmit {
              dithered dots, on models with `gray`. cut picks the cut after each label from \
              the model's `cut` list. Elements whose color is red print red on \
              models with `red` and black on the others. `variables` gives variable \
-             values for this job only, without changing the document. Run doc.check first.",
+             values for this job only, without changing the document. A label with \
+             fit_length (doc.set_label) is fed at the length fitted to each record. Run \
+             doc.check first.",
         )
         .needs_print()
         .detached()

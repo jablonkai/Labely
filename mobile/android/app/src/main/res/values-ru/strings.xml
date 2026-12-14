@@ -173,6 +173,11 @@
     <string name="width">Ширина</string>
     <string name="height">Высота</string>
     <string name="paper_type">Тип бумаги</string>
+    <string name="label_fit_length">Подгонять длину под содержимое</string>
+    <string name="label_fit_length_sub">Длина каждой этикетки равна длине содержимого</string>
+    <string name="label_fit_min">Самая короткая этикетка</string>
+    <string name="label_fit_max">Самая длинная этикетка</string>
+    <string name="label_fit_margin">Отступ после содержимого</string>
     <string name="orientation">Ориентация</string>
     <string name="landscape">Альбомная</string>
     <string name="portrait">Книжная</string>

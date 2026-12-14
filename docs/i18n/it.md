@@ -49,6 +49,7 @@ selector, Android `<plurals>` and xcstrings `variations.plural` lists all three,
 | print job / queue | lavoro di stampa / coda | finding (check) | segnalazione |
 | snap / grid | aggancio / griglia | border (element) | cornice |
 | agent (MCP) / assistant | agente / assistente | lid | coperchio |
+| margin (blank space) | margine | length (of a label) | lunghezza |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, mm, dpi, MCP) stay as they
 are.
