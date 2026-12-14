@@ -103,6 +103,8 @@ public struct Doc: Sendable, Equatable {
     public let elements: [Element]
     /// `{{name}}` variables of the document.
     public var variables: [String: String] = [:]
+    /// The variables asked for at print time (`ask_at_print`), by name.
+    public var asked: [AskedVariable] = []
     /// The embedded image assets by key, as `element.paste` takes them.
     public var assets: [String: JSON] = [:]
 
@@ -113,6 +115,7 @@ public struct Doc: Sendable, Equatable {
         let page = d["pages"]?.objects.first
         let path = r["path"]?.string
         let model = l["printer_model"]?.string
+        let variables = (d["variables"]?.object ?? [:]).compactMapValues(\.string)
         return Doc(
             docId: docId,
             name: d["name"]?.string ?? "",
@@ -129,9 +132,34 @@ public struct Doc: Sendable, Equatable {
                 cornerRadiusMm: l["corner_radius_mm"]?.double ?? 0
             ),
             elements: (page?["elements"]?.objects ?? []).compactMap(Element.from),
-            variables: (d["variables"]?.object ?? [:]).compactMapValues(\.string),
+            variables: variables,
+            asked: AskedVariable.list(d["ask_at_print"]?.object ?? [:], variables),
             assets: d["assets"]?.object ?? [:]
         )
+    }
+}
+
+/// A variable the print sheet asks for: the `label` of its field and the document's `value`
+/// as the default.
+public struct AskedVariable: Sendable, Equatable {
+    public let name: String
+    public let label: String
+    public let value: String
+
+    public init(name: String, label: String, value: String) {
+        self.name = name
+        self.label = label
+        self.value = value
+    }
+
+    /// The document's `ask_at_print` map; a name without a variable is left out, as the engine
+    /// does.
+    static func list(_ ask: [String: JSON], _ variables: [String: String]) -> [AskedVariable] {
+        ask.keys.sorted().compactMap { name in
+            guard let value = variables[name] else { return nil }
+            let label = ask[name]?["label"]?.string ?? ""
+            return AskedVariable(name: name, label: label.isEmpty ? name : label, value: value)
+        }
     }
 }
 

@@ -19,6 +19,7 @@ pub mod template;
 pub mod variable;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::command::{CommandError, Ctx};
 use crate::document::Document;
@@ -37,10 +38,78 @@ pub(crate) fn doc_model(ctx: &Ctx<'_>, doc: &Document) -> Option<ModelInfo> {
         .find(|m| m.id == id)
 }
 
+/// The document a print, export or preview job renders: `doc` with the job's `variables`
+/// laid over its own (issue #212). The open document is not touched, so the values of a
+/// job never reach the undo history or the saved file.
+pub(crate) fn job_doc(
+    ctx: &mut Ctx<'_>,
+    doc: Arc<Document>,
+    variables: BTreeMap<String, String>,
+) -> Result<Arc<Document>, CommandError> {
+    if variables.is_empty() {
+        return Ok(doc);
+    }
+    let bound = bound_names(&doc);
+    let mut unused = Vec::new();
+    for name in variables.keys() {
+        if name.trim().is_empty()
+            || name.trim() != name
+            || name.contains("{{")
+            || name.contains("}}")
+        {
+            return Err(CommandError::bad_params(format!(
+                "variable name `{name}` must be non-empty, trimmed and contain no braces"
+            ))
+            .with_param("variables"));
+        }
+        if !doc.variables.contains_key(name)
+            && name != crate::datetime::CLOCK_VARIABLE
+            && !bound.contains(name)
+        {
+            unused.push(format!("`{name}`"));
+        }
+    }
+    if !unused.is_empty() {
+        ctx.warn(format!(
+            "{} in `variables` is no variable of the document and no element uses it",
+            unused.join(", ")
+        ));
+    }
+    let mut job = Document::clone(&doc);
+    job.variables.extend(variables);
+    Ok(Arc::new(job))
+}
+
 /// Binding values for the label at job position `n` (0-based) showing data row `row`
 /// (0-based). Data columns win over serials, serials over variables.
 pub fn binding_values(doc: &Document, row: Option<usize>, n: u64) -> BTreeMap<String, String> {
     binding_values_at(doc, row, n, None)
+}
+
+/// [`binding_values`] with a job's `variables` laid over the document's, as `print.submit`,
+/// `export.*` and `render.preview` fill them for their `variables` param. For a frontend
+/// that renders its own print preview.
+pub fn binding_values_with(
+    doc: &Document,
+    row: Option<usize>,
+    n: u64,
+    variables: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let now = variables
+        .get(crate::datetime::CLOCK_VARIABLE)
+        .and_then(|v| crate::datetime::parse_clock(v));
+    let mut values = binding_values_at(doc, row, n, now);
+    let columns = doc.data.as_ref().filter(|_| row.is_some());
+    for (name, value) in variables {
+        // Variables stay below the data columns, the serials and the date bindings.
+        if !doc.serials.contains_key(name)
+            && !columns.is_some_and(|d| d.columns.contains(name))
+            && !crate::datetime::is_date_binding(name)
+        {
+            values.insert(name.clone(), value.clone());
+        }
+    }
+    values
 }
 
 /// [`binding_values`] with the date bindings taken at `now` instead of the document's clock,

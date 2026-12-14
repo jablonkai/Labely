@@ -186,6 +186,49 @@ struct FeatureTests {
         #expect(!app.papers.contains(where: \.custom) && app.message == nil)
     }
 
+    /// Issue #212: the answers of the print sheet are job parameters, not document edits.
+    @Test func askedVariablesGoToThePreviewAndTheJobOnly() async throws {
+        await app.start().value
+        await app.connect(AppState.simAddress, name: "Sim").value
+        let ed = try await editor(40, 12)
+        await ed.addText("{{lot}}").value
+        await ed.exec("variable.set", ["name": "lot", "value": "A", "ask_at_print": true, "prompt": "Lot number"]).value
+        await ed.exec("variable.set", ["name": "who", "value": "", "ask_at_print": true]).value
+        await ed.setVariable("plain", "x").value
+        #expect(ed.doc?.asked == [
+            AskedVariable(name: "lot", label: "Lot number", value: "A"),
+            AskedVariable(name: "who", label: "who", value: ""),
+        ])
+        func png(_ variables: [String: String]) async throws -> String? {
+            try await app.engine.call("render.preview", [
+                "doc_id": JSON(ed.docId), "variables": .object(variables.mapValues { JSON($0) }),
+            ])["png_base64"]?.string
+        }
+        let own = try await png([:])
+        let before = try #require(ed.doc)
+
+        await ed.answer("lot", "L-42").value
+        // Only what the document asks for goes into the job.
+        await ed.answer("plain", "y").value
+        #expect(ed.jobVariables == ["lot": "L-42"])
+        #expect(try await png(ed.jobVariables) != own)
+
+        var o = PrintOptions()
+        o.variables = ed.jobVariables
+        await ed.print(o)?.value
+        #expect(ed.progress?.state == "done" && app.message == nil)
+
+        await ed.clearAnswers().value
+        try await ed.refresh()
+        #expect(ed.jobVariables.isEmpty)
+        #expect(ed.doc?.variables == before.variables)
+        #expect(ed.doc?.canUndo == before.canUndo)
+        // The label is saved after every change: its file has the flag and not the answer.
+        let file = try String(contentsOfFile: try #require(ed.doc?.path), encoding: .utf8)
+        #expect(file.contains("\"ask_at_print\"") && !file.contains("L-42"))
+        #expect(try await png([:]) == own)
+    }
+
     @Test func printsRangesWithOptionsAndKeepsTheQueueAndHistory() async throws {
         await app.start().value
         await app.connect(AppState.simAddress, name: "Sim").value

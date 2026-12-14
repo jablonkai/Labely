@@ -33,6 +33,8 @@ public struct PrintOptions: Sendable, Equatable {
     /// Cut after each label, from the model's `cuts` or `none`; nil leaves the printer to
     /// its default.
     public var cut: String?
+    /// Values of the variables asked at print time, for this job only.
+    public var variables: [String: String] = [:]
 
     public init() {}
 }
@@ -57,6 +59,10 @@ public final class EditorState: Identifiable {
     public internal(set) var data: DataInfo?
     /// The previewed record, 1-based.
     public internal(set) var record = 1
+    /// What the print sheet holds for the variables the document asks for, by name. Job
+    /// parameters: they go to the preview and to `print.submit`, never into the document.
+    public private(set) var answers: [String: String] = [:]
+    @ObservationIgnored private var answerTask: Task<Void, Never>?
     /// The rows loaded so far, from record 1; `loadMoreRows` pages the rest in.
     public internal(set) var rows: [[String]] = []
     /// File name of CSV attached as text this session: the engine keeps no origin for it.
@@ -118,11 +124,54 @@ public final class EditorState: Identifiable {
     }
 
     /// The print raster: of the previewed record when data is attached, else of the label.
+    /// With the print sheet's `answers`, the raster a print with them gives.
     func render() async throws -> CGImage {
-        if let data, data.rowCount > 0 {
+        let hasData = (data?.rowCount ?? 0) > 0
+        let variables = jobVariables
+        if !variables.isEmpty {
+            return try await engine.preview(dpi: Self.previewDpi, docId: docId, record: hasData ? record : nil, variables: variables)
+        }
+        if hasData {
             return try await engine.preview(dpi: Self.previewDpi, docId: docId, record: record)
         }
         return try await engine.render(dpi: Self.previewDpi, docId: docId)
+    }
+
+    // MARK: - Variables asked at print time
+
+    /// The `variables` of a print: the `answers` to what the document asks for now.
+    public var jobVariables: [String: String] {
+        let asked = Set((doc?.asked ?? []).map(\.name))
+        return answers.filter { asked.contains($0.key) }
+    }
+
+    /// Take `value` as the answer for the asked variable `name` and show it in the preview.
+    @discardableResult
+    public func answer(_ name: String, _ value: String) -> Task<Void, Never> {
+        answers[name] = value
+        return renderAnswers()
+    }
+
+    /// Drop the answers when the print sheet closes: the canvas shows the document's own
+    /// values again.
+    @discardableResult
+    public func clearAnswers() -> Task<Void, Never> {
+        guard !answers.isEmpty else { return Task {} }
+        answers = [:]
+        return renderAnswers()
+    }
+
+    private func renderAnswers() -> Task<Void, Never> {
+        answerTask?.cancel()
+        let shown = answers
+        let task = Task {
+            await app.report {
+                let image = try await render()
+                if answers == shown { preview = image }
+            }
+        }
+        answerTask = task
+        return task
     }
 
     /// Run a document command; with `select`, the element it creates becomes the selection.
@@ -295,6 +344,7 @@ public final class EditorState: Identifiable {
                         "mirror": o.mirror ? true : nil, "rotate_180": o.rotate180 ? true : nil,
                         "grayscale": o.grayscale ? true : nil,
                         "cut": JSON(o.cut),
+                        "variables": o.variables.isEmpty ? nil : .object(o.variables.mapValues { JSON($0) }),
                         "wait": false,
                     ])
                     guard let jobId = r["job_id"]?.idString else { return }

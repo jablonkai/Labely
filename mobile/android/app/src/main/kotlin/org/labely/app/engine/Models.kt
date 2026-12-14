@@ -131,6 +131,19 @@ data class Element(
     }
 }
 
+/** A variable the print sheet asks for: the [label] of its field and the document's [value] as the default. */
+data class AskedVariable(val name: String, val label: String, val value: String) {
+    companion object {
+        /** The document's `ask_at_print` map; a name without a variable is left out, as the engine does. */
+        fun list(ask: JSONObject?, variables: Map<String, String>): List<AskedVariable> =
+            ask?.keys()?.asSequence().orEmpty().sorted().mapNotNull { name ->
+                val value = variables[name] ?: return@mapNotNull null
+                val label = ask?.optJSONObject(name)?.optString("label").orEmpty()
+                AskedVariable(name, label.ifEmpty { name }, value)
+            }.toList()
+    }
+}
+
 /** `doc.get` result. Elements are bottom-first, as drawn. */
 data class Doc(
     val docId: String,
@@ -143,12 +156,15 @@ data class Doc(
     val elements: List<Element>,
     val variables: Map<String, String> = emptyMap(),
     val serials: List<Serial> = emptyList(),
+    /** The variables asked for at print time (`ask_at_print`), by name. */
+    val asked: List<AskedVariable> = emptyList(),
 ) {
     companion object {
         fun from(r: JSONObject): Doc {
             val d = r.getJSONObject("document")
             val l = d.getJSONObject("label")
             val page = d.optJSONArray("pages")?.optJSONObject(0)
+            val variables = d.optJSONObject("variables").let { v -> if (v == null) emptyMap() else v.keys().asSequence().associateWith { v.optString(it) } }
             return Doc(
                 docId = r.getString("doc_id"),
                 name = d.optString("name"),
@@ -164,7 +180,8 @@ data class Doc(
                     density = if (l.has("density") && !l.isNull("density")) l.getInt("density") else null,
                     cornerRadiusMm = l.optDouble("corner_radius_mm", 0.0),
                 ),
-                variables = d.optJSONObject("variables").let { v -> if (v == null) emptyMap() else v.keys().asSequence().associateWith { v.optString(it) } },
+                variables = variables,
+                asked = AskedVariable.list(d.optJSONObject("ask_at_print"), variables),
                 serials = Serial.map(d.optJSONObject("serials")),
                 elements = page?.optJSONArray("elements").objects().map(Element::from),
             )

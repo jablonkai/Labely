@@ -165,6 +165,23 @@ pub fn record_values(doc: &Document, record: usize) -> std::collections::BTreeMa
     labely_core::commands::binding_values(doc, row, (record - 1) as u64)
 }
 
+/// [`record_values`] for the print raster: while the print dialog is open, with what its
+/// form holds for the variables asked at print time (issue #212).
+fn raster_values(app: &LabelyApp, doc: &Document) -> std::collections::BTreeMap<String, String> {
+    let variables = if app.ui.dialog == Some(crate::app::Dialog::Print) {
+        app.ui.print.job_variables(doc)
+    } else {
+        Default::default()
+    };
+    if variables.is_empty() {
+        return record_values(doc, app.ui.record);
+    }
+    let rows = doc.data.as_ref().map_or(0, |d| d.rows.len());
+    let record = app.ui.record.clamp(1, rows.max(1));
+    let row = (rows > 0).then(|| record - 1);
+    labely_core::commands::binding_values_with(doc, row, (record - 1) as u64, &variables)
+}
+
 /// Keep the cached 1-bit raster in step with the active document. Only the views that show
 /// the print raster call this (the preview window and the print dialog), so an edit does not
 /// pay for a render at printer resolution while neither is open.
@@ -182,7 +199,7 @@ pub(crate) fn raster_shown(app: &LabelyApp) -> bool {
 
 /// Keep the cached raster in step with the document.
 fn ensure_raster(app: &mut LabelyApp, ctx: &egui::Context, doc: &Arc<Document>) {
-    let values = record_values(doc, app.ui.record);
+    let values = raster_values(app, doc);
     if app
         .raster
         .as_ref()

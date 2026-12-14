@@ -25,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.labely.app.LabelyApplication
 import org.labely.app.SIM_ADDRESS
+import org.labely.app.engine.AskedVariable
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -291,6 +292,46 @@ class EditorStateTest {
         onMain { while (ed.progress?.finished != true) delay(10) }
         assertEquals("done", ed.progress!!.state)
         assertEquals(2, ed.progress!!.done)
+    }
+
+    /** Issue #212: the answers of the print sheet are job parameters, not document edits. */
+    @Test
+    fun askedVariablesGoToThePreviewAndTheJobOnly() {
+        val ed = editor()
+        onMain {
+            ed.addText("{{lot}}").join()
+            ed.exec("variable.set", "name" to "lot", "value" to "A", "ask_at_print" to true, "prompt" to "Lot number").join()
+            ed.exec("variable.set", "name" to "who", "value" to "", "ask_at_print" to true).join()
+            ed.setVariable("plain", "x").join()
+        }
+        assertEquals(listOf(AskedVariable("lot", "Lot number", "A"), AskedVariable("who", "who", "")), ed.doc!!.asked)
+        suspend fun png(variables: Map<String, String>?) =
+            app.engine.call("render.preview", "doc_id" to ed.docId, "variables" to variables?.let { org.json.JSONObject(it) }).getString("png_base64")
+        val own = onMain { png(null) }
+        val canUndo = ed.doc!!.canUndo
+        val variables = ed.doc!!.variables
+
+        val shown = ed.preview
+        onMain { ed.answer("lot", "L-42").join() }
+        assertNotSame(shown, ed.preview)
+        // Only what the document asks for goes into the job.
+        onMain { ed.answer("plain", "y").join() }
+        assertEquals(mapOf("lot" to "L-42"), ed.jobVariables())
+        assertTrue(onMain { png(ed.jobVariables()) } != own)
+
+        onMain { app.connectNow(SIM_ADDRESS) }
+        ed.print(PrintOptions(variables = ed.jobVariables()))
+        onMain { while (ed.progress?.finished != true) delay(10) }
+        assertEquals("done", ed.progress!!.state)
+
+        onMain {
+            ed.clearAnswers()?.join()
+            ed.refresh()
+        }
+        assertTrue(ed.jobVariables().isEmpty())
+        assertEquals(variables, ed.doc!!.variables)
+        assertEquals(canUndo, ed.doc!!.canUndo)
+        assertEquals(own, onMain { png(null) })
     }
 
     @Test

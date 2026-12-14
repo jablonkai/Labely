@@ -1,5 +1,7 @@
 //! `render.preview`, `doc.check`.
 
+use std::collections::BTreeMap;
+
 use base64::Engine;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -49,6 +51,11 @@ pub struct PreviewParams {
     /// Data record to show, 1-based (default 1). Serials take that record's position.
     #[serde(default)]
     pub record: Option<usize>,
+    /// Variable values for this job only, by name. They replace the document's values in
+    /// the bindings and leave the document as it is; meant for the variables marked
+    /// `ask_at_print` (see `variable.set`).
+    #[serde(default)]
+    pub variables: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -74,12 +81,14 @@ impl Command for RenderPreview {
             "Preview",
             "Render a page to the exact 1-bit print raster and return it as base64 PNG with its \
              size in dots. dpi defaults to the label's printer model (else 203). Bindings are \
-             filled from `record` (1-based, default 1), serials and variables.",
+             filled from `record` (1-based, default 1), serials and variables; `variables` \
+             gives variable values for this preview only.",
         )
     }
 
     fn run(ctx: &mut Ctx<'_>, p: PreviewParams) -> Result<PreviewOutput, CommandError> {
         let doc = ctx.doc_arc(p.doc_id.as_deref())?;
+        let doc = super::job_doc(ctx, doc, p.variables)?;
         let dpi = pick_dpi(ctx, &doc, p.dpi)?;
         let record = p.record.unwrap_or(1);
         let row = record_index(&doc, record)?;
@@ -377,13 +386,15 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
                     ),
                     "attach data, set it with variable.set or data.set_serial, or fix the name",
                 )),
-                Some(val) if val.is_empty() => issues.push(CheckIssue::new(
-                    "binding_empty",
-                    Severity::Info,
-                    Some(e.id),
-                    format!("variable `{name}` used by element {} is empty", e.id.0),
-                    "give it a value with variable.set",
-                )),
+                // A variable asked for at print time gets its value in the print form.
+                Some(val) if val.is_empty() && !doc.ask_at_print.contains_key(&name) => issues
+                    .push(CheckIssue::new(
+                        "binding_empty",
+                        Severity::Info,
+                        Some(e.id),
+                        format!("variable `{name}` used by element {} is empty", e.id.0),
+                        "give it a value with variable.set",
+                    )),
                 Some(_) => {}
             }
         }

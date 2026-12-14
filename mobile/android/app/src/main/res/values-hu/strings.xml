@@ -472,6 +472,8 @@
     <string name="paper_use_size">Méret használata</string>
     <string name="paste">Beillesztés</string>
     <string name="print_advanced">Speciális</string>
+    <string name="print_ask">Kitöltendő nyomtatás előtt</string>
+    <string name="print_ask_hint">Csak erre a nyomtatásra érvényes. A címke nem változik.</string>
     <string name="print_cancel">Nyomtatás megszakítása</string>
     <string name="print_count">Címkék</string>
     <string name="print_count_sub">A sorszámok címkénként lépnek</string>

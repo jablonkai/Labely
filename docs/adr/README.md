@@ -49,3 +49,4 @@
 | [0045](0045-mobile-background-printing.md) | Print jobs in the background on the phone | proposed |
 | [0046](0046-studio-autosave-and-crash-recovery.md) | Autosave and crash recovery in the studio | proposed |
 | [0047](0047-studio-quit-from-the-system-on-macos.md) | A quit from the system on macOS | proposed |
+| [0048](0048-variables-asked-at-print-time.md) | Variables asked at print time | proposed |

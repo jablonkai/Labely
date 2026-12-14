@@ -21,6 +21,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -98,8 +99,21 @@ fun PrintSheet(ed: EditorState, onDismiss: () -> Unit) {
     }
     val labels = copies * perCopy
     LaunchedEffect(printer?.address) { ed.check() }
+    // The answers are this sheet's: the canvas goes back to the document's values with it.
+    DisposableEffect(Unit) { onDispose { ed.clearAnswers() } }
 
     Sheet(stringResource(R.string.print), { ed.clearProgress(); onDismiss() }) {
+        if (doc.asked.isNotEmpty()) {
+            // The variables asked at print time, before the preview that shows them.
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.print_ask), style = Type.bodyStrong)
+                for (v in doc.asked) {
+                    Text(v.label, style = Type.caption.copy(color = Palette.muted))
+                    ContentField(ed.answers[v.name] ?: v.value, v.label, live = true) { ed.answer(v.name, it) }
+                }
+                Text(stringResource(R.string.print_ask_hint), style = Type.caption.copy(color = Palette.muted))
+            }
+        }
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.canvas).padding(24.dp), contentAlignment = Alignment.Center) {
             LabelImage(ed.preview, doc.label.widthMm, doc.label.heightMm, Modifier.fillMaxWidth(0.75f))
         }
@@ -250,6 +264,7 @@ fun PrintSheet(ed: EditorState, onDismiss: () -> Unit) {
                             grayscale = grayscale && model?.gray == true,
                             cut = cut?.takeIf { it == "none" || it in cuts },
                             total = labels,
+                            variables = ed.jobVariables(),
                         ),
                     )
                 },

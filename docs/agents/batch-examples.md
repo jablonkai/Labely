@@ -40,7 +40,13 @@ Send each example as the arguments of `command_batch`, or as the `steps` of a
 ]}
 ```
 
-To print the label for someone else, run `variable.set` with the new value and print again.
+To print the label for someone else without changing the document, give the value to the job:
+`print.submit {"variables": {"name": "Grace Hopper"}}`. `export.png`, `export.pdf` and
+`render.preview` take `variables` too. From a shell:
+`labely print badge.labely -p ble:<id> --var "name=Grace Hopper"`.
+
+To have the print dialogs ask for it, mark the variable:
+`variable.set {"name": "name", "value": "Ada Lovelace", "ask_at_print": true, "prompt": "Name on the badge"}`.
 
 ## Data merge: one label per CSV row, with a serial
 

@@ -484,6 +484,8 @@
     <string name="paper_use_size">Использовать этот размер</string>
     <string name="paste">Вставить</string>
     <string name="print_advanced">Дополнительно</string>
+    <string name="print_ask">Заполните перед печатью</string>
+    <string name="print_ask_hint">Только для этой печати. Этикетка не изменяется.</string>
     <string name="print_cancel">Отменить печать</string>
     <string name="print_count">Этикетки</string>
     <string name="print_count_sub">Порядковые номера увеличиваются с каждой этикеткой</string>

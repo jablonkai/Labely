@@ -41,6 +41,7 @@ struct PrintSheet: View {
         let rangeOk = records != .range || RecordRange.parse(range, count: rows).map { !$0.isEmpty } == true
         SheetBody(title: L("print"), onClose: close) {
             if let doc = ed.doc {
+                if !doc.asked.isEmpty { askedFields(doc.asked) }
                 preview(doc, rows)
                 if let h = app.reprint { Banner(text: L(h.partial ? "print_continue_note" : "print_again_note", h.pages, h.pagesTotal), ok: true) }
 
@@ -176,6 +177,8 @@ struct PrintSheet: View {
         .task(id: printer?.address) { await ed.check().value }
         .onChange(of: model?.id) { density = nil }
         .onAppear(perform: start)
+        // The answers are this sheet's: the canvas goes back to the document's values with it.
+        .onDisappear { ed.clearAnswers() }
     }
 
     /// Print again takes the job as it was; continuing a part-finished one starts after the
@@ -220,7 +223,24 @@ struct PrintSheet: View {
         o.grayscale = grayscale && ed.app.printer?.model?.printsGray == true
         let cuts = ed.app.printer?.model?.cuts ?? []
         o.cut = cut == "none" || cuts.contains(cut) ? cut : nil
+        o.variables = ed.jobVariables
         return o
+    }
+
+    /// The variables asked at print time, before the preview that shows them.
+    private func askedFields(_ asked: [AskedVariable]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L("print_ask")).style(.bodyStrong)
+            ForEach(asked, id: \.name) { v in
+                Text(v.label).style(.caption.with(color: Palette.muted))
+                LabeledInput(
+                    text: Binding(get: { ed.answers[v.name] ?? v.value }, set: { ed.answer(v.name, $0) }),
+                    placeholder: v.label, plain: true
+                )
+            }
+            Text(L("print_ask_hint")).style(.caption.with(color: Palette.muted))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The text of a cut mode of a model, or nil for one this app does not know.

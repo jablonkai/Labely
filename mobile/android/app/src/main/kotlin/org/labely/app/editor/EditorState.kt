@@ -51,6 +51,8 @@ data class PrintOptions(
     val cut: String? = null,
     /** Labels expected, for the progress bar until the engine reports its own total. */
     val total: Int = 1,
+    /** Values of the variables asked at print time, for this job only. */
+    val variables: Map<String, String> = emptyMap(),
 )
 
 /** A barcode or 2D code `code.decode` found in a picture. */
@@ -166,9 +168,49 @@ class EditorState(val app: AppState, val docId: String) {
         if (left != selection) select(left)
     }
 
-    /** The print raster; with data, of the previewed record. */
-    private suspend fun render(): ImageBitmap =
-        if (recordCount > 0) engine.preview(PREVIEW_DPI, docId, record) else engine.render(PREVIEW_DPI, docId)
+    /** The print raster; with data, of the previewed record, and with the print sheet's [answers]. */
+    private suspend fun render(): ImageBitmap {
+        val variables = jobVariables()
+        return when {
+            variables.isNotEmpty() -> engine.preview(PREVIEW_DPI, docId, record.takeIf { recordCount > 0 }, variables)
+            recordCount > 0 -> engine.preview(PREVIEW_DPI, docId, record)
+            else -> engine.render(PREVIEW_DPI, docId)
+        }
+    }
+
+    // ---- variables asked at print time ----
+
+    /**
+     * What the print sheet holds for the variables the document asks for, by name. Job
+     * parameters: they go to the preview and to `print.submit`, never into the document.
+     */
+    var answers by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    private var answerJob: Job? = null
+
+    /** The `variables` of a print: the [answers] to what the document asks for now. */
+    fun jobVariables(): Map<String, String> {
+        val asked = doc?.asked.orEmpty().map { it.name }.toSet()
+        return answers.filterKeys { it in asked }
+    }
+
+    /** Take [value] as the answer for the asked variable [name] and show it in the preview. */
+    fun answer(name: String, value: String): Job {
+        answers = answers + (name to value)
+        return renderAnswers()
+    }
+
+    /** Drop the answers when the print sheet closes: the canvas shows the document's own values again. */
+    fun clearAnswers(): Job? {
+        if (answers.isEmpty()) return null
+        answers = emptyMap()
+        return renderAnswers()
+    }
+
+    private fun renderAnswers(): Job {
+        answerJob?.cancel()
+        return app.scope.launch { app.report { preview = render() } }.also { answerJob = it }
+    }
 
     /** Run a document command; with [select], the element it creates becomes the selection. */
     fun exec(id: String, params: JSONObject = JSONObject(), select: Boolean = false) = app.scope.launch {
@@ -732,6 +774,7 @@ class EditorState(val app: AppState, val docId: String) {
                         "mirror" to o.mirror.takeIf { it }, "rotate_180" to o.rotate180.takeIf { it },
                         "grayscale" to o.grayscale.takeIf { it },
                         "cut" to o.cut,
+                        "variables" to o.variables.takeIf { it.isNotEmpty() }?.let { JSONObject(it) },
                         "wait" to false,
                     )
                     val jobId = r.getString("job_id")
