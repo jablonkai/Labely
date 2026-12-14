@@ -10,6 +10,9 @@ server for AI agents, and Android and iOS apps.
 
 - Label editor with text, barcodes, QR and other 2D codes, images, tables, icons, shapes and
   lines.
+- 17 barcode and 6 2D symbologies, among them ITF-14 with bearer bars, MSI, GS1-128, GS1
+  DataMatrix and GS1 QR, with a GS1 application-identifier helper that checks lengths, check
+  digits and dates.
 - Data merge from CSV and spreadsheets (`.csv`, `.tsv`, `.xlsx`, `.xls`, `.ods`), serial
   numbers, and scan-to-print record lookup.
 - Address labels from contacts: a vCard file (`.vcf`) or, on the phones, contacts picked

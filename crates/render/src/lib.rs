@@ -893,6 +893,12 @@ fn too_small(ctx: &mut Ctx<'_>, el: &Element, modules: u32, avail: u32) {
     });
 }
 
+/// Thickness of the ITF-14 bearer bars in modules; the GS1 General Specifications ask for at
+/// least twice the narrow bar.
+const ITF14_BEARER: u32 = 3;
+/// Quiet zone inside the ITF-14 bearer frame, in modules (at least 10).
+const ITF14_QUIET: u32 = 10;
+
 fn barcode_layer(
     ctx: &mut Ctx<'_>,
     engine: &mut TextEngine,
@@ -930,9 +936,18 @@ fn barcode_layer(
         _ => (text_px * 1.25).ceil().max(0.0) as u32,
     };
     let bar_h = h.saturating_sub(th);
-    let module = w / n.max(1);
-    if module == 0 || bar_h == 0 {
-        too_small(ctx, el, n, w);
+    // ITF-14 is drawn inside a bearer-bar frame (ADR-0056): the frame keeps a slipping
+    // scan line from reading a partial code, and the quiet zone lies inside it.
+    let pad = if p.symbology == Symbology1d::Itf14 {
+        ITF14_BEARER + ITF14_QUIET
+    } else {
+        0
+    };
+    let span = n + 2 * pad;
+    let module = w / span.max(1);
+    let bearer = (pad > 0).then_some(ITF14_BEARER * module);
+    if module == 0 || bar_h <= 2 * bearer.unwrap_or(0) {
+        too_small(ctx, el, span, w);
         return Ok(None);
     }
     ctx.issues.push(RenderIssue::ModuleWidth {
@@ -940,21 +955,33 @@ fn barcode_layer(
         dots: f64::from(module),
     });
     let mut pm = white(w, h)?;
-    let x0 = (w - n * module) / 2;
+    let frame_x = (w - span * module) / 2;
+    let x0 = frame_x + pad * module;
     ctx.issues.push(RenderIssue::CodeLayout {
         element_id: el.id,
         module_dots: module,
-        slack_dots: x0,
-        quiet_modules: 10,
+        slack_dots: frame_x,
+        quiet_modules: if bearer.is_some() { 0 } else { 10 },
     });
     let bar_y = if p.human_readable == HumanReadable::Above {
         th
     } else {
         0
     };
+    let (inner_y, inner_h) = match bearer {
+        Some(t) => {
+            let fw = span * module;
+            fill_black(&mut pm, frame_x, bar_y, fw, t);
+            fill_black(&mut pm, frame_x, bar_y + bar_h - t, fw, t);
+            fill_black(&mut pm, frame_x, bar_y, t, bar_h);
+            fill_black(&mut pm, frame_x + fw - t, bar_y, t, bar_h);
+            (bar_y + t, bar_h - 2 * t)
+        }
+        None => (bar_y, bar_h),
+    };
     for (i, dark) in modules.iter().enumerate() {
         if *dark {
-            fill_black(&mut pm, x0 + i as u32 * module, bar_y, module, bar_h);
+            fill_black(&mut pm, x0 + i as u32 * module, inner_y, module, inner_h);
         }
     }
     if th > 0 {
@@ -1006,6 +1033,15 @@ fn code2d_layer(
             return Ok(None);
         }
     };
+    if p.symbology.is_gs1() {
+        // The decoder reads the element string: no brackets, GS between variable fields.
+        if let Ok(text) = labely_core::gs1::element_string(&data, labely_core::gs1::GS) {
+            ctx.issues.push(RenderIssue::CodeText {
+                element_id: el.id,
+                text,
+            });
+        }
+    }
     let module = (w / m.width).min(h / m.height);
     if module == 0 {
         let (modules, avail) = if w * m.height < h * m.width {
@@ -1028,7 +1064,7 @@ fn code2d_layer(
         module_dots: module,
         slack_dots: x0.min(y0),
         quiet_modules: match p.symbology {
-            Symbology2d::Qr => 4,
+            Symbology2d::Qr | Symbology2d::Gs1Qr => 4,
             _ => 1,
         },
     });

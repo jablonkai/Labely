@@ -38,6 +38,7 @@ selector, Android `<plurals>` and xcstrings `variations.plural` lists all three,
 | printer | stampante | paper / roll | carta / rotolo |
 | element | elemento | record / column | record / colonna |
 | barcode | codice a barre | QR / 2D code | codice QR / 2D |
+| application identifier (GS1 AI) | identificatore di applicazione (AI) | check digit | cifra di controllo |
 | print | stampa (noun), Stampa (button) | print history | cronologia di stampa |
 | serial number | numero di serie | attach | allega |
 | undo / redo | Annulla / Ripeti | select all | Seleziona tutto |

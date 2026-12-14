@@ -42,6 +42,7 @@ plural form.
 | printer | Drucker | paper / roll | Papier / Rolle |
 | element | Element | record / column | Datensatz / Spalte |
 | barcode | Barcode | QR / 2D code | QR- / 2D-Code |
+| application identifier (GS1 AI) | Datenbezeichner, kurz AI | check digit | Prüfziffer |
 | print | Drucken | print history | Druckverlauf |
 | serial number | Seriennummer | attach | anhängen |
 | undo / redo | Rückgängig (iOS: Widerrufen) / Wiederholen | select all | Alles auswählen |

@@ -327,6 +327,11 @@ fn element_properties(app: &mut LabelyApp, ui: &mut Ui, e: &Element) {
     if is_barcode {
         crate::inspector::barcode_section(app, ui, &whole, &mut edits);
     }
+    if let labely_core::ElementKind::Code2d(c) = &e.kind
+        && c.symbology.is_gs1()
+    {
+        crate::inspector::gs1_section(app, ui, &c.data, &mut edits);
+    }
     /// Keys the sections above already edit.
     const STYLED: &[&str] = &[
         "font_family",

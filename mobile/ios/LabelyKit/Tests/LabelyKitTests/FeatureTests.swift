@@ -560,7 +560,8 @@ struct FeatureTests {
 
     @Test func scannedCodesBecomeElements() async throws {
         #expect(ScannedCode.of(.ean13, text: "5901234123457") == ScannedCode(kind: "barcode", symbology: "ean13", text: "5901234123457"))
-        #expect(ScannedCode.of(.itf14, text: "15400141288763")?.symbology == "itf")
+        #expect(ScannedCode.of(.itf14, text: "15400141288763")?.symbology == "itf14")
+        #expect(ScannedCode.of(.i2of5, text: "123456")?.symbology == "itf")
         #expect(ScannedCode.of(.code39FullASCII, text: "A")?.symbology == "code39")
         #expect(ScannedCode.of(.qr, text: "https://labely.org")?.kind == "code2d")
         // Labely prints neither, and an empty read is no code.

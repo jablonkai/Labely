@@ -18,6 +18,20 @@ Send each example as the arguments of `command_batch`, or as the `steps` of a
 ]}
 ```
 
+## GS1 DataMatrix from AI fields
+
+`gs1.build` checks each AI and returns the bracketed data; `$0.data` passes it on.
+
+```json
+{"steps": [
+  {"id": "gs1.build", "params": {"fields": [
+    {"ai": "01", "value": "09501101530003"}, {"ai": "17", "value": "271231"},
+    {"ai": "10", "value": "LOT7"}]}},
+  {"id": "element.add_code2d", "params": {"x_mm": 2, "y_mm": 2, "width_mm": 16, "height_mm": 16,
+    "data": "$0.data", "symbology": "gs1_data_matrix"}}
+]}
+```
+
 ## Using results: style the element you just added
 
 ```json

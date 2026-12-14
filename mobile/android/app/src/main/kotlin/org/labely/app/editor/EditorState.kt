@@ -707,7 +707,7 @@ class EditorState(val app: AppState, val docId: String) {
 
     /**
      * `element.set_props` takes any string as code data; whether it encodes is a finding of
-     * `doc.check` (`encode_failed`). So the value is tried on a scratch document first, which
+     * `doc.check` (`encode_failed`, or `gs1_data` naming the AI and the rule). So the value is tried on a scratch document first, which
      * keeps a rejected value out of this document and its undo history.
      */
     private suspend fun encodeError(e: Element, symbology: String, data: String): String? {
@@ -719,7 +719,9 @@ class EditorState(val app: AppState, val docId: String) {
                 "doc_id" to scratch, "x_mm" to e.xMm, "y_mm" to e.yMm, "width_mm" to e.widthMm, "height_mm" to e.heightMm,
                 "data" to data, "symbology" to symbology,
             )
-            val issue = Issue.list(engine.call("doc.check", "doc_id" to scratch)).firstOrNull { it.rule == "encode_failed" }
+            // GS1 data that breaks the AI table is `gs1_data` (ADR-0056); an unknown AI is only a warning.
+            val issue = Issue.list(engine.call("doc.check", "doc_id" to scratch))
+                .firstOrNull { it.rule == "encode_failed" || (it.rule == "gs1_data" && it.severity == "error") }
             return issue?.let { it.detail ?: it.message }
         } finally {
             engine.call("doc.close", "doc_id" to scratch)

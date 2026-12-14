@@ -83,9 +83,9 @@ public enum Gtin {
 public enum Symbology {
     public static let oneD = [
         "ean13", "code128", "code39", "ean8", "upc_a", "upc_e", "itf", "code93", "codabar",
-        "gs1_128", "code128_a", "code128_b", "code128_c",
+        "gs1_128", "code128_a", "code128_b", "code128_c", "itf14", "msi", "msi_1010", "msi_plain",
     ]
-    public static let twoD = ["qr", "data_matrix", "pdf417", "aztec"]
+    public static let twoD = ["qr", "data_matrix", "pdf417", "aztec", "gs1_data_matrix", "gs1_qr"]
     /// `human_readable` of a barcode.
     public static let humanReadable = ["none", "below", "above"]
     /// `dither` of an image.
@@ -115,7 +115,13 @@ public enum Symbology {
         case "code39": "Code 39"
         case "code93": "Code 93"
         case "itf": "ITF"
+        case "itf14": "ITF-14"
         case "codabar": "Codabar"
+        case "msi": "MSI Mod 10"
+        case "msi_1010": "MSI Mod 10/10"
+        case "msi_plain": "MSI"
+        case "gs1_data_matrix": "GS1 DataMatrix"
+        case "gs1_qr": "GS1 QR"
         case "qr": "QR"
         case "data_matrix": "Data Matrix"
         case "pdf417": "PDF417"
@@ -326,10 +332,10 @@ extension EditorState {
     }
 
     /// The reason the engine cannot encode the barcode or 2D code `id` (`doc.check`'s
-    /// `encode_failed`), or `nil` when it is valid.
+    /// `encode_failed`, or `gs1_data` naming the AI and the rule), or `nil` when it is valid.
     public func codeIssue(_ id: Int64) async -> String? {
         guard let r = try? await engine.call("doc.check", ["doc_id": JSON(docId)]) else { return nil }
-        guard let issue = CheckIssue.list(r).first(where: { $0.rule == "encode_failed" && $0.elementId == id }) else { return nil }
+        guard let issue = CheckIssue.list(r).first(where: { $0.blocksEncoding && $0.elementId == id }) else { return nil }
         return issue.detail ?? issue.message
     }
 
@@ -349,7 +355,7 @@ extension EditorState {
             ])
             let check = try await engine.call("doc.check", ["doc_id": JSON(scratch)])
             _ = try? await engine.call("doc.close", ["doc_id": JSON(scratch)])
-            guard let issue = CheckIssue.list(check).first(where: { $0.rule == "encode_failed" }) else { return nil }
+            guard let issue = CheckIssue.list(check).first(where: { $0.blocksEncoding }) else { return nil }
             return issue.detail ?? issue.message
         } catch {
             _ = try? await engine.call("doc.close", ["doc_id": JSON(scratch)])

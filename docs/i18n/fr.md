@@ -41,6 +41,7 @@ Because `one` also matches 0, never hard-code `1` in a `one` branch: write
 | printer | imprimante | paper / roll | papier / rouleau |
 | element | élément | record / column | enregistrement / colonne |
 | barcode | code-barres | QR / 2D code | code QR / code 2D |
+| application identifier (GS1 AI) | identifiant d’application (AI) | check digit | chiffre de contrôle |
 | print | impression; Imprimer (action) | print history | historique d’impression |
 | serial number | numéro de série (N° de série) | attach | joindre |
 | undo / redo | Annuler / Rétablir | select all | Tout sélectionner |

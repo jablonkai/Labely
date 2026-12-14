@@ -43,6 +43,7 @@ noun agrees.
 | printer | impressora | paper / roll | papel / rolo |
 | element | elemento | record / column | registro / coluna |
 | barcode | código de barras | QR / 2D code | código QR / código 2D |
+| application identifier (GS1 AI) | identificador de aplicação (AI) | check digit | dígito verificador |
 | print | imprimir / impressão | print history | histórico de impressões |
 | serial number | número de série | attach | anexar |
 | undo / redo | Desfazer / Refazer | select all | Selecionar tudo |

@@ -574,7 +574,39 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
         }
     }
 
-    let mut encode_failed = Vec::new();
+    // GS1 data (ADR-0056): every AI of a GS1 code against the AI table. A code whose data
+    // breaks a rule is not encoded; this names the AI and the rule instead of encode_failed.
+    let mut gs1_failed = Vec::new();
+    for e in doc.elements().filter(|e| !e.hidden) {
+        let data = match &e.kind {
+            ElementKind::Barcode(b) if b.symbology.is_gs1() => &b.data,
+            ElementKind::Code2d(c) if c.symbology.is_gs1() => &c.data,
+            _ => continue,
+        };
+        let data = interpolate(data, &opts.values);
+        for problem in crate::gs1::check(&data) {
+            let error = problem.is_error();
+            if error {
+                gs1_failed.push(e.id);
+            }
+            issues.push(
+                CheckIssue::new(
+                    "gs1_data",
+                    if error {
+                        Severity::Error
+                    } else {
+                        Severity::Warning
+                    },
+                    Some(e.id),
+                    format!("GS1 data of element {}: {}", e.id.0, problem.message),
+                    "fix the AI value (gs1.parse lists every problem), then element.set_props",
+                )
+                .with_detail(&problem.message),
+            );
+        }
+    }
+
+    let mut encode_failed = gs1_failed.clone();
     let mut code_text = std::collections::BTreeMap::new();
     for issue in pages.iter().flat_map(|p| p.issues.iter()) {
         issues.push(match issue {
@@ -620,6 +652,9 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
                 ),
                 "shorten the text, reduce font_size_pt, or raise max_length_mm",
             ),
+            RenderIssue::EncodeFailed { element_id, .. } if gs1_failed.contains(element_id) => {
+                continue;
+            }
             RenderIssue::EncodeFailed {
                 element_id,
                 message,
@@ -725,6 +760,8 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
             .filter(|e| !e.hidden && !super::hidden_when_empty(e, &opts.values))
         {
             let data = match &e.kind {
+                // MSI has no decoder to read it back.
+                ElementKind::Barcode(b) if !b.symbology.decodable() => continue,
                 ElementKind::Barcode(b) => &b.data,
                 ElementKind::Code2d(c) => &c.data,
                 _ => continue,
@@ -857,7 +894,9 @@ impl Command for DocCheck {
              module_too_narrow (< 2 dots), quiet_zone, code_unreadable (render, decode, \
              compare), bad_asset, font_fallback, low_contrast, length_cut (a label with \
              fit_length needs more than fit_max_mm), in_tail (an element reaches into the \
-             tail of a cable label). Returns {ok, dpi, \
+             tail of a cable label), gs1_data (an AI value of a gs1_128, gs1_data_matrix \
+             or gs1_qr code breaks the AI table: which AI and which rule; an AI outside the \
+             table is a warning). Returns {ok, dpi, \
              issues:[{rule, severity, element_id?, message, hint}]}; ok is false when any issue \
              has severity error.",
         )

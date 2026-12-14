@@ -41,6 +41,7 @@ a count (no selector), keep it plain and use the plural noun.
 | printer | impresora | paper / roll | papel / rollo |
 | element | elemento | record / column | registro / columna |
 | barcode | código de barras | QR / 2D code | código QR / 2D |
+| application identifier (GS1 AI) | identificador de aplicación (IA) | check digit | dígito de control |
 | print | imprimir (verb), impresión (noun) | print history | historial de impresión |
 | serial number | número de serie | attach | adjuntar |
 | undo / redo | Deshacer / Rehacer | select all | Seleccionar todo |

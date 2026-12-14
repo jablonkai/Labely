@@ -43,6 +43,7 @@ English puts a bare `{ $count }` before a noun, use a selector or a `noun: { $co
 | printer | drukarka | paper / roll | papier / rolka |
 | element | element | record / column | rekord / kolumna |
 | barcode | kod kreskowy | QR / 2D code | kod QR / kod 2D |
+| application identifier (GS1 AI) | identyfikator zastosowania (AI) | check digit | cyfra kontrolna |
 | print | drukowanie, Drukuj | print history | historia drukowania |
 | print job / queue | zadanie drukowania / kolejka | serial number | numer seryjny |
 | attach | dołącz | bind / link | powiąż |

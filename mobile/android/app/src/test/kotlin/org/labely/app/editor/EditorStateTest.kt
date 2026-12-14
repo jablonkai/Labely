@@ -296,9 +296,21 @@ class EditorStateTest {
         val e = ed.selected!!
         assertEquals("qr", e.symbology)
         for ((id, _) in SYMBOLOGIES_2D) {
-            assertNull(id, onMain { ed.applyCode(ed.selected!!, id, "LABELY-42") }.error)
+            val data = if (id.startsWith("gs1_")) "(01)09501101530003" else "LABELY-42"
+            assertNull(id, onMain { ed.applyCode(ed.selected!!, id, data) }.error)
             assertEquals(id, ed.selected!!.symbology)
         }
+    }
+
+    @Test
+    fun gs1DataIsCheckedPerAi() {
+        val ed = editor()
+        onMain { ed.addBarcode().join() }
+        // The engine names the AI and the rule; the value is not applied.
+        val check = onMain { ed.applyCode(ed.selected!!, "gs1_128", "(01)09501101530004") }
+        assertEquals("AI (01) check digit should be 3, not 4", check.error)
+        assertNull(onMain { ed.applyCode(ed.selected!!, "gs1_128", "(01)09501101530003(10)LOT7") }.error)
+        assertEquals("(01)09501101530003(10)LOT7", ed.selected!!.data)
     }
 
     @Test
@@ -308,6 +320,7 @@ class EditorStateTest {
         val samples = mapOf(
             "ean13" to "5901234123457", "ean8" to "96385074", "upc_a" to "036000291452", "upc_e" to "01234565",
             "itf" to "12345678", "gs1_128" to "(01)09501101530003", "code128_c" to "123456", "codabar" to "A1234B",
+            "itf14" to "1540014128876", "msi" to "1234567", "msi_1010" to "1234567", "msi_plain" to "1234567",
         )
         for ((id, _) in SYMBOLOGIES_1D) {
             assertNull(id, onMain { ed.applyCode(ed.selected!!, id, samples[id] ?: "ABC-123") }.error)

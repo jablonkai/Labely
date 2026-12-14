@@ -29,6 +29,7 @@ A number is followed by a singular noun, so plural branches rarely differ:
 | printer | nyomtató | paper / roll | papír / tekercs |
 | element | elem | record / column | rekord / oszlop |
 | barcode | vonalkód | QR / 2D code | QR / 2D kód |
+| application identifier (GS1 AI) | alkalmazásazonosító (AI) | check digit | ellenőrző számjegy |
 | print | nyomtatás | print history | nyomtatási előzmények |
 | serial number | sorszám | attach | csatolás |
 | undo / redo | Visszavonás / Mégis | select all | Az összes kijelölése |

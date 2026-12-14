@@ -36,6 +36,7 @@ branch and the `*[other]` default in Fluent.
 | printer | printer | paper / roll | papier / rol |
 | element | element | record / column | record / kolom |
 | barcode | streepjescode | QR / 2D code | QR-code / 2D-code |
+| application identifier (GS1 AI) | AI (application identifier) | check digit | controlecijfer |
 | print | afdrukken | print history | afdrukgeschiedenis |
 | print job / queue | afdruktaak / wachtrij | copies | exemplaren |
 | serial number (counter) | volgnummer | serial number (device) | S/N |
