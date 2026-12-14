@@ -146,6 +146,8 @@ val cargoHost =
 
 tasks.withType<Test>().configureEach {
     dependsOn(cargoHost)
+    // Robolectric and the engine's rasters do not fit in the 512 MB default.
+    maxHeapSize = "2g"
     systemProperty("jna.library.path", repoRoot.resolve("target/debug").path)
 }
 
