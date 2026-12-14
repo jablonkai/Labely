@@ -330,6 +330,21 @@ fun LabelCanvas(ed: EditorState, modifier: Modifier = Modifier) {
                     drawRect(shade, o, Size(span.first.toFloat() * k, h))
                     drawRect(shade, Offset(o.x + span.second.toFloat() * k, o.y), Size(w - span.second.toFloat() * k, h))
                 }
+                label.tailRect?.let { (x0, y0, x1, y1) ->
+                    // The cable-label tail: blank media that wraps the cable, shaded with a dashed
+                    // edge where the content area ends, as the studio draws it.
+                    val a = Offset(o.x + x0.toFloat() * k, o.y + y0.toFloat() * k)
+                    val b = Offset(o.x + x1.toFloat() * k, o.y + y1.toFloat() * k)
+                    drawRect(colors.text2.copy(alpha = 0.16f), a, Size(b.x - a.x, b.y - a.y))
+                    val (p, q) = when (label.tail?.side) {
+                        "top" -> Offset(a.x, b.y) to b
+                        "left" -> Offset(b.x, a.y) to b
+                        "right" -> a to Offset(a.x, b.y)
+                        else -> a to Offset(b.x, a.y)
+                    }
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+                    drawLine(colors.text2.copy(alpha = 0.6f), p, q, 1.dp.toPx(), pathEffect = dash)
+                }
                 if (showGrid && gridMm * k >= 4.dp.toPx()) {
                     val c = colors.text2.copy(alpha = 0.14f)
                     for (x in gridLines(label.widthMm, gridMm)) drawLine(c, Offset(o.x + x.toFloat() * k, o.y), Offset(o.x + x.toFloat() * k, o.y + h))

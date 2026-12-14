@@ -1741,6 +1741,35 @@ expression: r
                       "null"
                     ]
                   },
+                  "tail": {
+                    "additionalProperties": false,
+                    "description": "The tail of a cable label (ADR-0054): blank media at one edge that wraps around the\ncable. It is part of `width_mm` × `height_mm`; content belongs in the rest.",
+                    "properties": {
+                      "length_mm": {
+                        "description": "Depth of the tail from that edge, mm: along the height for `top`/`bottom`, along the\nwidth for `left`/`right`.",
+                        "format": "double",
+                        "type": "number"
+                      },
+                      "side": {
+                        "description": "Edge of the label the tail is on, as the label is drawn (`top` leaves the printer\nfirst, `left` and `right` are across the printhead).",
+                        "enum": [
+                          "top",
+                          "bottom",
+                          "left",
+                          "right"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "side",
+                      "length_mm"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
                   "width_mm": {
                     "description": "Width across the printhead, mm.",
                     "format": "double",
@@ -2764,7 +2793,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Change label stock settings; only the given fields change. Sizes in mm. printer_model \"\" and density 0 clear those fields. fit_length: true makes a `continuous` label as long as its content, per record: it ends fit_margin_mm (default 2) after the last printed dot, between fit_min_mm (default 10) and fit_max_mm (default 300). Preview, export and print use the fitted length; height_mm stays the length of the design.",
+      "description": "Change label stock settings; only the given fields change. Sizes in mm. printer_model \"\" and density 0 clear those fields. fit_length: true makes a `continuous` label as long as its content, per record: it ends fit_margin_mm (default 2) after the last printed dot, between fit_min_mm (default 10) and fit_max_mm (default 300). Preview, export and print use the fitted length; height_mm stays the length of the design. tail_length_mm and tail_side give a cable label a tail: a blank strip at one edge (default bottom) that wraps around the cable; it is part of width_mm × height_mm and doc.check reports content in it (in_tail). tail_length_mm 0 removes it. A tail and fit_length exclude each other.",
       "id": "doc.set_label",
       "journal": true,
       "kind": "edit",
@@ -2843,6 +2872,35 @@ expression: r
                 "description": "Registry id of the intended printer model, e.g. `niimbot.b21_pro`.",
                 "type": [
                   "string",
+                  "null"
+                ]
+              },
+              "tail": {
+                "additionalProperties": false,
+                "description": "The tail of a cable label (ADR-0054): blank media at one edge that wraps around the\ncable. It is part of `width_mm` × `height_mm`; content belongs in the rest.",
+                "properties": {
+                  "length_mm": {
+                    "description": "Depth of the tail from that edge, mm: along the height for `top`/`bottom`, along the\nwidth for `left`/`right`.",
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "side": {
+                    "description": "Edge of the label the tail is on, as the label is drawn (`top` leaves the printer\nfirst, `left` and `right` are across the printhead).",
+                    "enum": [
+                      "top",
+                      "bottom",
+                      "left",
+                      "right"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "side",
+                  "length_mm"
+                ],
+                "type": [
+                  "object",
                   "null"
                 ]
               },
@@ -2972,6 +3030,30 @@ expression: r
               "null"
             ]
           },
+          "tail_length_mm": {
+            "default": null,
+            "description": "Depth of the cable-label tail, mm: blank media at one edge that wraps around the\ncable, part of the label size. 0 removes the tail.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "tail_side": {
+            "default": null,
+            "description": "Edge the tail is on (default `bottom` for a new tail): `top` and `bottom` take it\nfrom the height, `left` and `right` from the width.",
+            "enum": [
+              "top",
+              "bottom",
+              "left",
+              "right",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "width_mm": {
             "default": null,
             "description": "Label width across the printhead, mm.",
@@ -3067,6 +3149,35 @@ expression: r
                 "description": "Registry id of the intended printer model, e.g. `niimbot.b21_pro`.",
                 "type": [
                   "string",
+                  "null"
+                ]
+              },
+              "tail": {
+                "additionalProperties": false,
+                "description": "The tail of a cable label (ADR-0054): blank media at one edge that wraps around the\ncable. It is part of `width_mm` × `height_mm`; content belongs in the rest.",
+                "properties": {
+                  "length_mm": {
+                    "description": "Depth of the tail from that edge, mm: along the height for `top`/`bottom`, along the\nwidth for `left`/`right`.",
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "side": {
+                    "description": "Edge of the label the tail is on, as the label is drawn (`top` leaves the printer\nfirst, `left` and `right` are across the printhead).",
+                    "enum": [
+                      "top",
+                      "bottom",
+                      "left",
+                      "right"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "side",
+                  "length_mm"
+                ],
+                "type": [
+                  "object",
                   "null"
                 ]
               },
@@ -3268,7 +3379,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Set the label's width, height, corner radius and media from a paper. Elements keep their positions. Undoable.",
+      "description": "Set the label's width, height, corner radius and media from a paper. Elements keep their positions; a cable-label tail stays if it still fits, else it is removed with a warning. Undoable.",
       "id": "paper.apply",
       "journal": true,
       "kind": "edit",
@@ -3346,6 +3457,35 @@ expression: r
                 "description": "Registry id of the intended printer model, e.g. `niimbot.b21_pro`.",
                 "type": [
                   "string",
+                  "null"
+                ]
+              },
+              "tail": {
+                "additionalProperties": false,
+                "description": "The tail of a cable label (ADR-0054): blank media at one edge that wraps around the\ncable. It is part of `width_mm` × `height_mm`; content belongs in the rest.",
+                "properties": {
+                  "length_mm": {
+                    "description": "Depth of the tail from that edge, mm: along the height for `top`/`bottom`, along the\nwidth for `left`/`right`.",
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "side": {
+                    "description": "Edge of the label the tail is on, as the label is drawn (`top` leaves the printer\nfirst, `left` and `right` are across the printhead).",
+                    "enum": [
+                      "top",
+                      "bottom",
+                      "left",
+                      "right"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "side",
+                  "length_mm"
+                ],
+                "type": [
+                  "object",
                   "null"
                 ]
               },
@@ -3669,7 +3809,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Find print problems. Rules: out_of_bounds, in_margin (with margin_mm), outside_printable, label_too_wide, dpi_mismatch, density_out_of_range, paper_mismatch (the printer's RFID paper: size when the barcode is linked in the paper library, else media), binding_missing, binding_empty, nothing_drawn (rect or ellipse without stroke and fill), render_failed, text_overflow, text_shrunk (< 5 pt is a warning), encode_failed, module_too_narrow (< 2 dots), quiet_zone, code_unreadable (render, decode, compare), bad_asset, font_fallback, low_contrast, length_cut (a label with fit_length needs more than fit_max_mm). Returns {ok, dpi, issues:[{rule, severity, element_id?, message, hint}]}; ok is false when any issue has severity error.",
+      "description": "Find print problems. Rules: out_of_bounds, in_margin (with margin_mm), outside_printable, label_too_wide, dpi_mismatch, density_out_of_range, paper_mismatch (the printer's RFID paper: size when the barcode is linked in the paper library, else media), binding_missing, binding_empty, nothing_drawn (rect or ellipse without stroke and fill), render_failed, text_overflow, text_shrunk (< 5 pt is a warning), encode_failed, module_too_narrow (< 2 dots), quiet_zone, code_unreadable (render, decode, compare), bad_asset, font_fallback, low_contrast, length_cut (a label with fit_length needs more than fit_max_mm), in_tail (an element reaches into the tail of a cable label). Returns {ok, dpi, issues:[{rule, severity, element_id?, message, hint}]}; ok is false when any issue has severity error.",
       "id": "doc.check",
       "journal": false,
       "kind": "query",

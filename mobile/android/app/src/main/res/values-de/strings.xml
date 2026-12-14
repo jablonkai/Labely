@@ -176,6 +176,10 @@
     <string name="label_fit_min">Kürzestes Etikett</string>
     <string name="label_fit_max">Längstes Etikett</string>
     <string name="label_fit_margin">Rand nach dem Inhalt</string>
+    <string name="label_tail">Wickelbereich für Kabel</string>
+    <string name="label_tail_sub">Unbedrucktes Ende des Etiketts, das um das Kabel gewickelt wird und frei von Inhalt bleibt</string>
+    <string name="label_tail_length">Länge des Wickelbereichs</string>
+    <string name="label_tail_side">Lage des Wickelbereichs</string>
     <string name="orientation">Ausrichtung</string>
     <string name="landscape">Querformat</string>
     <string name="portrait">Hochformat</string>

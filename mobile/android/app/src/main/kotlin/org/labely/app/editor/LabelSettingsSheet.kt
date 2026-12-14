@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.labely.app.R
 import org.labely.app.engine.Issue
+import org.labely.app.engine.Tail
 import org.labely.app.ui.Banner
 import org.labely.app.ui.Group
 import org.labely.app.ui.IconTile
@@ -107,6 +108,26 @@ fun LabelSettingsSheet(ed: EditorState, onPaper: () -> Unit, onCheck: () -> Unit
                     FitLengthRow(R.string.label_fit_min, fit.minMm) { if (it > 0) ed.setLabelProps("fit_min_mm" to it) }
                     FitLengthRow(R.string.label_fit_max, fit.maxMm) { if (it > 0) ed.setLabelProps("fit_max_mm" to it) }
                     FitLengthRow(R.string.label_fit_margin, fit.marginMm) { ed.setLabelProps("fit_margin_mm" to it.coerceAtLeast(0.0)) }
+                }
+            }
+            // A cable label's tail: blank media that wraps the cable. It and the length fit exclude each other.
+            if (!l.fitsLength) {
+                SwitchRow(stringResource(R.string.label_tail), stringResource(R.string.label_tail_sub), l.tail != null) {
+                    ed.setLabelProps("tail_length_mm" to if (it) l.defaultTailMm else 0.0)
+                }
+                RowDivider()
+                l.tail?.let { tail ->
+                    val sideNames = mapOf(
+                        "top" to stringResource(R.string.crop_top),
+                        "bottom" to stringResource(R.string.crop_bottom),
+                        "left" to stringResource(R.string.crop_left),
+                        "right" to stringResource(R.string.crop_right),
+                    )
+                    MenuRow(stringResource(R.string.label_tail_side), sideNames[tail.side] ?: tail.side, Tail.SIDES.map { it to (sideNames[it] ?: it) }) {
+                        if (it != tail.side) ed.setLabelProps("tail_side" to it)
+                    }
+                    RowDivider()
+                    FitLengthRow(R.string.label_tail_length, tail.lengthMm) { if (it > 0) ed.setLabelProps("tail_length_mm" to it) }
                 }
             }
             ListRow(stringResource(R.string.orientation)) {

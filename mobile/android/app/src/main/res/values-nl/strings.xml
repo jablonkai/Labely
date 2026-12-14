@@ -176,6 +176,10 @@
     <string name="label_fit_min">Kortste label</string>
     <string name="label_fit_max">Langste label</string>
     <string name="label_fit_margin">Marge na de inhoud</string>
+    <string name="label_tail">Kabelstaart</string>
+    <string name="label_tail_sub">Onbedrukt uiteinde van het label dat om de kabel wordt gewikkeld en leeg blijft</string>
+    <string name="label_tail_length">Lengte van de staart</string>
+    <string name="label_tail_side">Kant van de staart</string>
     <string name="orientation">Stand</string>
     <string name="landscape">Liggend</string>
     <string name="portrait">Staand</string>

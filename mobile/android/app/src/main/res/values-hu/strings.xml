@@ -176,6 +176,10 @@
     <string name="label_fit_min">Legrövidebb címke</string>
     <string name="label_fit_max">Leghosszabb címke</string>
     <string name="label_fit_margin">Margó a tartalom után</string>
+    <string name="label_tail">Kábelcímke farka</string>
+    <string name="label_tail_sub">A címke üres vége, amely a kábelre tekeredik, és nem kerül rá tartalom</string>
+    <string name="label_tail_length">Farok hossza</string>
+    <string name="label_tail_side">Farok helye</string>
     <string name="orientation">Tájolás</string>
     <string name="landscape">Fekvő</string>
     <string name="portrait">Álló</string>

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use egui::{Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use labely_core::document::TailSide;
 use labely_core::{Document, Element, ElementId};
 use serde_json::json;
 
@@ -638,6 +639,20 @@ pub fn canvas(app: &mut LabelyApp, ui: &mut Ui) {
             let bottom = view.to_screen(x, doc.label.height_mm);
             painter.add(egui::Shape::dashed_line(&[top, bottom], edge, 4.0, 3.0));
         }
+    }
+    if let Some((x0, y0, x1, y1)) = doc.label.tail_rect() {
+        // The cable-label tail (ADR-0054): blank media that wraps the cable. Shaded gray,
+        // with a dashed edge where the content area ends; not part of the printed raster.
+        let r = Rect::from_min_max(view.to_screen(x0, y0), view.to_screen(x1, y1));
+        painter.rect_filled(r, 0.0, Color32::from_black_alpha(36));
+        let edge = Stroke::new(1.0, Color32::from_black_alpha(120));
+        let line = match doc.label.tail.map(|t| t.side) {
+            Some(TailSide::Top) => [r.left_bottom(), r.right_bottom()],
+            Some(TailSide::Left) => [r.right_top(), r.right_bottom()],
+            Some(TailSide::Right) => [r.left_top(), r.left_bottom()],
+            _ => [r.left_top(), r.right_top()],
+        };
+        painter.add(egui::Shape::dashed_line(&line, edge, 4.0, 3.0));
     }
 
     let selection = app.selection();

@@ -42,6 +42,9 @@ struct LabelCanvas: View {
                         if let span = printable(doc) {
                             OutsideHead(leftMm: span.0, rightMm: span.1, widthMm: doc.label.widthMm)
                         }
+                        if let tail = doc.label.tailRect {
+                            CableTail(rectMm: tail, side: doc.label.tail?.side ?? "bottom", widthMm: doc.label.widthMm)
+                        }
                         if prefs.showGrid { GridLines(stepMm: prefs.gridMm, ptPerMm: s) }
                     }
                     .frame(width: rect.width, height: rect.height)
@@ -412,6 +415,37 @@ private struct OutsideHead: View {
         }
         .allowsHitTesting(false)
         .accessibilityLabel(L("outside_head"))
+    }
+}
+
+/// The cable-label tail: blank media that wraps the cable, shaded with a dashed edge where the
+/// content area ends, as the studio draws it.
+private struct CableTail: View {
+    let rectMm: CGRect
+    let side: String
+    let widthMm: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let k = geo.size.width / max(widthMm, 0.1)
+            let r = CGRect(x: rectMm.minX * k, y: rectMm.minY * k, width: rectMm.width * k, height: rectMm.height * k)
+            ZStack(alignment: .topLeading) {
+                Palette.text2.opacity(0.16)
+                    .frame(width: r.width, height: r.height)
+                    .offset(x: r.minX, y: r.minY)
+                Path { p in
+                    switch side {
+                    case "top": p.move(to: CGPoint(x: r.minX, y: r.maxY)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+                    case "left": p.move(to: CGPoint(x: r.maxX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+                    case "right": p.move(to: CGPoint(x: r.minX, y: r.minY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+                    default: p.move(to: CGPoint(x: r.minX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+                    }
+                }
+                .stroke(Palette.text2.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityLabel(L("label_tail"))
     }
 }
 

@@ -48,6 +48,48 @@ public struct LabelInfo: Sendable, Equatable {
     /// Whether each label is printed as long as its content: the fit is set and the paper is
     /// continuous.
     public var fitsLength: Bool { fit != nil && media == "continuous" }
+    /// The cable-label tail (`tail`): blank media at one edge that wraps the cable; nil
+    /// without one.
+    public var tail: Tail?
+
+    /// The tail area in mm, or nil without a tail.
+    public var tailRect: CGRect? {
+        guard let t = tail else { return nil }
+        let n = t.lengthMm
+        switch t.side {
+        case "top": return CGRect(x: 0, y: 0, width: widthMm, height: n)
+        case "left": return CGRect(x: 0, y: 0, width: n, height: heightMm)
+        case "right": return CGRect(x: widthMm - n, y: 0, width: n, height: heightMm)
+        default: return CGRect(x: 0, y: heightMm - n, width: widthMm, height: n)
+        }
+    }
+
+    /// Length of a tail switched on in the settings: a third of the height (a new tail is at
+    /// the bottom), in whole mm when that leaves room.
+    public var defaultTailMm: Double {
+        let third = heightMm / 3
+        let whole = third.rounded()
+        return whole > 0 && whole < heightMm ? whole : third
+    }
+}
+
+/// The tail of a cable label: `lengthMm` deep at `side` (`top`, `bottom`, `left`, `right`),
+/// part of the label size.
+public struct Tail: Sendable, Equatable {
+    public static let sides = ["top", "bottom", "left", "right"]
+
+    public let side: String
+    public let lengthMm: Double
+
+    public init(side: String, lengthMm: Double) {
+        self.side = side
+        self.lengthMm = lengthMm
+    }
+
+    static func from(_ j: JSON?) -> Tail? {
+        guard let j, let n = j["length_mm"]?.double else { return nil }
+        return Tail(side: j["side"]?.string ?? "bottom", lengthMm: n)
+    }
 }
 
 /// How a continuous label follows its content: between `minMm` and `maxMm`, `marginMm` after
@@ -159,7 +201,8 @@ public struct Doc: Sendable, Equatable {
                 printerModel: model?.isEmpty == false ? model : nil,
                 density: l["density"]?.int,
                 cornerRadiusMm: l["corner_radius_mm"]?.double ?? 0,
-                fit: FitLength.from(l["fit_length"])
+                fit: FitLength.from(l["fit_length"]),
+                tail: Tail.from(l["tail"])
             ),
             elements: (page?["elements"]?.objects ?? []).compactMap(Element.from),
             variables: variables,

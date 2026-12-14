@@ -471,6 +471,28 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
         }
     }
 
+    // The tail of a cable label wraps around the cable and stays blank (ADR-0054).
+    if let Some((tx0, ty0, tx1, ty1)) = label.tail_rect() {
+        for e in &visible {
+            let (x0, y0, x1, y1) = rotated_bounds(e);
+            if x0 < tx1 - EPS && tx0 + EPS < x1 && y0 < ty1 - EPS && ty0 + EPS < y1 {
+                issues.push(CheckIssue::new(
+                    "in_tail",
+                    Severity::Warning,
+                    Some(e.id),
+                    format!(
+                        "{} element {} reaches into the {} mm cable-label tail",
+                        e.kind.type_name(),
+                        e.id.0,
+                        label.tail.map_or(0.0, |t| t.length_mm)
+                    ),
+                    "the tail wraps around the cable and is left blank: move the element \
+                     into the rest of the label (element.move / element.resize)",
+                ));
+            }
+        }
+    }
+
     // A pure document rule: the renderer draws nothing for an unfilled shape without a stroke.
     for e in &visible {
         let (ElementKind::Rect(p) | ElementKind::Ellipse(p)) = &e.kind else {
@@ -834,7 +856,8 @@ impl Command for DocCheck {
              nothing_drawn (rect or ellipse without stroke and fill), render_failed, text_overflow, text_shrunk (< 5 pt is a warning), encode_failed, \
              module_too_narrow (< 2 dots), quiet_zone, code_unreadable (render, decode, \
              compare), bad_asset, font_fallback, low_contrast, length_cut (a label with \
-             fit_length needs more than fit_max_mm). Returns {ok, dpi, \
+             fit_length needs more than fit_max_mm), in_tail (an element reaches into the \
+             tail of a cable label). Returns {ok, dpi, \
              issues:[{rule, severity, element_id?, message, hint}]}; ok is false when any issue \
              has severity error.",
         )

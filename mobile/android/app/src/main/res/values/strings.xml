@@ -176,6 +176,10 @@
     <string name="label_fit_min">Shortest label</string>
     <string name="label_fit_max">Longest label</string>
     <string name="label_fit_margin">Margin after the content</string>
+    <string name="label_tail">Cable tail</string>
+    <string name="label_tail_sub">Blank end of the label that wraps around the cable; keep content out of it</string>
+    <string name="label_tail_length">Tail length</string>
+    <string name="label_tail_side">Tail side</string>
     <string name="orientation">Orientation</string>
     <string name="landscape">Landscape</string>
     <string name="portrait">Portrait</string>

@@ -178,6 +178,10 @@
     <string name="label_fit_min">Самая короткая этикетка</string>
     <string name="label_fit_max">Самая длинная этикетка</string>
     <string name="label_fit_margin">Отступ после содержимого</string>
+    <string name="label_tail">Хвост кабельной этикетки</string>
+    <string name="label_tail_sub">Незапечатанный конец этикетки, который оборачивается вокруг кабеля и остаётся пустым</string>
+    <string name="label_tail_length">Длина хвоста</string>
+    <string name="label_tail_side">Сторона хвоста</string>
     <string name="orientation">Ориентация</string>
     <string name="landscape">Альбомная</string>
     <string name="portrait">Книжная</string>

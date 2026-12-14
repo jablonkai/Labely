@@ -42,11 +42,11 @@ Hints:
 | `doc.list` | query | → docs (doc_id, name, path, dirty, active) in open order |
 | `doc.activate` | edit | doc_id (not undoable) |
 | `doc.get` | query | doc_id |
-| `doc.set_label` | edit | name, width_mm, height_mm, corner_radius_mm, media, printer_model, density, fit_length (continuous media: the length follows the content), fit_min_mm, fit_max_mm, fit_margin_mm |
-| `doc.rotate_label` | edit | direction (cw/ccw), rotate_content (default true) |
+| `doc.set_label` | edit | name, width_mm, height_mm, corner_radius_mm, media, printer_model, density, fit_length (continuous media: the length follows the content), fit_min_mm, fit_max_mm, fit_margin_mm, tail_length_mm (cable-label tail, 0 removes it), tail_side (`top`, `bottom`, `left`, `right`; default bottom) |
+| `doc.rotate_label` | edit | direction (cw/ccw), rotate_content (default true); a tail turns with the label |
 | `doc.check` | query | dpi, margin_mm, address, doc_id |
 | `paper.list` | query | query (id, name, `50x30`, barcode), model, media, custom → papers [{id, name, width_mm, height_mm, corner_radius_mm, media, custom, barcodes}] |
-| `paper.apply` | edit | id → label |
+| `paper.apply` | edit | id → label; a tail that no longer fits is removed with a warning |
 | `paper.add` | edit | name, width_mm, height_mm, corner_radius_mm, media, barcode → paper with its `my:` id |
 | `paper.delete` | edit | id (`my:` only) → unlinked |
 | `paper.link`, `paper.unlink` | edit | barcode, id → previous |
@@ -261,6 +261,26 @@ printed at its fixed length.
 - `doc.check` reports `length_cut` when the first label needs more than `fit_max_mm`.
 - Not tried on a continuous-roll printer yet; it runs on the simulators.
 
+## Cable labels with a tail
+
+`doc.set_label {tail_length_mm, tail_side}` gives a cable label a tail (ADR-0054): a blank
+strip at one edge of the label that wraps around the cable.
+
+```json
+{"id": "doc.set_label", "params": {"width_mm": 12, "height_mm": 60, "tail_length_mm": 20, "tail_side": "bottom"}}
+```
+
+- The tail is part of the label: `width_mm` × `height_mm` is the whole piece of media, and
+  the content goes in the rest (here 12 × 40 mm at the top). `top` and `bottom` take the tail
+  from the height (the feed), `left` and `right` from the width.
+- `tail_length_mm` must be above 0 and shorter than the side it is taken from; 0 removes the
+  tail. `tail_side` alone moves an existing tail; a new tail defaults to `bottom`.
+- Nothing is masked: the renderer prints what is there, as for an element past the label
+  edge. `doc.check` reports each element that reaches into the tail as `in_tail`. Editors
+  shade the tail; previews and exports show the printed result, so the tail is blank there.
+- `doc.rotate_label` turns the tail with the label. `paper.apply` keeps it when it still fits.
+- A tail and `fit_length` exclude each other (`bad_params`). On a PDF sheet the tail is
+  part of the cell, like the rest of the label.
 
 ## Labels on a sheet (`export.pdf {sheet}`)
 
@@ -341,5 +361,6 @@ out of an A4 page. Look at the page first, then import the part:
 | `font_fallback` | info | The requested font is unavailable. |
 | `low_contrast` | warning | The dithered image is under 2 % or over 98 % black. |
 | `length_cut` | warning | A label with `fit_length` needs more than `fit_max_mm` for its first record: it is cut off there. |
+| `in_tail` | warning | The element's box reaches into the tail of a cable label (one issue per element). |
 
 Paper size is not compared yet, because that needs the label paper database (Phase 3).
