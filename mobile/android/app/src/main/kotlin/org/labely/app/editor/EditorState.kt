@@ -730,6 +730,10 @@ class EditorState(val app: AppState, val docId: String) {
 
     // ---- export ----
 
+    /** The label as a share link (`doc.share_link`, ADR-0057), with its QR code when [qr]. */
+    suspend fun shareLink(qr: Boolean): ShareLink =
+        ShareLink.from(engine.call("doc.share_link", "doc_id" to docId, "qr_png" to qr))
+
     /**
      * Write the label into the engine's `exports/` folder (emptied first) and return the files:
      * one PNG or PDF, or with [all] records one PNG per record (a PDF holds them as pages).

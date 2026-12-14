@@ -21,6 +21,7 @@ pub mod prefs;
 pub mod printers;
 pub mod recovery;
 pub mod rich;
+pub mod share;
 pub mod shell;
 pub mod templates;
 pub mod theme;

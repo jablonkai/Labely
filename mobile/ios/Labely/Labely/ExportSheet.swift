@@ -7,9 +7,16 @@ private struct ExportedFiles: Identifiable {
     let urls: [URL]
 }
 
+/// What the share sheet gets: exported files or a share link's text.
+private struct ShareItems: Identifiable {
+    let id = UUID()
+    let items: [Any]
+}
+
 /// M12 · Exportálás: format, resolution and records, then Share or Export. The engine writes
 /// PNG and PDF as the 1-bit print raster, so the design's SVG, transparency and 1-bit switches
-/// are left out.
+/// are left out. "Share as link" sends the label as a `labely://` link, "Share as QR code" shows
+/// the link's QR code in the sheet (ADR-0057).
 struct ExportSheet: View {
     let ed: EditorState
     let onDismiss: () -> Void
@@ -18,7 +25,9 @@ struct ExportSheet: View {
     @State private var all = false
     @State private var sheetOn = false
     @State private var sheet = SheetOptions()
-    @State private var sharing: ExportedFiles?
+    @State private var sharing: ShareItems?
+    @State private var qr: UIImage?
+    @State private var linking = false
     @State private var saving: ExportedFiles?
 
     var body: some View {
@@ -58,8 +67,29 @@ struct ExportSheet: View {
                 }
             }
             HStack(spacing: 12) {
+                SecondaryButton(text: L("share_link"), icon: .link, enabled: !linking, height: 52) {
+                    shareLink(qr: false) { sharing = ShareItems(items: [$0.url ?? ""]) }
+                }
+                SecondaryButton(text: L("share_qr"), icon: .qr, enabled: !linking, height: 52) {
+                    shareLink(qr: true) { link in qr = link.qrPng.flatMap { UIImage(data: $0) } }
+                }
+            }
+            if let qr {
+                VStack(spacing: 8) {
+                    Image(uiImage: qr)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 240, height: 240)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .accessibilityLabel(L("share_qr"))
+                    Text(L("share_qr_sub")).style(.caption).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            HStack(spacing: 12) {
                 SecondaryButton(text: L("share"), icon: .share, enabled: !ed.exporting, height: 52) {
-                    run { sharing = ExportedFiles(urls: $0) }
+                    run { sharing = ShareItems(items: $0) }
                 }
                 PrimaryButton(text: L("export"), icon: .download, enabled: !ed.exporting) {
                     run { saving = ExportedFiles(urls: $0) }
@@ -68,12 +98,30 @@ struct ExportSheet: View {
             if ed.exporting { ProgressView().frame(maxWidth: .infinity) }
         }
         .presentationDetents([.fraction(0.65), .large])
-        .sheet(item: $sharing) { files in
-            ShareView(urls: files.urls).presentationDetents([.medium, .large])
+        .sheet(item: $sharing) { shared in
+            ShareView(items: shared.items).presentationDetents([.medium, .large])
         }
         .sheet(item: $saving) { files in
             // One file asks where to save it; several ask for a folder.
             SaveView(urls: files.urls).ignoresSafeArea()
+        }
+    }
+
+    /// Encode the label as a link and hand it to `then`, unless it is too large for one (or,
+    /// for `qr`, for a QR code): then the toast says to share the file or the link instead.
+    private func shareLink(qr withQr: Bool, _ then: @escaping (LabelLink) -> Void) {
+        endEditing()
+        linking = true
+        Task {
+            defer { linking = false }
+            guard let link = await ed.shareLink(qr: withQr) else { return }
+            if link.url == nil {
+                ed.app.message = .text(L("share_too_large"))
+            } else if withQr, link.qrPng == nil {
+                ed.app.message = .text(L("share_no_qr"))
+            } else {
+                then(link)
+            }
         }
     }
 
@@ -157,12 +205,12 @@ struct ExportSheet: View {
     }
 }
 
-/// The system share sheet for exported files.
+/// The system share sheet for exported files or a share link.
 private struct ShareView: UIViewControllerRepresentable {
-    let urls: [URL]
+    let items: [Any]
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: urls, applicationActivities: nil)
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

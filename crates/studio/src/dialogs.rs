@@ -258,6 +258,8 @@ pub fn show(app: &mut LabelyApp, ctx: &Context) {
             Dialog::Export(f) => export(app, ui, f),
             Dialog::PdfImport(f) => crate::pdf_import::show(app, ui, f),
             Dialog::About => about(app, ui),
+            Dialog::Share(v) => crate::share::show(app, ui, v),
+            Dialog::OpenLink(text) => crate::share::show_open(app, ui, text),
             Dialog::ConfirmClose(doc_id) => confirm_close(app, ui, doc_id),
             Dialog::ConfirmQuit => confirm_quit(app, ui),
             Dialog::Recover => recover(app, ui),
@@ -692,6 +694,16 @@ fn export(app: &mut LabelyApp, ui: &mut Ui, f: &mut ExportForm) -> bool {
     ui.add_space(10.0);
     ui.separator();
     ui.horizontal(|ui| {
+        // Share as a link or a QR code instead of a file (ADR-0057).
+        for (icon, key, qr) in [("link", "share-link", false), ("qr", "share-qr", true)] {
+            if icons::text_button(ui, icon, &app.i18n.t(key), None, theme::pal().text, None)
+                .clicked()
+                && let Some(d) = crate::share::open_share(app, qr)
+            {
+                app.ui.dialog_next = Some(d);
+                close = true;
+            }
+        }
         theme::trailing(ui, |ui| {
             let go = icons::text_button(
                 ui,

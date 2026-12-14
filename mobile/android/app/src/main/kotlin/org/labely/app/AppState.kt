@@ -606,6 +606,24 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         r
     }
 
+    /**
+     * Open a `labely://open#v1.…` share link (ADR-0057) as a new label. The engine checks the
+     * link like a file. Like a picked file, the label is saved at once as a new file of its
+     * own in app storage, never over an existing one, so it stays in the Home list. An open
+     * editor is closed (and saved) once the link opened; a bad link leaves it as it is.
+     */
+    fun openLink(url: String) = scope.launch {
+        report {
+            val docId = engine.call("doc.open_link", "url" to url.trim()).getString("doc_id")
+            val ed = EditorState(this@AppState, docId)
+            ed.refresh()
+            ed.save()
+            if (editor != null) closeEditor()
+            editor = ed
+            message = context.getString(R.string.share_opened)
+        }
+    }
+
     /** Open a `.labely` file the user picked, as a copy in app storage. */
     fun openUri(uri: Uri) = openPicked { part ->
         context.contentResolver.openInputStream(uri)?.use { input ->

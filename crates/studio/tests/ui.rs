@@ -2412,6 +2412,45 @@ fn export_dialog_writes_one_png_per_record() {
     }
 }
 
+/// "Share as QR code" in the export dialog shows the link and its QR code, and "Open link…"
+/// opens a pasted link as a new unsaved document (issue #221, ADR-0057).
+#[test]
+fn share_dialog_and_open_link() {
+    let mut app = LabelyApp::new(None, options());
+    app.run(
+        "doc.new",
+        json!({"width_mm": 30, "height_mm": 15, "name": "Jar"}),
+    );
+    labely_studio::menu::invoke(&mut app, "export.png");
+    let mut h = harness(app);
+    h.run();
+    h.get_by_label("Share as QR code").click();
+    h.run();
+    let url = match &h.state().ui.dialog {
+        Some(labely_studio::app::Dialog::Share(v)) => {
+            assert!(v.qr && v.png.is_some());
+            v.url.clone().unwrap()
+        }
+        other => panic!("not the share dialog: {other:?}"),
+    };
+    assert!(url.starts_with("labely://open#v1."));
+    h.get_by_label("Copy link").click();
+    h.run();
+    assert!(h.state().ui.dialog.is_none());
+
+    // As pasted into the field.
+    h.state_mut().ui.dialog = Some(labely_studio::app::Dialog::OpenLink(format!(" {url}\n")));
+    h.run();
+    h.get_all_by_label("Open").last().unwrap().click();
+    h.run();
+    let app = h.state();
+    assert!(app.ui.dialog.is_none(), "{:?}", app.ui.status);
+    let docs = labely_core::commands::doc::open_docs(&app.session);
+    assert_eq!(docs.len(), 2);
+    assert_eq!(docs[1].name, "Jar");
+    assert!(docs[1].active && docs[1].path.is_none());
+}
+
 /// A PDF export with the sheet switched on puts the records on one A4 page (issue #216).
 #[test]
 fn export_dialog_lays_a_pdf_out_on_a_sheet() {

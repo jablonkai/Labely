@@ -169,6 +169,10 @@ pub enum Dialog {
     /// Import a PDF page as an image (ADR-0053).
     PdfImport(crate::pdf_import::PdfForm),
     About,
+    /// Share the label as a link or QR code (ADR-0057).
+    Share(crate::share::ShareView),
+    /// Paste a `labely://` link to open.
+    OpenLink(String),
     /// Close a document that has unsaved changes?
     ConfirmClose(String),
     /// Quit while print jobs are queued or printing?
@@ -1011,6 +1015,7 @@ impl LabelyApp {
         crate::jobs::watch(self, &ctx);
         crate::devices::poll(self, &ctx);
         self.quit_step(&ctx);
+        crate::share::poll(self);
         menu::shortcuts(self, &ctx);
         let line = |side: bool| {
             egui::Frame::new()

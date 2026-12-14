@@ -35,6 +35,9 @@ server for AI agents, and Android and iOS apps.
 - PDF pages as images, with a page picker and a crop: cut the shipping label out of an A4 PDF
   and print it on a roll.
 - An open JSON document format (`.labely`), with undo and redo for every change.
+- Share a label as a `labely://` link or its QR code, with no server: the link carries the
+  whole label and opens it in Labely on another computer or phone. A label with pictures
+  is usually too large and is shared as a file.
 - Unsaved documents are autosaved and offered again after a crash.
 - UI in English, German, Spanish, French, Hungarian, Italian, Dutch, Polish, Brazilian
   Portuguese and Russian.
@@ -94,6 +97,8 @@ labely export  label.labely -o sheet.pdf --data names.csv --sheet a4 --rows 7 --
 labely print   badge.labely -p ble:<id> --var "name=Ada Lovelace"
 labely watch   inbox/ --template badge.labely -p ble:<id>   # print files dropped in inbox/
 labely check   label.labely                      # report printing problems
+labely share   label.labely --qr label-qr.png    # print a labely:// link, write its QR code
+labely open-link 'labely://open#v1.…' -o label.labely   # save a shared label
 labely models                                    # every known printer model
 labely run     label.labely --cmd <command> --params '{…}' --save
 labely commands                                  # every command with its JSON schema

@@ -314,6 +314,7 @@ fn capability_flags_are_pinned() {
     const STANDALONE: &[&str] = &[
         "command.batch",
         "doc.open",
+        "doc.open_link",
         "doc.close",
         "history.undo",
         "history.redo",
@@ -329,6 +330,7 @@ fn capability_flags_are_pinned() {
         "pdf.page",
         "element.add_pdf_page",
         "doc.new",
+        "doc.share_link",
         "doc.list",
         "doc.activate",
         "template.new",

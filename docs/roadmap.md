@@ -186,6 +186,9 @@ Ideas parked until everything above is done.
   - Address labels from vCard files and contacts (ADR-0055, #219) are in code on every
     frontend. Open: real exports from Apple Contacts, Google Contacts and Android, and the
     contact pickers on a phone (Android 17 and an older Android, iOS).
+  - Share a label as a `labely://` link or QR code (ADR-0057, #221) is in code on every
+    frontend. Open: the scheme registered by the packaged studio on macOS, Windows and Linux,
+    a link opened from a messenger on a phone, and https app links, which need a domain.
 
 - **Mobile parity.** Done in code on Android and iOS (ADR-0042): data merge, the barcode
   screen, export, printer settings, pinch zoom, resize handles and images. Nothing ran on a

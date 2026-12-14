@@ -133,7 +133,7 @@ and the app was not launched.
 | Area | Feature | Details | VIP-gated? | Evidence | Labely plan |
 |---|---|---|---|---|---|
 | Template | Native template format | Templates are JSON-based models (`TemplateData`), stored locally in Isar and in the cloud. Local open/save exists. The file extension was not confirmed | No | [E: src niimbot_template/models/template_data, template_parse, template_generate] [E: i18n pc0263, pc0268, app01243] [E: fw isar_flutter_libs] UNCERTAIN extension | Ph3 (read-only importer for interop, Labely uses its own open format) |
-| Template | Share template by code | Share a cloud template via a password/code. Recognises codes shared by others | Login | [E: i18n app00335, app00398, app01196, pc0390, pc0391] [E: sym shareCode] | won't (cloud) |
+| Template | Share template by code | Share a cloud template via a password/code. Recognises codes shared by others | Login | [E: i18n app00335, app00398, app01196, pc0390, pc0391] [E: sym shareCode] | won't (cloud); Labely shares a label without a server as a `labely://` link or its QR code (ADR-0057) |
 | PDF | PDF import / PDF print | Pick a PDF (≤10 MB). It is split into per-page images and can be cropped. Desktop saves only page 1 into a template | No | [E: fw pdfx] [E: i18n pc0399, pc0620, pc0621, app100001848–app100001872] [E: src business/desktop/canvas_pdf_calculator, taiwan_pdf_layout_detector] | Ph3 |
 | Image | Image import | PNG/JPEG/HEIC, SVG for UI | No | [E: src canvas_upload_image_utils, canvas_upload_heic_handle_utils] | Ph3 |
 | Export | Export to PDF/PNG | No export-to-file action was found. Output is print-only | — | [E: sym — no export* action] UNCERTAIN | Ph3 (Labely adds PNG/PDF export; PDF also multi-up on A4/Letter sheets, ADR-0052) |

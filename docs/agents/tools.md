@@ -39,6 +39,8 @@ Hints:
 | `doc.open` | edit | path, dpi (NiimBlue and ZPL import) |
 | `doc.save` | edit | path, doc_id |
 | `doc.close` | edit | doc_id |
+| `doc.share_link` | query | doc_id, qr_png (default false) → url (`labely://open#v1.…`, absent over link_limit), bytes, fits_link, fits_qr, link_limit (16384), qr_limit (1370), qr_png_base64 (ADR-0057) |
+| `doc.open_link` | edit | url (a share link) → doc_id, name; a new unsaved document, checked like a `.labely` file (not undoable) |
 | `doc.list` | query | → docs (doc_id, name, path, dirty, active) in open order |
 | `doc.activate` | edit | doc_id (not undoable) |
 | `doc.get` | query | doc_id |
@@ -142,7 +144,7 @@ step that a rollback cannot take back, with `bad_params` on `steps.N.id` before 
 - file writes: `doc.save`, `export.*`;
 - library writes: `template.save`, `.move`, `.duplicate`, `.delete`, `.folder`; `paper.add`,
   `.delete`, `.link`, `.unlink`; `job.history_delete`, `job.history_clear`;
-- `doc.open`, `doc.close`, `history.*` and a nested `command.batch`.
+- `doc.open`, `doc.open_link`, `doc.close`, `history.*` and a nested `command.batch`.
 
 Run these on their own after the batch, or pass `atomic: false`, where every successful step
 stays. `font.add` is allowed; a font it loaded stays loaded when the batch fails.

@@ -454,6 +454,32 @@ struct FeatureTests {
         #expect(AppState.mergeLabels([r("a")], found: []) { _ in false }.isEmpty)
     }
 
+    /// A share link (ADR-0057) opens as a new label in a file of its own; a damaged one leaves
+    /// the open label and says why.
+    @Test func aShareLinkOpensAsANewSavedLabel() async throws {
+        let ed = try await editor()
+        await ed.setLabelProps(["name": "Shared"]).value
+        let link = try #require(await ed.shareLink(qr: true))
+        let url = try #require(link.url)
+        #expect(url.hasPrefix("labely://open#v1.") && link.fitsQr && link.bytes == url.utf8.count)
+        #expect((link.qrPng?.count ?? 0) > 8)
+        #expect(LabelLink.accepts(try #require(URL(string: url))))
+        #expect(!LabelLink.accepts(try #require(URL(string: "https://example.com/#v1.abc"))))
+        #expect(!LabelLink.accepts(try #require(URL(string: "labely://open"))))
+
+        await app.openLink(url).value
+        let opened = try #require(app.editor)
+        #expect(opened.docId != ed.docId && opened.doc?.name == "Shared")
+        #expect(opened.doc?.label.widthMm == 50 && opened.doc?.label.heightMm == 30)
+        let path = try #require(opened.doc?.path)
+        #expect(path != ed.doc?.path && app.recents.first?.path == path)
+        #expect(app.message == .linkOpened)
+
+        app.message = nil
+        await app.openLink("labely://open#v1.AAAA").value
+        #expect(app.editor === opened && app.message != nil)
+    }
+
     /// A picked file becomes a label only once it opened, and a failed open leaves no file (#112).
     @Test func aPickedFileIsKeptOnlyWhenItOpens() async throws {
         let ed = try await editor()

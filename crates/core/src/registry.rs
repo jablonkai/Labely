@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::command::{Command, CommandError, CommandKind, CommandMeta, Ctx, ErrorCode};
 use crate::commands::{
     arrange, data, decor, device, doc, element, export, gs1, history, images, jobs, meta, paper,
-    pdf, render, selection, table, template, variable,
+    pdf, render, selection, share, table, template, variable,
 };
 use crate::schema::{output_schema, params_schema};
 
@@ -295,6 +295,8 @@ fn builtin_entries() -> Vec<Entry> {
         Entry::of::<doc::DocOpen>().in_menu("file", Some("Ctrl+O")),
         Entry::of::<doc::DocSave>().in_menu("file", Some("Ctrl+S")),
         Entry::of::<doc::DocClose>().in_menu("file", Some("Ctrl+W")),
+        Entry::of::<share::DocShareLink>(),
+        Entry::of::<share::DocOpenLink>(),
         Entry::of::<doc::DocList>(),
         Entry::of::<doc::DocActivate>(),
         Entry::of::<template::TemplateNew>().in_menu("file", Some("Ctrl+Shift+N")),

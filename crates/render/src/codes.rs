@@ -586,6 +586,25 @@ mod tests {
         assert!(m.get(0, 0) && m.get(20, 0) && m.get(0, 20));
     }
 
+    /// The share-link QR limit (ADR-0057) is the byte-mode capacity of version 30 at M:
+    /// a link of `MAX_QR_BYTES` is at most 137 modules wide, one byte more is not.
+    #[test]
+    fn share_link_qr_limit_is_version_30_at_m() {
+        use labely_core::share::{LINK_PREFIX, MAX_QR_BYTES};
+        let fill = |n: usize| {
+            let body: String = "aZ0-_"
+                .chars()
+                .cycle()
+                .take(n - LINK_PREFIX.len())
+                .collect();
+            format!("{LINK_PREFIX}v1.{body}")[..n].to_owned()
+        };
+        let m = encode_2d(&fill(MAX_QR_BYTES), Symbology2d::Qr, EccLevel::M).unwrap();
+        assert_eq!(m.width, 17 + 4 * 30, "version 30");
+        let m = encode_2d(&fill(MAX_QR_BYTES + 1), Symbology2d::Qr, EccLevel::M).unwrap();
+        assert!(m.width > 17 + 4 * 30, "version 31 or more");
+    }
+
     #[test]
     fn all_symbologies_encode() {
         let cases: &[(Symbology1d, &str)] = &[

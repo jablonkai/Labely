@@ -144,8 +144,13 @@ struct RootView: View {
                 if case .success(let url) = result { state.newLabelFromData(url) }
             }
         }
-        // A .labely file opened from Files, Mail or another app.
+        // A .labely file opened from Files, Mail or another app, or a labely:// share link
+        // (ADR-0057) from a message, a browser or the camera.
         .onOpenURL { url in
+            if LabelLink.accepts(url) {
+                state.openLink(url.absoluteString)
+                return
+            }
             guard url.isFileURL else { return }
             Task {
                 await state.closeEditor().value
@@ -227,6 +232,7 @@ private struct Toast: View {
         case .failure(let e): L(e)
         case .printerLost: L("printer_lost")
         case .calibrated: L("calibrated")
+        case .linkOpened: L("share_opened")
         }
     }
 }

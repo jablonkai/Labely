@@ -111,6 +111,19 @@ fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
                 save_as(app);
                 ui.close();
             }
+            if ui.button(app.i18n.t("share-open-link")).clicked() {
+                app.ui.dialog = Some(Dialog::OpenLink(String::new()));
+                ui.close();
+            }
+            if ui
+                .add_enabled(has_doc, egui::Button::new(app.i18n.t("share-link")))
+                .clicked()
+            {
+                if let Some(d) = crate::share::open_share(app, false) {
+                    app.ui.dialog = Some(d);
+                }
+                ui.close();
+            }
             if ui.button(app.i18n.t("action-add-font")).clicked() {
                 add_font(app);
                 ui.close();
