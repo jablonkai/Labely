@@ -572,9 +572,11 @@ fn a_second_watcher_on_the_folder_is_refused() {
             .spawn()
             .expect("spawn labely"),
     ));
-    // The lock is taken before the folders are made.
-    wait_for("the processing folder", || {
-        fx.inbox.join("processing").is_dir()
+    // A printed file shows that the first watcher holds the lock and is past its own start-up
+    // recovery, which would file anything it finds in `processing` under `failed`.
+    fx.drop_file("warmup.csv", "name\nGrace\n");
+    wait_for("the first watcher's first file", || {
+        fx.names("done").contains(&"warmup.csv".to_string())
     });
     // What the first watcher has in flight.
     let in_flight = fx.inbox.join("processing").join("orders.csv");
