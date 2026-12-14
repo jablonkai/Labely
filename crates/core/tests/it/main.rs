@@ -18,6 +18,7 @@ mod niimblue;
 mod paper;
 mod phase2;
 mod schema;
+mod sheet;
 mod shell;
 mod templates;
 mod text_data;

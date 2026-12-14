@@ -165,6 +165,46 @@ class EditorStateTest {
         assertTrue("one page $one, three pages $three", three > one)
     }
 
+    @Test
+    fun sheetOptionsAreTheSheetOfExportPdf() {
+        // What is automatic is left to the engine.
+        val plain = SheetOptions().params()
+        assertEquals(setOf("page", "gap_x_mm", "gap_y_mm", "start"), plain.keys().asSequence().toSet())
+        assertEquals("a4", plain.getString("page"))
+        assertEquals(1, plain.getInt("start"))
+        val custom = SheetOptions(SheetPage.Custom, 100.0, 150.0, rows = 4, columns = 2, centred = false, marginTopMm = 5.0, marginLeftMm = 7.5, gapXMm = 2.0, start = 3)
+        val p = custom.params()
+        assertEquals(
+            setOf("page", "page_width_mm", "page_height_mm", "rows", "columns", "margin_top_mm", "margin_left_mm", "gap_x_mm", "gap_y_mm", "start"),
+            p.keys().asSequence().toSet(),
+        )
+        assertEquals("custom", p.getString("page"))
+        assertEquals(7.5, p.getDouble("margin_left_mm"), 0.0)
+        assertEquals(3, p.getInt("start"))
+        assertEquals("letter", SheetOptions(SheetPage.Letter).params().getString("page"))
+        assertEquals(custom, SheetOptions.fromList(custom.toList()))
+    }
+
+    @Test
+    fun exportOnASheetPutsTheRecordsOnOnePage() {
+        val ed = editor()
+        onMain { ed.attachDataNow("products.csv", csv.toByteArray()) }
+        fun pages(f: java.io.File) = Regex("/Count (\\d+)").find(f.readText(Charsets.ISO_8859_1))!!.groupValues[1].toInt()
+        assertEquals(3, pages(onMain { ed.export(ExportFormat.Pdf, 203, all = true) }.single()))
+        val sheet = onMain { ed.export(ExportFormat.Pdf, 203, all = true, sheet = SheetOptions()) }.single()
+        assertEquals(1, pages(sheet))
+        val text = sheet.readText(Charsets.ISO_8859_1)
+        assertTrue(text.contains("/MediaBox [0 0 595.276 841.890]"))
+        assertEquals(3, Regex("/Subtype /Image").findAll(text).count())
+        // From the last cell of a sheet of two, three labels need a second sheet.
+        val l = ed.doc!!.label
+        val two = SheetOptions(SheetPage.Custom, l.widthMm * 2, l.heightMm, start = 2)
+        assertEquals(2, pages(onMain { ed.export(ExportFormat.Pdf, 203, all = true, sheet = two) }.single()))
+        // A grid larger than the page is the engine's error.
+        val e = runCatching { onMain { ed.export(ExportFormat.Pdf, 203, all = true, sheet = SheetOptions(columns = 100)) } }.exceptionOrNull()
+        assertTrue("$e", e != null)
+    }
+
     // ---- resize ----
 
     @Test

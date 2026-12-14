@@ -267,6 +267,9 @@ print.submit ─▶ DeviceHub ─▶ PrinterSession (worker thread per printer, 
   - `labely commands [--json]`
   - `labely render <file> -o out.png [--record N]`
   - `labely check <file>`
+  - `labely export <file> -o out.pdf|out.png [--data x.csv] [--sheet a4|letter|custom --rows N
+    --columns N --margin-top MM --margin-left MM --gap-x MM --gap-y MM --start CELL]`: with
+    `--sheet` the labels of a PDF are multi-up on sheets (ADR-0052)
   - `labely print <file> --printer <ble:NAME|usb:PORT|tcp:HOST[:PORT]|sim:MODEL|fake:DIR> [--data x.csv]` (`--data -` reads CSV from stdin)
   - `labely watch <dir> --template <file> --printer <address> [--once]`: prints each data file
     dropped into the folder, then moves it to `done` or `failed` (ADR-0051,

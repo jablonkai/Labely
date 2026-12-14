@@ -182,5 +182,25 @@ and export with single calls or a non-atomic batch:
 ]}
 ```
 
+### Address labels on an A4 sheet
+
+A 63.5 × 38.1 mm label, one per CSV row, on A4 sheets of 3 × 7 stickers with 2.5 mm between
+the columns. The first three stickers of the first sheet are used already (ADR-0052):
+
+```json
+{"atomic": false, "steps": [
+  {"id": "doc.new", "params": {"width_mm": 63.5, "height_mm": 38.1}},
+  {"id": "data.attach_csv", "params": {"text": "name\nAda\nBob\nCy\n"}},
+  {"id": "element.add_text", "params": {"x_mm": 4, "y_mm": 4, "width_mm": 55, "height_mm": 10,
+    "text": "{{name}}"}},
+  {"id": "export.pdf", "params": {"path": "labels.pdf", "sheet": {"page": "a4", "rows": 7,
+    "columns": 3, "margin_top_mm": 15.15, "margin_left_mm": 7.25, "gap_x_mm": 2.5, "start": 4}}}
+]}
+```
+
+The result reports `pages` (sheets), `labels` and the `sheet` layout used. Leave `rows`,
+`columns` and the margins out to fill and centre the page. A grid that does not fit the page
+is refused with `bad_params`. Print the PDF at 100 %, without "fit to page".
+
 Data that is invalid for the symbology (for example letters in an EAN-13) is accepted when the
 element is added. `check` reports it as `encode_failed`, so run `check` before printing.

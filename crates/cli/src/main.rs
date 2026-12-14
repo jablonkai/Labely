@@ -82,7 +82,8 @@ enum Cmd {
         #[arg(long)]
         data: Option<PathBuf>,
     },
-    /// Export labels to a PDF (one page per label) or a PNG, by the output extension.
+    /// Export labels to a PDF (one page per label, or multi-up on sheets with `--sheet`) or
+    /// a PNG, by the output extension.
     Export {
         file: PathBuf,
         /// `.pdf` or `.png` file to write.
@@ -104,6 +105,8 @@ enum Cmd {
         /// document is not changed.
         #[arg(long = "var", value_name = "NAME=VALUE", value_parser = parse_var)]
         vars: Vec<(String, String)>,
+        #[command(flatten)]
+        sheet: SheetOpts,
     },
     /// Check a document for printing problems.
     Check {
@@ -167,6 +170,72 @@ enum Cmd {
     },
     /// List known printer models.
     Models,
+}
+
+/// The sheet options of `labely export`: the `sheet` parameter of `export.pdf`.
+#[derive(clap::Args)]
+struct SheetOpts {
+    /// PDF: put the labels multi-up on sheets of this page size, for an office printer.
+    /// A cell has the label's size; a grid that does not fit the page is refused.
+    #[arg(long, value_name = "PAGE", value_parser = ["a4", "letter", "custom"])]
+    sheet: Option<String>,
+    /// Page width in mm, with `--sheet custom`.
+    #[arg(long, requires = "sheet", value_name = "MM")]
+    page_width: Option<f64>,
+    /// Page height in mm, with `--sheet custom`.
+    #[arg(long, requires = "sheet", value_name = "MM")]
+    page_height: Option<f64>,
+    /// Label rows per sheet (default: as many as fit).
+    #[arg(long, requires = "sheet")]
+    rows: Option<u32>,
+    /// Label columns per sheet (default: as many as fit).
+    #[arg(long, visible_alias = "cols", requires = "sheet")]
+    columns: Option<u32>,
+    /// Page top to the first row, in mm (default: the grid is centred).
+    #[arg(long, requires = "sheet", value_name = "MM")]
+    margin_top: Option<f64>,
+    /// Page left to the first column, in mm (default: the grid is centred).
+    #[arg(long, requires = "sheet", value_name = "MM")]
+    margin_left: Option<f64>,
+    /// Space between two columns, in mm (default 0).
+    #[arg(long, requires = "sheet", value_name = "MM")]
+    gap_x: Option<f64>,
+    /// Space between two rows, in mm (default 0).
+    #[arg(long, requires = "sheet", value_name = "MM")]
+    gap_y: Option<f64>,
+    /// First cell to fill on the first sheet, 1-based, row by row (for a partly used sheet).
+    #[arg(long, requires = "sheet", value_name = "CELL")]
+    start: Option<u32>,
+}
+
+impl SheetOpts {
+    /// The `sheet` of `export.pdf` these options stand for; `None` without `--sheet`.
+    fn params(self) -> Option<Value> {
+        let mut p = json!({ "page": self.sheet? });
+        let lengths = [
+            ("page_width_mm", self.page_width),
+            ("page_height_mm", self.page_height),
+            ("margin_top_mm", self.margin_top),
+            ("margin_left_mm", self.margin_left),
+            ("gap_x_mm", self.gap_x),
+            ("gap_y_mm", self.gap_y),
+        ];
+        for (name, v) in lengths {
+            if let Some(v) = v {
+                p[name] = json!(v);
+            }
+        }
+        for (name, v) in [
+            ("rows", self.rows),
+            ("columns", self.columns),
+            ("start", self.start),
+        ] {
+            if let Some(v) = v {
+                p[name] = json!(v);
+            }
+        }
+        Some(p)
+    }
 }
 
 /// The print options `labely print` and `labely watch` share.
@@ -449,6 +518,7 @@ fn run(cli: Cli) -> Result<()> {
             records,
             count,
             vars,
+            sheet,
         } => {
             ctx.open(&file)?;
             if let Some(d) = &data {
@@ -461,7 +531,14 @@ fn run(cli: Cli) -> Result<()> {
             if let Some(d) = dpi {
                 p["dpi"] = json!(d);
             }
+            let sheet = sheet.params();
+            if sheet.is_some() && !pdf {
+                bail!("--sheet is for PDF export; give a .pdf file in --output");
+            }
             if pdf {
+                if let Some(s) = sheet {
+                    p["sheet"] = s;
+                }
                 if let Some(r) = records {
                     p["records"] = json!(r);
                 }

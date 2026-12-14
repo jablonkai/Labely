@@ -53,3 +53,4 @@
 | [0049](0049-binding-modifiers.md) | Binding modifiers and hide when empty | proposed |
 | [0050](0050-fit-length-to-content.md) | Length fitted to the content on continuous media | proposed |
 | [0051](0051-watch-folder-and-http-print.md) | Watch folder and local HTTP print endpoint | proposed |
+| [0052](0052-pdf-export-on-sheets.md) | PDF export multi-up on sheets | proposed |

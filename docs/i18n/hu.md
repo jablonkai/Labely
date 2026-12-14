@@ -34,5 +34,6 @@ A number is followed by a singular noun, so plural branches rarely differ:
 | undo / redo | Visszavonás / Mégis | select all | Az összes kijelölése |
 | open / save / close | Megnyitás / Mentés / Bezárás | starter / mine | Kezdő / Saját |
 | margin (blank space) | margó | length (of a label) | hossz |
+| sheet (of labels, A4/Letter) | címkeív | gap (between labels on a sheet) | rés |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF) stay as they are.

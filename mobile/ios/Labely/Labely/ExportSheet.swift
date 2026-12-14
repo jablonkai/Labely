@@ -16,6 +16,8 @@ struct ExportSheet: View {
     @State private var format = ExportFormat.png
     @State private var dpi = Export.defaultDpi
     @State private var all = false
+    @State private var sheetOn = false
+    @State private var sheet = SheetOptions()
     @State private var sharing: ExportedFiles?
     @State private var saving: ExportedFiles?
 
@@ -47,6 +49,7 @@ struct ExportSheet: View {
                     }
                 }
             }
+            if format == .pdf { sheetGroup }
             if let doc = ed.doc {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Export.fileName(docName: doc.name, record: series && format == .png ? ed.record : nil, format: format))
@@ -76,9 +79,62 @@ struct ExportSheet: View {
 
     /// Write the files, then hand them on. A failure shows as the app's message.
     private func run(_ then: @escaping ([URL]) -> Void) {
+        // A field still being typed in commits first.
+        endEditing()
         Task {
-            let urls = await ed.export(format: format, dpi: dpi, allRecords: all)
+            let urls = await ed.export(format: format, dpi: dpi, allRecords: all, sheet: sheetOn && format == .pdf ? sheet : nil)
             if !urls.isEmpty { then(urls) }
+        }
+    }
+
+    /// The label sheet of a PDF: page, grid, gaps, margins and the first cell. The design has
+    /// no such fields, so they are the list rows of the other sheets. The engine checks the grid.
+    private var sheetGroup: some View {
+        ListGroup {
+            SwitchRow(title: L("export_sheet"), subtitle: L("export_sheet_sub"), isOn: sheetOn) { sheetOn = $0 }
+            if sheetOn {
+                RowDivider()
+                SegmentRow(
+                    title: L("export_sheet_page"), value: sheet.page,
+                    options: [(.a4, "A4"), (.letter, L("export_sheet_letter")), (.custom, L("export_sheet_custom"))]
+                ) { sheet.page = $0 }
+                if sheet.page == .custom {
+                    lengthRow(L("export_sheet_page_width"), sheet.pageWidthMm) { if $0 > 0 { sheet.pageWidthMm = $0 } }
+                    lengthRow(L("export_sheet_page_height"), sheet.pageHeightMm) { if $0 > 0 { sheet.pageHeightMm = $0 } }
+                }
+                RowDivider()
+                StepRow(
+                    title: L("export_sheet_columns"), value: Double(sheet.columns), range: 0...Double(SheetOptions.maxCells),
+                    text: sheet.columns == 0 ? L("export_sheet_auto") : String(sheet.columns)
+                ) { sheet.columns = Int($0) }
+                RowDivider()
+                StepRow(
+                    title: L("export_sheet_rows"), value: Double(sheet.rows), range: 0...Double(SheetOptions.maxCells),
+                    text: sheet.rows == 0 ? L("export_sheet_auto") : String(sheet.rows)
+                ) { sheet.rows = Int($0) }
+                lengthRow(L("export_sheet_gap_x"), sheet.gapXMm) { sheet.gapXMm = max($0, 0) }
+                lengthRow(L("export_sheet_gap_y"), sheet.gapYMm) { sheet.gapYMm = max($0, 0) }
+                RowDivider()
+                SwitchRow(title: L("export_sheet_centre"), isOn: sheet.centred) { sheet.centred = $0 }
+                if !sheet.centred {
+                    lengthRow(L("export_sheet_margin_left"), sheet.marginLeftMm) { sheet.marginLeftMm = max($0, 0) }
+                    lengthRow(L("export_sheet_margin_top"), sheet.marginTopMm) { sheet.marginTopMm = max($0, 0) }
+                }
+                RowDivider()
+                StepRow(
+                    title: L("export_sheet_start"), subtitle: L("export_sheet_start_sub"), value: Double(sheet.start),
+                    range: 1...Double(SheetOptions.maxCells * SheetOptions.maxCells), text: String(sheet.start)
+                ) { sheet.start = Int($0) }
+            }
+        }
+    }
+
+    /// One length of the sheet with its field, after a divider.
+    @ViewBuilder
+    private func lengthRow(_ title: String, _ value: Double, _ onCommit: @escaping (Double) -> Void) -> some View {
+        RowDivider()
+        ListRow(title: title) {
+            NumberField(label: "", value: value, live: true, onCommit: onCommit).frame(width: 120)
         }
     }
 

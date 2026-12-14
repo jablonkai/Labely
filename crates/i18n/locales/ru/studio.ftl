@@ -634,6 +634,24 @@ export-files = { $count ->
    *[other] { $count } файла: { $first } … { $last }
 }
 export-action = Экспортировать
+export-sheet = Лист этикеток
+export-sheet-sub = Несколько этикеток на странице, для офисного принтера
+export-sheet-page = Размер страницы
+export-sheet-letter = US Letter
+export-sheet-custom = Другой
+export-sheet-page-width = Ширина страницы
+export-sheet-page-height = Высота страницы
+export-sheet-rows = Строки
+export-sheet-columns = Столбцы
+export-sheet-auto = Авто
+export-sheet-centre = По центру страницы
+export-sheet-margin-top = Отступ сверху
+export-sheet-margin-left = Отступ слева
+export-sheet-gap-x = Зазор между столбцами
+export-sheet-gap-y = Зазор между строками
+export-sheet-start = Начать с этикетки
+export-sheet-start-sub = Пропускает занятые места первого листа
+export-sheet-summary = На листе: { $columns } × { $rows }
 history-subtitle = Вся история печати хранится на этом компьютере; любую печать можно повторить.
 history-progress = Этикеток: { $done } / { $total }
 history-summary = Печатей: { $count } · этикеток: { $labels }

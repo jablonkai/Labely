@@ -638,6 +638,24 @@ export-files = { $count ->
    *[other] { $count } arquivos: { $first } … { $last }
 }
 export-action = Exportar
+export-sheet = Folha de etiquetas
+export-sheet-sub = Várias etiquetas em uma página, para impressora de escritório
+export-sheet-page = Tamanho da página
+export-sheet-letter = Carta (EUA)
+export-sheet-custom = Personalizado
+export-sheet-page-width = Largura da página
+export-sheet-page-height = Altura da página
+export-sheet-rows = Linhas
+export-sheet-columns = Colunas
+export-sheet-auto = Automático
+export-sheet-centre = Centralizar na página
+export-sheet-margin-top = Margem superior
+export-sheet-margin-left = Margem esquerda
+export-sheet-gap-x = Espaço entre colunas
+export-sheet-gap-y = Espaço entre linhas
+export-sheet-start = Começar na etiqueta
+export-sheet-start-sub = Pula os lugares já usados da primeira folha
+export-sheet-summary = Por folha: { $columns } × { $rows }
 history-subtitle = Todas as impressões ficam neste computador; qualquer uma pode ser impressa novamente.
 history-progress = { $done } / { $total } etiquetas
 history-summary = { $count } impressões · { $labels } etiquetas

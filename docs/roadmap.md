@@ -175,6 +175,8 @@ Ideas parked until everything above is done.
   - The watch folder (`labely watch`) and the studio's `POST /print` (ADR-0051, #215) are in
     code and have printed on the simulator and the fake printer only. Open: a run on a real
     printer that goes to sleep between files, and the tests on Windows outside CI.
+  - The PDF export multi-up on A4, Letter and custom sheets (ADR-0052, #216) is in code and
+    its files were read back in the tests. Open: a sheet printed on an office printer.
 
 - **Mobile parity.** Done in code on Android and iOS (ADR-0042): data merge, the barcode
   screen, export, printer settings, pinch zoom, resize handles and images. Nothing ran on a

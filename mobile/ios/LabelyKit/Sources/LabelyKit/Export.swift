@@ -26,6 +26,51 @@ public enum Export {
     }
 }
 
+/// Page of a label sheet: the `page` of the `sheet` of `export.pdf`.
+public enum SheetPage: String, Sendable, CaseIterable {
+    case a4, letter, custom
+}
+
+/// A PDF export multi-up on sheets, for an office printer: the `sheet` of `export.pdf`. A cell
+/// is as large as the label and the engine refuses a grid that does not fit the page. `rows`
+/// and `columns` of 0 mean as many as fit; `centred` leaves the margins to the engine, which
+/// centres the grid. `start` is the first cell filled on the first sheet, counted row by row.
+public struct SheetOptions: Sendable, Equatable {
+    /// Most rows or columns the engine takes.
+    public static let maxCells = 100
+
+    public var page = SheetPage.a4
+    public var pageWidthMm = 210.0
+    public var pageHeightMm = 297.0
+    public var rows = 0
+    public var columns = 0
+    public var centred = true
+    public var marginTopMm = 10.0
+    public var marginLeftMm = 10.0
+    public var gapXMm = 0.0
+    public var gapYMm = 0.0
+    public var start = 1
+
+    public init() {}
+
+    public var params: JSON {
+        var p: [String: JSON] = [
+            "page": JSON(page.rawValue), "gap_x_mm": JSON(gapXMm), "gap_y_mm": JSON(gapYMm), "start": JSON(start),
+        ]
+        if page == .custom {
+            p["page_width_mm"] = JSON(pageWidthMm)
+            p["page_height_mm"] = JSON(pageHeightMm)
+        }
+        if rows > 0 { p["rows"] = JSON(rows) }
+        if columns > 0 { p["columns"] = JSON(columns) }
+        if !centred {
+            p["margin_top_mm"] = JSON(marginTopMm)
+            p["margin_left_mm"] = JSON(marginLeftMm)
+        }
+        return .object(p)
+    }
+}
+
 extension EditorState {
     /// Records an export of everything writes: the rows of the data, 1 without data.
     public var recordCount: Int { max(data?.rowCount ?? 1, 1) }
@@ -33,8 +78,9 @@ extension EditorState {
     /// Write the label into `<data dir>/exports` (emptied first; the engine may write only
     /// below its data directory) and return the files, for the share sheet or the save picker.
     /// PDF is one file with a page per record; PNG with `allRecords` is one file per record.
+    /// With `sheet` a PDF has its labels multi-up on sheets.
     /// A failure becomes the toast message and gives no files.
-    public func export(format: ExportFormat, dpi: Int, allRecords: Bool) async -> [URL] {
+    public func export(format: ExportFormat, dpi: Int, allRecords: Bool, sheet: SheetOptions? = nil) async -> [URL] {
         guard let doc, !exporting else { return [] }
         exporting = true
         defer { exporting = false }
@@ -51,6 +97,7 @@ extension EditorState {
                 try await engine.call("export.pdf", [
                     "doc_id": JSON(docId), "path": JSON(url.path), "dpi": JSON(dpi),
                     "records": JSON(recordsParam(all: allRecords)), "count": hasData ? nil : 1,
+                    "sheet": sheet?.params ?? .null,
                 ])
                 files = [url]
             case .png:

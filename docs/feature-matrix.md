@@ -136,7 +136,7 @@ and the app was not launched.
 | Template | Share template by code | Share a cloud template via a password/code. Recognises codes shared by others | Login | [E: i18n app00335, app00398, app01196, pc0390, pc0391] [E: sym shareCode] | won't (cloud) |
 | PDF | PDF import / PDF print | Pick a PDF (≤10 MB). It is split into per-page images and can be cropped. Desktop saves only page 1 into a template | No | [E: fw pdfx] [E: i18n pc0399, pc0620, pc0621, app100001848–app100001872] [E: src business/desktop/canvas_pdf_calculator, taiwan_pdf_layout_detector] | Ph3 |
 | Image | Image import | PNG/JPEG/HEIC, SVG for UI | No | [E: src canvas_upload_image_utils, canvas_upload_heic_handle_utils] | Ph3 |
-| Export | Export to PDF/PNG | No export-to-file action was found. Output is print-only | — | [E: sym — no export* action] UNCERTAIN | Ph3 (Labely adds PNG/PDF export) |
+| Export | Export to PDF/PNG | No export-to-file action was found. Output is print-only | — | [E: sym — no export* action] UNCERTAIN | Ph3 (Labely adds PNG/PDF export; PDF also multi-up on A4/Letter sheets, ADR-0052) |
 | Font | Font files | TTF/OTF upload | VIP | [E: sym .ttf, .otf] | Ph3 (local) |
 | C1 | Tube template set | A bundled C1 template catalogue | No | [E: asset assets/c1TemplateFile.json] | Ph3 (own templates) |
 

@@ -50,6 +50,7 @@ selector, Android `<plurals>` and xcstrings `variations.plural` lists all three,
 | snap / grid | aggancio / griglia | border (element) | cornice |
 | agent (MCP) / assistant | agente / assistente | lid | coperchio |
 | margin (blank space) | margine | length (of a label) | lunghezza |
+| sheet (of labels, A4/Letter) | foglio di etichette | gap (between labels on a sheet) | spazio |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, mm, dpi, MCP) stay as they
 are.
