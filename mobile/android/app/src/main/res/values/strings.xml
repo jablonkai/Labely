@@ -80,6 +80,7 @@
     <string name="template_charger">Charger</string>
     <string name="template_outlet">Outlet</string>
     <string name="template_return_address">Return address</string>
+    <string name="template_contact_address">Address from contacts</string>
     <string name="template_fragile">Fragile</string>
     <string name="template_this_way_up">This way up</string>
     <string name="template_keep_cold">Keep cold</string>
@@ -360,6 +361,7 @@
     <string name="data_header">First row is the header</string>
     <string name="data_header_sub">Otherwise the columns are A, B, C…</string>
     <string name="data_images">Pictures</string>
+    <string name="data_contacts">Contacts</string>
     <string name="scan_add">Scan a code</string>
     <string name="scan_title">Scan a barcode or QR code</string>
     <string name="scan_hint">Point the camera at a barcode or QR code. It is read on this device.</string>

@@ -227,7 +227,7 @@ reason and a new target. Device rows were checked on a B21 Pro (firmware 3.12).
 | 3 | Serial | Start, step, digits, prefix, suffix | Serial "type" and "priority" semantics were not recovered (UNCERTAIN) → later |
 | 3 | Icons | Bundled set, picker | Own SVG icons (ADR-0016: untrusted SVG input needs a sanitising pass) → later |
 | 3 | Borders | Eight built-in styles | User frames (nine-patch images), same reason as icons → later |
-| 4 | Data source panel | Preview, records, bind, sheet and header row | Editing data in the app, source history, linked templates: Labely reads the file, the spreadsheet app edits it → won't |
+| 4 | Data source panel | Preview, records, bind, sheet and header row; contacts from a vCard file (`data.attach_vcard`, ADR-0055) on every frontend, and from the system contact picker on Android and iOS | Editing data in the app, source history, linked templates: Labely reads the file, the spreadsheet app edits it → won't |
 | 4 | Copies per record | Fixed copies or a copies column (studio, CLI, MCP) | "Sets" (collated copies) → later |
 | 5 | Native template format | — | Read-only importer needs sample files (ADR-0018) → later |
 | 5 | PDF import | One page, or a crop of it, as an image element: `pdf.page`, `element.add_pdf_page` (ADR-0053); studio, CLI, MCP, Android and iOS | All pages at once as records, password prompt → later |

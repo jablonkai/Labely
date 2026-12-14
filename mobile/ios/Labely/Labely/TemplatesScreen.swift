@@ -261,6 +261,7 @@ private let starterNames: [String: String] = [
     "starter:charger": "template_charger",
     "starter:outlet": "template_outlet",
     "starter:return-address": "template_return_address",
+    "starter:contact-address": "template_contact_address",
     "starter:fragile": "template_fragile",
     "starter:this-way-up": "template_this_way_up",
     "starter:keep-cold": "template_keep_cold",

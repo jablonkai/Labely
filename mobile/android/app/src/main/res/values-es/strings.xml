@@ -81,6 +81,7 @@
     <string name="template_charger">Cargador</string>
     <string name="template_outlet">Enchufe</string>
     <string name="template_return_address">Remitente</string>
+    <string name="template_contact_address">Dirección desde contactos</string>
     <string name="template_fragile">Frágil</string>
     <string name="template_this_way_up">Este lado arriba</string>
     <string name="template_keep_cold">Mantener en frío</string>
@@ -366,6 +367,7 @@
     <string name="data_header">La primera fila es el encabezado</string>
     <string name="data_header_sub">Si no, las columnas son A, B, C…</string>
     <string name="data_images">Imágenes</string>
+    <string name="data_contacts">Contactos</string>
     <string name="scan_add">Escanear un código</string>
     <string name="scan_title">Escanear un código de barras o QR</string>
     <string name="scan_hint">Apunta la cámara a un código de barras o QR. Se lee en este dispositivo.</string>

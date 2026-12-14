@@ -57,6 +57,7 @@ a count (no selector), keep it plain and use the plural noun.
 | margin (blank space) | margen | length (of a label) | longitud |
 | sheet (of labels, A4/Letter) | hoja de etiquetas | gap (between labels on a sheet) | separación |
 | tail (of a cable label) | cola | cable label | etiqueta para cable |
+| contact (address book) | contacto | vCard file | archivo vCard |
 
 Product names, units and codes (Labely, Bluetooth, Wi-Fi, QR, EAN, BLE, RFID, PDF, PNG, CSV,
 MCP, USB, mm, dpi, pt) stay as they are, and so do keyboard shortcuts and command ids.

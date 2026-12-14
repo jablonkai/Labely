@@ -24,6 +24,7 @@ mod shell;
 mod tail;
 mod templates;
 mod text_data;
+mod vcard;
 mod zpl;
 
 use labely_core::{CommandError, Session};

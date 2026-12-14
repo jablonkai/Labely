@@ -34,3 +34,5 @@ source per template, and its serial element is text with counter settings.
   later as `DataSource.link` without breaking v2.
 - Jobs render every label up front (at most 5000). The lazy per-record queue in architecture §5
   comes with the print queue later in Phase 3.
+- Update (#219): `data.attach_vcard` reads vCard files and contacts into the same source, with
+  fixed columns (ADR-0055).

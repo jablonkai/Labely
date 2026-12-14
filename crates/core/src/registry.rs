@@ -355,6 +355,7 @@ fn builtin_entries() -> Vec<Entry> {
         Entry::of::<variable::VariableSet>(),
         Entry::of::<data::AttachCsv>().in_menu("data", None),
         Entry::of::<data::AttachXlsx>().in_menu("data", None),
+        Entry::of::<data::AttachVcard>().in_menu("data", None),
         Entry::of::<images::AttachImages>().in_menu("data", None),
         Entry::of::<data::Detach>().in_menu("data", None),
         Entry::of::<data::Get>(),

@@ -371,6 +371,7 @@ fn capability_flags_are_pinned() {
         "variable.set",
         "data.attach_csv",
         "data.attach_xlsx",
+        "data.attach_vcard",
         "data.attach_images",
         "data.detach",
         "data.get",

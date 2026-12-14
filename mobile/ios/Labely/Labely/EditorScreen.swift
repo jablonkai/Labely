@@ -47,9 +47,11 @@ struct EditorScreen: View {
                 .background(Palette.canvas)
                 Divider().overlay(Palette.border)
                 if showData {
-                    DataPanel(ed: ed, onChoose: { pickingData = true }, onImages: { pickingImages = true }, onOptions: { open(.dataOptions) }) {
+                    DataPanel(ed: ed, onChoose: { pickingData = true }, onImages: { pickingImages = true }, onOptions: { open(.dataOptions) }, onScan: {
                         scanning = true
-                    }
+                    }, onContacts: {
+                        ContactPicker.present { ed.attachContacts($0, name: L("data_contacts")) }
+                    })
                 } else {
                     Inspector(ed: ed, open: open)
                 }

@@ -20,7 +20,7 @@ import org.labely.app.R
 
 /** Files in and out of the editor through the system pickers and the share sheet. */
 
-/** MIME types offered when picking a data file: delimited text and spreadsheets. */
+/** MIME types offered when picking a data file: delimited text, vCard (`text/vcard`) and spreadsheets. */
 val DATA_MIME_TYPES = arrayOf(
     "text/*",
     "application/csv",

@@ -95,6 +95,7 @@ Hints:
 | `variable.set` | edit | name, value (used as `{{name}}`), ask_at_print (the print forms ask for it), prompt (label of that field) → name, value, previous, ask_at_print, prompt |
 | `data.attach_csv` | edit | path or text, delimiter, header |
 | `data.attach_xlsx` | edit | path (.xlsx, .xls, .ods), sheet, header |
+| `data.attach_vcard` | edit | path (.vcf) or text (vCard 2.1, 3.0, 4.0) → columns name, organisation, street, postcode, city, region, country, phone, email; one record per card, the preferred (else first) address, phone and e-mail; unreadable cards skipped with a warning |
 | `data.attach_images` | edit | paths (1–500), column (default `image`), place, fit, dither → one record per image, element_id |
 | `data.detach` | edit | doc_id |
 | `data.get` | query | from (1-based), limit |

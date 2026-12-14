@@ -13133,6 +13133,102 @@ expression: r
       "undoable": true
     },
     {
+      "description": "Embed contacts from a vCard file (.vcf, vCard 2.1, 3.0 or 4.0; path or text) as the document's data source, replacing any other. Each card is one record with the columns name, organisation, street, postcode, city, region, country, phone and email; bind them as `{{column}}`. The preferred address, phone and e-mail of a card are used, else the first; a multi-line street keeps its line breaks. Cards that cannot be read are skipped with a warning.",
+      "id": "data.attach_vcard",
+      "journal": true,
+      "kind": "edit",
+      "label": "Attach contacts",
+      "menu": "data",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Summary of the attached data source.",
+        "properties": {
+          "columns": {
+            "description": "Column names; bind them as `{{column}}`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preview": {
+            "description": "The first rows.",
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "row_count": {
+            "description": "Number of records.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sheet": {
+            "description": "Sheet that was read (spreadsheets only).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sheets": {
+            "description": "All sheets in the workbook (spreadsheets only).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "row_count",
+          "preview"
+        ],
+        "title": "DataSummary",
+        "type": "object"
+      },
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "doc_id": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "default": null,
+            "description": "vCard file (.vcf) to read. Pass exactly one of `path` or `text`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "default": null,
+            "description": "vCard content inline: one or more `BEGIN:VCARD` … `END:VCARD` blocks.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "AttachVcardParams",
+        "type": "object"
+      },
+      "undoable": true
+    },
+    {
       "description": "Embed image files as the data source, replacing any other: one record per image with columns `image` (the asset) and `file` (the file name). An image element whose asset is `{{image}}` shows each record's picture; one filling the label is placed unless it exists (place: false skips it). Printing prints one label per image. 1–500 paths.",
       "id": "data.attach_images",
       "journal": true,

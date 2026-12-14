@@ -80,6 +80,7 @@
     <string name="template_charger">Töltő</string>
     <string name="template_outlet">Konnektor</string>
     <string name="template_return_address">Feladó címe</string>
+    <string name="template_contact_address">Cím névjegyből</string>
     <string name="template_fragile">Törékeny</string>
     <string name="template_this_way_up">Ezzel felfelé</string>
     <string name="template_keep_cold">Hűtve tartandó</string>
@@ -360,6 +361,7 @@
     <string name="data_header">Az első sor a fejléc</string>
     <string name="data_header_sub">Különben az oszlopok neve A, B, C…</string>
     <string name="data_images">Képek</string>
+    <string name="data_contacts">Névjegyek</string>
     <string name="scan_add">Kód beolvasása</string>
     <string name="scan_title">Vonalkód vagy QR-kód beolvasása</string>
     <string name="scan_hint">Irányítsd a kamerát egy vonalkódra vagy QR-kódra. A beolvasás ezen az eszközön történik.</string>

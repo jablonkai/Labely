@@ -116,7 +116,8 @@ impl Job {
 }
 
 /// The command that attaches `data`: inline `rows` become CSV text, a spreadsheet path goes
-/// to `data.attach_xlsx`, everything else is `data.attach_csv` params.
+/// to `data.attach_xlsx`, a .vcf path to `data.attach_vcard`, everything else is
+/// `data.attach_csv` params.
 fn data_command(mut data: Map<String, Value>) -> Result<(&'static str, Value), CommandError> {
     if let Some(rows) = data.remove("rows") {
         if data.contains_key("path") || data.contains_key("text") {
@@ -130,16 +131,16 @@ fn data_command(mut data: Map<String, Value>) -> Result<(&'static str, Value), C
         data.insert("header".into(), json!(true));
         return Ok(("data.attach_csv", Value::Object(data)));
     }
-    let spreadsheet = data
+    let ext = data
         .get("path")
         .and_then(Value::as_str)
         .and_then(|p| std::path::Path::new(p).extension())
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .is_some_and(|e| matches!(e.as_str(), "xlsx" | "xlsm" | "xls" | "ods"));
-    let id = if spreadsheet {
-        "data.attach_xlsx"
-    } else {
-        "data.attach_csv"
+        .unwrap_or_default();
+    let id = match ext.as_str() {
+        "xlsx" | "xlsm" | "xls" | "ods" => "data.attach_xlsx",
+        "vcf" | "vcard" => "data.attach_vcard",
+        _ => "data.attach_csv",
     };
     Ok((id, Value::Object(data)))
 }
@@ -439,6 +440,9 @@ mod tests {
         );
         let csv = Job::parse(br#"{"template": "a.labely", "data": {"path": "o.tsv"}}"#).unwrap();
         assert_eq!(csv.data.unwrap().0, "data.attach_csv");
+        let vcf =
+            Job::parse(br#"{"template": "a.labely", "data": {"path": "Friends.vcf"}}"#).unwrap();
+        assert_eq!(vcf.data.unwrap().0, "data.attach_vcard");
         let rows = Job::parse(br#"{"template": "a", "data": {"rows": [{"n": "x"}]}}"#).unwrap();
         assert_eq!(
             rows.data,

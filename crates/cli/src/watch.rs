@@ -29,7 +29,7 @@ pub const PROCESSING: &str = "processing";
 pub const LOCK: &str = ".labely-watch.lock";
 
 /// File extensions that are data files; every other file in the folder is left alone.
-const DATA_EXTENSIONS: [&str; 6] = ["csv", "tsv", "xlsx", "xlsm", "xls", "ods"];
+const DATA_EXTENSIONS: [&str; 8] = ["csv", "tsv", "xlsx", "xlsm", "xls", "ods", "vcf", "vcard"];
 
 /// What `labely watch` was asked to do.
 #[derive(Debug)]
@@ -48,11 +48,18 @@ pub struct Options {
     pub json: bool,
 }
 
-/// Whether the extension marks a spreadsheet (`data.attach_xlsx`) rather than CSV.
-pub fn is_spreadsheet(path: &Path) -> bool {
-    path.extension()
+/// The command that attaches a data file, by its extension: `data.attach_xlsx` for a
+/// spreadsheet, `data.attach_vcard` for contacts (.vcf), else `data.attach_csv`.
+pub fn attach_command(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .is_some_and(|e| matches!(e.as_str(), "xlsx" | "xlsm" | "xls" | "ods"))
+        .unwrap_or_default();
+    match ext.as_str() {
+        "xlsx" | "xlsm" | "xls" | "ods" => "data.attach_xlsx",
+        "vcf" | "vcard" => "data.attach_vcard",
+        _ => "data.attach_csv",
+    }
 }
 
 /// A data file somebody may still be writing.
@@ -461,11 +468,7 @@ impl<'a> Watcher<'a> {
     fn print(&self, path: &Path) -> Result<Envelope, Failure> {
         let mut session = self.session();
         step(&mut session, "doc.open", json!({ "path": self.template }))?;
-        let attach = if is_spreadsheet(path) {
-            "data.attach_xlsx"
-        } else {
-            "data.attach_csv"
-        };
+        let attach = attach_command(path);
         let attached = step(&mut session, attach, json!({ "path": path }))?;
         let mut params = self.opts.print.clone();
         params["address"] = json!(self.opts.printer);
@@ -809,6 +812,7 @@ mod tests {
             ("Orders.XLSX", true),
             ("a.b.tsv", true),
             ("sheet.ods", true),
+            ("contacts.vcf", true),
             (".orders.csv", false),
             ("~$orders.xlsx", false),
             ("orders.csv~", false),
@@ -821,8 +825,12 @@ mod tests {
         ] {
             assert_eq!(is_data_name(name), ok, "{name}");
         }
-        assert!(is_spreadsheet(Path::new("a.XLS")));
-        assert!(!is_spreadsheet(Path::new("a.csv")));
+        assert_eq!(attach_command(Path::new("a.XLS")), "data.attach_xlsx");
+        assert_eq!(attach_command(Path::new("a.csv")), "data.attach_csv");
+        assert_eq!(
+            attach_command(Path::new("friends.VCF")),
+            "data.attach_vcard"
+        );
     }
 
     #[test]

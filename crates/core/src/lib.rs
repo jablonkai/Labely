@@ -23,6 +23,7 @@ pub mod services;
 pub mod session;
 pub mod sheet;
 pub mod steps;
+pub mod vcard;
 
 pub use command::{Command, CommandError, CommandKind, CommandMeta, Ctx, ErrorCode};
 pub use document::{Document, Element, ElementId, ElementKind, InkColor, LabelSpec};

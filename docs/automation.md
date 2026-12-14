@@ -10,8 +10,9 @@ shell script, `labely print --data` is enough; for an AI agent, see
 labely watch ~/labels/inbox --template shipping.labely -p ble:<id>
 ```
 
-Every data file dropped into the folder (`.csv`, `.tsv`, `.xlsx`, `.xls`, `.ods`) is printed
-with the template, one label per row, with the columns bound as `{{column}}`. The file then
+Every data file dropped into the folder (`.csv`, `.tsv`, `.xlsx`, `.xls`, `.ods`, or `.vcf`
+contacts) is printed with the template, one label per row or contact, with the columns bound
+as `{{column}}`. The file then
 moves to `inbox/done`, or to `inbox/failed` with `<name>.error.txt` beside it. A file that
 fails does not stop the watcher.
 

@@ -137,6 +137,13 @@ fun EditorScreen(ed: EditorState, onClose: () -> Unit) {
             }
         }
     }
+    // Contacts from the system picker, without a contacts permission (ADR-0055).
+    val contactsName = stringResource(R.string.data_contacts)
+    val pickContacts = rememberLauncherForActivityResult(PickContacts()) { uri ->
+        if (uri != null) {
+            app.scope.launch { app.report { ed.attachContactsNow(readPickedContacts(context, uri), contactsName) } }
+        }
+    }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             app.scope.launch {
@@ -235,7 +242,7 @@ fun EditorScreen(ed: EditorState, onClose: () -> Unit) {
         }
         HorizontalDivider(color = Palette.border)
         if (dataPanel) {
-            DataPanel(ed, Modifier.fillMaxWidth().height(INSPECTOR_HEIGHT), onImages = { pickImages.launch(visual) }, onOptions = { open(Sheet.Data) }, onScan = { scanning = true }) { pickData.launch(DATA_MIME_TYPES) }
+            DataPanel(ed, Modifier.fillMaxWidth().height(INSPECTOR_HEIGHT), onImages = { pickImages.launch(visual) }, onOptions = { open(Sheet.Data) }, onScan = { scanning = true }, onContacts = { pickContacts.launch(Unit) }) { pickData.launch(DATA_MIME_TYPES) }
         } else {
             Inspector(ed, onBinding = { open(Sheet.Binding) }, onMore = { open(Sheet.Element) }, onIcon = { open(Sheet.ChangeIcon) })
         }
@@ -296,7 +303,7 @@ fun EditorScreen(ed: EditorState, onClose: () -> Unit) {
         Sheet.ChangeIcon -> IconSheet(ed, close) { name -> ed.selected?.takeIf { it.type == "icon" }?.let { ed.setProps(it.id, "icon" to name) } }
         Sheet.Border -> BorderSheet(ed, close)
         Sheet.NewTable -> NewTableSheet(ed, close)
-        Sheet.Data -> DataSheet(ed, onPick = { pickData.launch(DATA_MIME_TYPES) }, onImages = { pickImages.launch(visual) }, onDismiss = close)
+        Sheet.Data -> DataSheet(ed, onPick = { pickData.launch(DATA_MIME_TYPES) }, onImages = { pickImages.launch(visual) }, onContacts = { pickContacts.launch(Unit) }, onDismiss = close)
         null -> Unit
     }
 }

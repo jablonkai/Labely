@@ -691,11 +691,11 @@ pub fn invoke(app: &mut LabelyApp, id: &str) {
                 .collect();
             app.run_each("element.reorder", steps);
         }
-        "data.attach_csv" | "data.attach_xlsx" => {
-            let exts: &[&str] = if id == "data.attach_csv" {
-                &["csv", "tsv", "txt"]
-            } else {
-                &["xlsx", "xlsm", "xls", "ods"]
+        "data.attach_csv" | "data.attach_xlsx" | "data.attach_vcard" => {
+            let exts: &[&str] = match id {
+                "data.attach_csv" => &["csv", "tsv", "txt"],
+                "data.attach_vcard" => &["vcf", "vcard"],
+                _ => &["xlsx", "xlsm", "xls", "ods"],
             };
             if let Some(path) = pick_file(app, exts) {
                 attach_data(app, id, path, None, true);

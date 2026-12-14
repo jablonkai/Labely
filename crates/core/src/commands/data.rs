@@ -419,6 +419,78 @@ impl Command for AttachXlsx {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct AttachVcardParams {
+    #[serde(default)]
+    pub doc_id: Option<String>,
+    /// vCard file (.vcf) to read. Pass exactly one of `path` or `text`.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// vCard content inline: one or more `BEGIN:VCARD` … `END:VCARD` blocks.
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+/// `data.attach_vcard`
+#[derive(Debug)]
+pub struct AttachVcard;
+
+impl Command for AttachVcard {
+    const ID: &'static str = "data.attach_vcard";
+    type Params = AttachVcardParams;
+    type Output = DataSummary;
+
+    fn meta() -> CommandMeta {
+        CommandMeta::edit(
+            "Attach contacts",
+            "Embed contacts from a vCard file (.vcf, vCard 2.1, 3.0 or 4.0; path or text) as \
+             the document's data source, replacing any other. Each card is one record with the \
+             columns name, organisation, street, postcode, city, region, country, phone and \
+             email; bind them as `{{column}}`. The preferred address, phone and e-mail of a \
+             card are used, else the first; a multi-line street keeps its line breaks. Cards \
+             that cannot be read are skipped with a warning.",
+        )
+    }
+
+    fn run(ctx: &mut Ctx<'_>, p: AttachVcardParams) -> Result<DataSummary, CommandError> {
+        let (text, origin, param) = match (&p.path, p.text) {
+            (Some(path), None) => {
+                let bytes = read_file(ctx, path)?;
+                (crate::vcard::decode(&bytes), file_name(path), "path")
+            }
+            (None, Some(text)) => {
+                if text.len() as u64 > MAX_FILE_BYTES {
+                    return Err(CommandError::bad_params(format!(
+                        "the text is larger than {} MiB",
+                        MAX_FILE_BYTES / 1024 / 1024
+                    ))
+                    .with_param("text"));
+                }
+                (text, None, "text")
+            }
+            _ => {
+                return Err(CommandError::bad_params(
+                    "pass exactly one of `path` or `text`",
+                ));
+            }
+        };
+        let cards = crate::vcard::parse(&text);
+        if cards.found == 0 {
+            return Err(CommandError::bad_params("no vCard (BEGIN:VCARD) found")
+                .with_param(param)
+                .with_hint("export the contacts as a vCard (.vcf) file"));
+        }
+        let mut raw = Vec::with_capacity(cards.rows.len() + 1);
+        raw.push(crate::vcard::COLUMNS.map(str::to_owned).to_vec());
+        raw.extend(cards.rows);
+        let (source, mut warnings) = build_source(raw, true, origin)?;
+        let mut all = cards.warnings;
+        all.append(&mut warnings);
+        attach(ctx, p.doc_id.as_deref(), source, all)
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DocParams {
     #[serde(default)]
     pub doc_id: Option<String>,

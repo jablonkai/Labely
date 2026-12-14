@@ -33,7 +33,7 @@ import org.labely.app.ui.theme.Type
  * names the columns, an element for a column, one record per picture, and the serial numbers.
  */
 @Composable
-fun DataSheet(ed: EditorState, onPick: () -> Unit, onImages: () -> Unit, onDismiss: () -> Unit) {
+fun DataSheet(ed: EditorState, onPick: () -> Unit, onImages: () -> Unit, onContacts: () -> Unit, onDismiss: () -> Unit) {
     val data = ed.data
     var serial by remember { mutableStateOf<Serial?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -90,6 +90,7 @@ fun DataSheet(ed: EditorState, onPick: () -> Unit, onImages: () -> Unit, onDismi
             SecondaryButton(stringResource(if (data == null) R.string.data_choose else R.string.data_choose_other), { onPick(); onDismiss() }, Modifier.weight(1f), Ic.Open)
             SecondaryButton(stringResource(R.string.data_images), { onImages(); onDismiss() }, Modifier.weight(1f), Ic.Image)
         }
+        SecondaryButton(stringResource(R.string.data_contacts), { onContacts(); onDismiss() }, Modifier.fillMaxWidth(), Ic.Label)
         if (data != null) SecondaryButton(stringResource(R.string.data_remove), { ed.detachData(); onDismiss() }, Modifier.fillMaxWidth(), Ic.Trash)
     }
     val editing = serial

@@ -81,6 +81,7 @@
     <string name="template_charger">Caricabatterie</string>
     <string name="template_outlet">Presa elettrica</string>
     <string name="template_return_address">Mittente</string>
+    <string name="template_contact_address">Indirizzo dai contatti</string>
     <string name="template_fragile">Fragile</string>
     <string name="template_this_way_up">Questo lato in alto</string>
     <string name="template_keep_cold">Conservare al freddo</string>
@@ -366,6 +367,7 @@
     <string name="data_header">La prima riga è l’intestazione</string>
     <string name="data_header_sub">Altrimenti le colonne sono A, B, C…</string>
     <string name="data_images">Immagini</string>
+    <string name="data_contacts">Contatti</string>
     <string name="scan_add">Scansiona un codice</string>
     <string name="scan_title">Scansiona un codice a barre o QR</string>
     <string name="scan_hint">Inquadra un codice a barre o QR con la fotocamera. Il codice viene letto su questo dispositivo.</string>

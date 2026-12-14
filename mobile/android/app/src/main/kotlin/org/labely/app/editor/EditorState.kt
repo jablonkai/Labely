@@ -532,6 +532,11 @@ class EditorState(val app: AppState, val docId: String) {
      * columns are named A, B, C….
      */
     suspend fun attachDataNow(name: String, bytes: ByteArray, sheet: String? = null, header: Boolean = true) {
+        if (isVcard(name, bytes)) {
+            // A vCard file has fixed columns and no header row, so there is nothing to read again.
+            attachVcardNow(decodeText(bytes), name)
+            return
+        }
         if (isSpreadsheet(name, bytes)) {
             // The engine reads files only inside its data dir; the rows are embedded, so the copy can go.
             val file = File(app.importsDir, exportBaseName(name))
@@ -562,6 +567,26 @@ class EditorState(val app: AppState, val docId: String) {
     }
 
     private var pickedFile: String? = null
+
+    /**
+     * Attach contacts picked with the system contact picker (`data.attach_vcard`): they go to
+     * the engine as vCard text, so no file and no contacts permission is involved. [source] is
+     * shown as the data's name.
+     */
+    suspend fun attachContactsNow(contacts: List<PickedContact>, source: String) {
+        if (contacts.isNotEmpty()) attachVcardNow(contactsToVcard(contacts), source)
+    }
+
+    /** Attach vCard [text] (`data.attach_vcard`); [name] is shown as the data's name. */
+    suspend fun attachVcardNow(text: String, name: String) {
+        engine.call("data.attach_vcard", "doc_id" to docId, "text" to text)
+        forgetPicked()
+        pickedName = name
+        header = true
+        record = 1
+        rows = emptyList()
+        changed()
+    }
 
     /** Whether the picked file is still at hand, so its sheet and header row can be changed. */
     val canReread: Boolean get() = pickedBytes != null && data != null

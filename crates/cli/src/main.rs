@@ -77,7 +77,7 @@ enum Cmd {
         /// Data record to render, 1-based.
         #[arg(long)]
         record: Option<usize>,
-        /// Attach this CSV or spreadsheet first (.csv, .tsv, .xlsx, .xls, .ods; `-` reads CSV
+        /// Attach this data file first (.csv, .tsv, .xlsx, .xls, .ods, .vcf; `-` reads CSV
         /// from stdin).
         #[arg(long)]
         data: Option<PathBuf>,
@@ -91,7 +91,7 @@ enum Cmd {
         output: PathBuf,
         #[arg(long)]
         dpi: Option<u32>,
-        /// Attach this CSV or spreadsheet first (.csv, .tsv, .xlsx, .xls, .ods; `-` reads CSV
+        /// Attach this data file first (.csv, .tsv, .xlsx, .xls, .ods, .vcf; `-` reads CSV
         /// from stdin).
         #[arg(long)]
         data: Option<PathBuf>,
@@ -121,7 +121,7 @@ enum Cmd {
         /// `sim:<model id>`. Add `?model=<id>` for a printer that is not a NIIMBOT.
         #[arg(short, long)]
         printer: String,
-        /// Attach this CSV or spreadsheet first (.csv, .tsv, .xlsx, .xls, .ods; `-` reads CSV
+        /// Attach this data file first (.csv, .tsv, .xlsx, .xls, .ods, .vcf; `-` reads CSV
         /// from stdin).
         #[arg(long)]
         data: Option<PathBuf>,
@@ -137,7 +137,7 @@ enum Cmd {
     /// Print every data file dropped into a folder with a template, then move it to the
     /// folder's `done` or `failed` subfolder. Runs until Ctrl-C.
     Watch {
-        /// Folder to watch for .csv, .tsv, .xlsx, .xls and .ods files.
+        /// Folder to watch for .csv, .tsv, .xlsx, .xls, .ods and .vcf files.
         dir: PathBuf,
         /// Document every file is printed with; each row of a file is one label.
         #[arg(short, long)]
@@ -358,8 +358,8 @@ impl Ctx {
         Ok(())
     }
 
-    /// Attach a CSV (by extension) or spreadsheet as the document's data. `-` reads CSV
-    /// from stdin and passes it inline, so no file path is checked.
+    /// Attach a CSV, spreadsheet or vCard file (by extension) as the document's data. `-`
+    /// reads CSV from stdin and passes it inline, so no file path is checked.
     fn attach(&mut self, path: &Path) -> Result<()> {
         if path == Path::new("-") {
             let mut text = String::new();
@@ -370,11 +370,7 @@ impl Ctx {
                 .context("attaching CSV from stdin")?;
             return Ok(());
         }
-        let id = if watch::is_spreadsheet(path) {
-            "data.attach_xlsx"
-        } else {
-            "data.attach_csv"
-        };
+        let id = watch::attach_command(path);
         self.exec(id, json!({ "path": path }))
             .with_context(|| format!("attaching {}", path.display()))?;
         Ok(())

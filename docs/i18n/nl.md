@@ -51,5 +51,6 @@ branch and the `*[other]` default in Fluent.
 | margin (blank space) | marge | length (of a label) | lengte |
 | sheet (of labels, A4/Letter) | vel met labels | gap (between labels on a sheet) | ruimte |
 | tail (of a cable label) | staart | cable label | kabellabel |
+| contact (address book) | contact | vCard file | vCard-bestand |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, mm, dpi) stay as they are.
