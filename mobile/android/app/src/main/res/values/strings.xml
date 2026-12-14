@@ -225,6 +225,8 @@
     <string name="record_of">%1$d / %2$d</string>
     <string name="loading">Loading…</string>
     <string name="file_too_large">The file is larger than 32 MB</string>
+    <string name="file_unreadable">This file cannot be opened</string>
+    <string name="file_empty">The file is empty</string>
     <string name="binding">Binding</string>
     <string name="binding_none">None</string>
     <string name="binding_column">%1$s column</string>

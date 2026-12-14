@@ -45,6 +45,12 @@ While a job prints the screen stays on, and `PrintService` (a `connectedDevice` 
 service with a wake lock) keeps the job running when the app is in the background or the phone
 is locked (ADR-0045). A Play release needs the foreground-service declaration for it.
 
+Other apps can hand things to `MainActivity` (#225): a picture shared with `ACTION_SEND`
+(`image/*`) starts a new label of the default size with the picture on it, and a `.labely` file
+opened with `ACTION_VIEW` (type `application/x-labely`, or a path ending in `.labely`) opens as
+a new label in app storage. `labely://open#…` links open as in ADR-0057. Both go through the
+engine's document parser and the app's 32 MB and picture limits.
+
 ## AppFunctions
 
 On Android 16 and later, assistants can create, list and print labels through the six

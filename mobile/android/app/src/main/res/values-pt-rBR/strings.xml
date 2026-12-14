@@ -230,6 +230,8 @@
     <string name="record_of">%1$d / %2$d</string>
     <string name="loading">Carregando…</string>
     <string name="file_too_large">O arquivo tem mais de 32 MB</string>
+    <string name="file_unreadable">Não é possível abrir este arquivo</string>
+    <string name="file_empty">O arquivo está vazio</string>
     <string name="binding">Vínculo</string>
     <string name="binding_none">Nenhum</string>
     <string name="binding_column">Coluna %1$s</string>

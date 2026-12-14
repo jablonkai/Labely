@@ -225,6 +225,8 @@
     <string name="record_of">%1$d / %2$d</string>
     <string name="loading">Betöltés…</string>
     <string name="file_too_large">A fájl nagyobb, mint 32 MB</string>
+    <string name="file_unreadable">A fájl nem nyitható meg</string>
+    <string name="file_empty">A fájl üres</string>
     <string name="binding">Kötés</string>
     <string name="binding_none">Nincs</string>
     <string name="binding_column">%1$s oszlop</string>

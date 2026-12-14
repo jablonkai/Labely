@@ -14,6 +14,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.labely.app.editor.EditorState
-import org.labely.app.editor.MAX_DATA_BYTES
+import org.labely.app.editor.decodeImage
+import org.labely.app.editor.imageFrame
+import org.labely.app.editor.readShared
 import org.labely.app.editor.Units
 import org.labely.app.ble.bluetoothProblem
 import org.labely.app.net.localNetworkProblem
@@ -534,16 +537,16 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
 
     // ---- documents ----
 
-    fun newLabel(widthMm: Double, heightMm: Double, media: String = "gap") = openWith {
-        engine.call(
-            "doc.new",
-            "width_mm" to widthMm,
-            "height_mm" to heightMm,
-            "media" to media,
-            "printer_model" to modelId,
-            "name" to context.getString(R.string.new_label_name),
-        )
-    }
+    fun newLabel(widthMm: Double, heightMm: Double, media: String = "gap") = openWith { createDoc(widthMm, heightMm, media) }
+
+    private suspend fun createDoc(widthMm: Double, heightMm: Double, media: String = "gap") = engine.call(
+        "doc.new",
+        "width_mm" to widthMm,
+        "height_mm" to heightMm,
+        "media" to media,
+        "printer_model" to modelId,
+        "name" to context.getString(R.string.new_label_name),
+    )
 
     /** "Labels from data": a new label that opens on the data panel, ready for a file. */
     fun newLabelFromData() = newLabel(PRESET_SIZES[0].first, PRESET_SIZES[0].second).also { dataOnOpen = true }
@@ -627,11 +630,56 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         }
     }
 
-    /** Open a `.labely` file the user picked, as a copy in app storage. */
+    /**
+     * Open a `.labely` file the user picked or another app handed over (#225), as a copy in app
+     * storage. It goes through the engine's document parser like any file.
+     */
     fun openUri(uri: Uri) = openPicked { part ->
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            part.outputStream().use { if (!copyCapped(input, it, MAX_DATA_BYTES)) error(context.getString(R.string.file_too_large)) }
-        } ?: error("cannot read $uri")
+        part.outputStream().use { readShared(context, uri, it) }
+        if (part.length() == 0L) error(context.getString(R.string.file_empty))
+    }
+
+    /**
+     * A picture another app shared (#225): a new label of the new-label sheet's default size
+     * (the first of [PRESET_SIZES]) with the picture fitted in, as when one is inserted in the
+     * editor. Like a link, the label is saved at once as a new file. A picture that cannot be
+     * read, or that the engine refuses, leaves no label and the open editor as it is.
+     */
+    fun openImage(uri: Uri) = scope.launch {
+        report {
+            val image = decodeImage(context, readShared(context, uri))
+            val (w, h) = PRESET_SIZES[0]
+            val docId = createDoc(w, h).getString("doc_id")
+            val ed = try {
+                val f = imageFrame(w, h, image.width, image.height)
+                engine.call(
+                    "element.add_image",
+                    "doc_id" to docId,
+                    "x_mm" to f.xMm,
+                    "y_mm" to f.yMm,
+                    "width_mm" to f.widthMm,
+                    "height_mm" to f.heightMm,
+                    "data_base64" to Base64.getEncoder().encodeToString(image.bytes),
+                    "mime" to image.mime,
+                )
+                EditorState(this@AppState, docId).also {
+                    it.refresh()
+                    it.save()
+                }
+            } catch (e: Throwable) {
+                withContext(NonCancellable) { runCatching { engine.call("doc.close", "doc_id" to docId) } }
+                throw e
+            }
+            if (editor != null) closeEditor()
+            editor = ed
+        }
+    }
+
+    /** Open what another app handed over: a share link, a `.labely` file or a picture. */
+    fun receive(incoming: Incoming) = when (incoming) {
+        is Incoming.Link -> openLink(incoming.url)
+        is Incoming.Document -> openUri(incoming.uri)
+        is Incoming.Image -> openImage(incoming.uri)
     }
 
     /**
@@ -670,6 +718,8 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
             val ed = EditorState(this@AppState, docId)
             ed.operator = operator
             ed.refresh()
+            // A file another app handed over can arrive while a label is open (#225).
+            if (editor != null) closeEditor()
             editor = ed
         }
     }

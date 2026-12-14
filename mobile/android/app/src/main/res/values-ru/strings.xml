@@ -235,6 +235,8 @@
     <string name="record_of">%1$d / %2$d</string>
     <string name="loading">Загрузка…</string>
     <string name="file_too_large">Файл больше 32 MB</string>
+    <string name="file_unreadable">Не удаётся открыть этот файл</string>
+    <string name="file_empty">Файл пуст</string>
     <string name="binding">Связь</string>
     <string name="binding_none">Нет</string>
     <string name="binding_column">Столбец %1$s</string>
