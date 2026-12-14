@@ -520,6 +520,15 @@
     <string name="print_advanced">Avanzate</string>
     <string name="print_ask">Da compilare prima della stampa</string>
     <string name="print_ask_hint">Usato solo per questa stampa. L’etichetta non viene modificata.</string>
+    <!-- Operator screen: a label opened for printing (ADR-0058) -->
+    <string name="operator_open">Apri per la stampa</string>
+    <string name="operator_title">Aperta per la stampa</string>
+    <string name="operator_subtitle">Compila i campi, scegli il numero e stampa. Qui l’etichetta non si può modificare.</string>
+    <string name="operator_nothing">Questa etichetta non ha nulla da compilare. Scegli il numero e stampa.</string>
+    <string name="operator_edit">Modifica modello…</string>
+    <string name="operator_edit_title">Modificare il modello?</string>
+    <string name="operator_edit_text">Si apre l’editor e l’etichetta si può modificare. Le modifiche vengono salvate subito. Serve a evitare modifiche accidentali; non è un blocco.</string>
+    <string name="operator_edit_confirm">Modifica modello</string>
     <string name="print_cancel">Annulla stampa</string>
     <string name="print_count">Etichette</string>
     <string name="print_count_sub">I numeri di serie avanzano a ogni etichetta</string>

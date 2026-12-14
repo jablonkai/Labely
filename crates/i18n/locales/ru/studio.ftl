@@ -448,6 +448,16 @@ print-copies-column-hint = Столбец с числом копий каждо�
 print-preview = Предпросмотр (как при печати)
 print-ask = Заполните перед печатью
 print-ask-hint = Только для этой печати. Этикетка не изменяется.
+# Operator screen: a document opened for printing (ADR-0058)
+operator-open = Открыть для печати…
+operator-open-file = Открыть для печати
+operator-title = Открыто для печати
+operator-subtitle = Заполните поля, укажите количество и печатайте. Здесь этикетку нельзя изменить.
+operator-nothing = В этой этикетке нечего заполнять. Укажите количество и печатайте.
+operator-edit = Изменить шаблон…
+operator-edit-title = Изменить шаблон?
+operator-edit-text = Откроется редактор, и этикетку можно будет изменить. Изменения попадут в файл только после сохранения. Это защита от случайных изменений, а не блокировка.
+operator-edit-confirm = Изменить шаблон
 data-sheet = Лист
 data-header-row = Первая строка — заголовок
 data-header-row-hint = Если выключено, первая строка содержит данные, а столбцы называются A, B, C…

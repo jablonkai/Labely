@@ -407,6 +407,41 @@ class EditorStateTest {
         assertEquals(own, onMain { png(null) })
     }
 
+    /** Issue #222: a label opened for printing takes answers and prints without being edited. */
+    @Test
+    fun openForPrintingPrintsWithoutEditing() {
+        val made = editor()
+        onMain {
+            made.addText("{{lot}}").join()
+            made.exec("variable.set", "name" to "lot", "value" to "", "ask_at_print" to true, "prompt" to "Lot number").join()
+        }
+        val path = made.doc!!.path!!
+        val bytes = java.io.File(path).readBytes()
+        val recent = app.recents.first { it.path == path }
+
+        onMain { app.openForPrinting(recent).join() }
+        val ed = app.editor!!
+        assertNotSame(made, ed)
+        assertTrue(ed.operator)
+        assertEquals(listOf("lot"), ed.doc!!.asked.map { it.name })
+        val shown = ed.preview
+        onMain { ed.answer("lot", "L-7").join() }
+        assertNotSame(shown, ed.preview)
+        onMain { app.connectNow(SIM_ADDRESS) }
+        ed.print(PrintOptions(variables = ed.jobVariables()))
+        onMain { while (ed.progress?.finished != true) delay(10) }
+        assertEquals("done", ed.progress!!.state)
+        // The answers never reach the document or its file.
+        assertTrue(ed.saved)
+        assertFalse(ed.doc!!.canUndo)
+        assertEquals("", ed.doc!!.variables["lot"])
+        assertTrue(bytes.contentEquals(java.io.File(path).readBytes()))
+
+        onMain { ed.editTemplate()?.join() }
+        assertFalse(ed.operator)
+        assertTrue(ed.jobVariables().isEmpty())
+    }
+
     @Test
     fun printerSettingsAreReadAndWritten() {
         onMain {

@@ -78,8 +78,19 @@ fn enabled(app: &LabelyApp, id: &str) -> bool {
     }
 }
 
-/// The top menu bar.
+/// The File menu commands the operator screen keeps: none of them changes the document
+/// (ADR-0058).
+const OPERATOR_COMMANDS: [&str; 4] = ["doc.new", "doc.open", "template.new", "doc.close"];
+
+/// The top menu bar. On the operator screen only a File menu whose items leave the document
+/// as it is.
 pub fn menu_bar(app: &mut LabelyApp, ui: &mut Ui) {
+    if app.operating() {
+        egui::MenuBar::new().ui(ui, |ui| {
+            ui.menu_button(app.i18n.t("menu-file"), |ui| operator_items(app, ui));
+        });
+        return;
+    }
     egui::MenuBar::new().ui(ui, |ui| {
         for menu in MENUS {
             let title = app.i18n.t(&format!("menu-{menu}"));
@@ -100,10 +111,48 @@ pub fn menu_bar(app: &mut LabelyApp, ui: &mut Ui) {
     });
 }
 
+/// The File menu of the operator screen.
+fn operator_items(app: &mut LabelyApp, ui: &mut Ui) {
+    for id in OPERATOR_COMMANDS {
+        let mut button = egui::Button::new(command_label(&app.i18n, id));
+        let shortcut = Registry::builtin()
+            .get(id)
+            .and_then(|e| e.meta.shortcut)
+            .and_then(parse_shortcut);
+        if let Some(sc) = shortcut {
+            button = button.shortcut_text(ui.ctx().format_shortcut(&sc));
+        }
+        if ui.add(button).clicked() {
+            invoke(app, id);
+            ui.close();
+        }
+    }
+    if ui.button(app.i18n.t("operator-open")).clicked() {
+        ui.close();
+        open_for_printing(app);
+    }
+    ui.separator();
+    if ui.button(app.i18n.t("operator-edit")).clicked() {
+        app.ui.dialog = Some(Dialog::ConfirmEdit);
+        ui.close();
+    }
+}
+
+/// Ask for a document and open it for printing (ADR-0058).
+pub fn open_for_printing(app: &mut LabelyApp) {
+    if let Some(path) = pick_file(app, &["labely", "json", "zpl"]) {
+        app.open_for_printing(&path);
+    }
+}
+
 /// Studio-only items (view state, settings) after the generated ones.
 fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
     match menu {
         "file" => {
+            if ui.button(app.i18n.t("operator-open")).clicked() {
+                ui.close();
+                open_for_printing(app);
+            }
             let has_doc = app.session.active_doc_id().is_some();
             let button = egui::Button::new(app.i18n.t("action-save-as"))
                 .shortcut_text(ui.ctx().format_shortcut(&SAVE_AS));
@@ -362,12 +411,14 @@ pub fn language_items(app: &mut LabelyApp, ui: &mut Ui) {
 const HOME_SHORTCUTS: [&str; 3] = ["doc.new", "doc.open", "template.new"];
 
 /// Run shortcuts unless a text field has focus or a dialog is open. While the editor is not
-/// in front, only [`HOME_SHORTCUTS`] act: the hidden document is not edited.
+/// in front (also on the operator screen), only [`HOME_SHORTCUTS`] act: the document is not
+/// edited.
 pub fn shortcuts(app: &mut LabelyApp, ctx: &Context) {
     if ctx.egui_wants_keyboard_input() || app.ui.dialog.is_some() {
         return;
     }
-    let editing = app.editing();
+    // The operator screen edits nothing: only the home shortcuts act there (ADR-0058).
+    let editing = app.editing() && !app.operating();
     // Before the registry loop: Cmd+S would otherwise also match Cmd+Shift+S.
     if editing && ctx.input_mut(|i| i.consume_shortcut(&SAVE_AS)) {
         save_as(app);
@@ -602,7 +653,8 @@ pub fn invoke(app: &mut LabelyApp, id: &str) {
             let is_pdf = path
                 .extension()
                 .is_some_and(|x| x.eq_ignore_ascii_case("pdf"));
-            if is_pdf && app.session.doc(None).is_some() {
+            // Not onto a label opened for printing (ADR-0058).
+            if is_pdf && app.session.doc(None).is_some() && !app.operating() {
                 crate::pdf_import::open(app, &path);
             } else if app.run_reporting("doc.open", json!({ "path": path })).ok {
                 app.ui.fit_pending = true;

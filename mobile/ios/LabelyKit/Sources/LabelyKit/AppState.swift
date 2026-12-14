@@ -319,6 +319,12 @@ public final class AppState {
         openWith { try await self.engine.call("doc.open", ["path": JSON(r.path)]) }
     }
 
+    /// Open `r` for printing (ADR-0058): fill in, count and print, with editing locked.
+    @discardableResult
+    public func openForPrinting(_ r: Recent) -> Task<Void, Never> {
+        openWith(forPrinting: true) { try await self.engine.call("doc.open", ["path": JSON(r.path)]) }
+    }
+
     @discardableResult
     public func openHistory(_ h: HistoryEntry) -> Task<Void, Never> {
         openWith { try await self.engine.call("job.history_open", ["id": JSON(h.id)]) }
@@ -356,11 +362,12 @@ public final class AppState {
         }
     }
 
-    func openWith(_ open: @escaping () async throws -> JSON) -> Task<Void, Never> {
+    func openWith(forPrinting: Bool = false, _ open: @escaping () async throws -> JSON) -> Task<Void, Never> {
         Task {
             await report {
                 guard let docId = try await open()["doc_id"]?.string else { return }
                 let ed = EditorState(app: self, docId: docId)
+                ed.forPrinting = forPrinting
                 try await ed.refresh()
                 editor = ed
             }

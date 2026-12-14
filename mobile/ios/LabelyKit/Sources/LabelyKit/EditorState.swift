@@ -67,6 +67,9 @@ public final class EditorState: Identifiable {
     /// parameters: they go to the preview and to `print.submit`, never into the document.
     public private(set) var answers: [String: String] = [:]
     @ObservationIgnored private var answerTask: Task<Void, Never>?
+    /// Opened for printing (ADR-0058): the operator screen shows the print form with the
+    /// canvas and every editing control left out. How the label was opened, never part of it.
+    public var forPrinting = false
     /// The rows loaded so far, from record 1; `loadMoreRows` pages the rest in.
     public internal(set) var rows: [[String]] = []
     /// File name of CSV attached as text this session: the engine keeps no origin for it.
@@ -164,6 +167,13 @@ public final class EditorState: Identifiable {
     public func answer(_ name: String, _ value: String) -> Task<Void, Never> {
         answers[name] = value
         return renderAnswers()
+    }
+
+    /// Leave the operator screen for the editor; the answers are dropped.
+    @discardableResult
+    public func editTemplate() -> Task<Void, Never> {
+        forPrinting = false
+        return clearAnswers()
     }
 
     /// Drop the answers when the print sheet closes: the canvas shows the document's own

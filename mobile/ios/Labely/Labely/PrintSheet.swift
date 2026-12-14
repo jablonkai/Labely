@@ -13,6 +13,9 @@ struct PrintSheet: View {
 
     let ed: EditorState
     let onDismiss: () -> Void
+    /// The operator screen's form (ADR-0058): no sheet header, and a note when the label asks
+    /// for nothing to fill in.
+    var forPrinting = false
     @State private var copies = 1
     /// `nil` is the label's density, else the model's default.
     @State private var density: Int?
@@ -39,9 +42,13 @@ struct PrintSheet: View {
         let options = options(rows)
         let labels = ed.labelCount(options)
         let rangeOk = records != .range || RecordRange.parse(range, count: rows).map { !$0.isEmpty } == true
-        SheetBody(title: L("print"), onClose: close) {
+        frame {
             if let doc = ed.doc {
-                if !doc.asked.isEmpty { askedFields(doc.asked) }
+                if !doc.asked.isEmpty {
+                    askedFields(doc.asked)
+                } else if forPrinting {
+                    Text(L("operator_nothing")).style(.caption.with(color: Palette.muted))
+                }
                 preview(doc, rows)
                 if let h = app.reprint { Banner(text: L(h.partial ? "print_continue_note" : "print_again_note", h.pages, h.pagesTotal), ok: true) }
 
@@ -179,6 +186,23 @@ struct PrintSheet: View {
         .onAppear(perform: start)
         // The answers are this sheet's: the canvas goes back to the document's values with it.
         .onDisappear { ed.clearAnswers() }
+    }
+
+    /// In a sheet, the sheet's header and scrolling; on the operator screen only the scrolling.
+    @ViewBuilder private func frame<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if forPrinting {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(L("operator_subtitle")).style(.caption.with(color: Palette.muted))
+                    content()
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        } else {
+            SheetBody(title: L("print"), onClose: close) { content() }
+        }
     }
 
     /// Print again takes the job as it was; continuing a part-finished one starts after the

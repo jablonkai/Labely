@@ -81,6 +81,11 @@ private enum class Sheet { Insert, Layers, Label, Paper, Check, SaveTemplate, Pr
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditorScreen(ed: EditorState, onClose: () -> Unit) {
+    // A label opened for printing shows the operator screen until "Edit template" (ADR-0058).
+    if (ed.operator) {
+        OperatorScreen(ed, onClose)
+        return
+    }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     // Text and number fields commit when they lose focus. Hiding the keyboard (Back) or opening
     // a sheet such as Print leaves focus in place, so clear it there: a pending edit is never lost.

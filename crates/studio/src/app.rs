@@ -73,6 +73,8 @@ pub struct StudioOptions {
     pub agent_roots: Vec<PathBuf>,
     /// Document to open at start.
     pub open: Option<PathBuf>,
+    /// Open [`Self::open`] for printing, with editing locked (`--print-mode`, ADR-0058).
+    pub print_mode: bool,
     pub lang: Lang,
     /// Show native file dialogs (off in tests).
     pub native_dialogs: bool,
@@ -103,6 +105,7 @@ impl Default for StudioOptions {
             mcp_port: labely_mcp::connection::DEFAULT_PORT,
             agent_roots: Vec::new(),
             open: None,
+            print_mode: false,
             lang: Lang::detect(),
             native_dialogs: true,
             file_picker: None,
@@ -175,6 +178,8 @@ pub enum Dialog {
     OpenLink(String),
     /// Close a document that has unsaved changes?
     ConfirmClose(String),
+    /// Leave the operator screen for the full editor (ADR-0058)?
+    ConfirmEdit,
     /// Quit while print jobs are queued or printing?
     ConfirmQuit,
     /// Restore the unsaved documents a crashed studio left? They are in
@@ -313,6 +318,9 @@ pub struct UiState {
     pub quit: Option<Quit>,
     /// The system asked for the quit and waits to hear whether it goes ahead.
     pub system_quit: bool,
+    /// Documents opened for printing (ADR-0058): the operator screen shows them, with
+    /// editing locked. How a document is opened, never part of it.
+    pub operator: std::collections::BTreeSet<String>,
 }
 
 /// A spreadsheet attached from the studio.
@@ -406,6 +414,7 @@ impl Default for UiState {
             canvas_size: None,
             quit: None,
             system_quit: false,
+            operator: Default::default(),
         }
     }
 }
@@ -571,7 +580,11 @@ impl LabelyApp {
             }
         }
         if let Some(path) = app.opts.open.clone() {
-            app.run_reporting("doc.open", json!({ "path": path }));
+            if app.opts.print_mode {
+                app.open_for_printing(&path);
+            } else {
+                app.run_reporting("doc.open", json!({ "path": path }));
+            }
         }
         if let Some(path) = app.recovery.take_skipped().first() {
             let text = app.i18n.t_args(
@@ -680,6 +693,42 @@ impl LabelyApp {
         if self.run_reporting("doc.open", json!({ "path": path })).ok {
             self.ui.fit_pending = true;
         }
+    }
+
+    /// Open `path` for printing (ADR-0058): the operator screen, with the fields of the
+    /// variables asked at print time, the preview, the count and Print. True when it opened.
+    pub fn open_for_printing(&mut self, path: &std::path::Path) -> bool {
+        if !self.run_reporting("doc.open", json!({ "path": path })).ok {
+            return false;
+        }
+        if let Some(id) = self.session.active_doc_id().map(str::to_owned) {
+            self.ui.operator.insert(id);
+        }
+        self.ui.home = false;
+        self.ui.fit_pending = true;
+        self.ui.record = 1;
+        crate::dialogs::prepare_print(self);
+        let env = self.run("doc.check", json!({}));
+        self.ui.check = env.result;
+        true
+    }
+
+    /// The operator screen is in front: the active document was opened for printing.
+    pub fn operating(&self) -> bool {
+        self.editing()
+            && self
+                .session
+                .active_doc_id()
+                .is_some_and(|id| self.ui.operator.contains(id))
+    }
+
+    /// Leave the operator screen for the full editor; the typed values are dropped.
+    pub fn edit_template(&mut self) {
+        if let Some(id) = self.session.active_doc_id() {
+            self.ui.operator.remove(id);
+        }
+        self.ui.print.variables.clear();
+        self.ui.fit_pending = true;
     }
 
     /// Close `doc_id`, asking first when it has unsaved changes.
@@ -816,6 +865,7 @@ impl LabelyApp {
             .run_reporting("doc.close", json!({ "doc_id": doc_id }))
             .ok
         {
+            self.ui.operator.remove(doc_id);
             self.ui.fit_pending = true;
         }
     }
@@ -1035,7 +1085,11 @@ impl LabelyApp {
         egui::Panel::bottom("status")
             .frame(shell::bar_frame(theme::pal().chrome, 14, 4))
             .show(ui, |ui| shell::status_bar(self, ui));
-        if self.editing() {
+        if self.operating() {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(theme::pal().bg))
+                .show(ui, |ui| dialogs::operator(self, ui));
+        } else if self.editing() {
             egui::Panel::top("toolbar")
                 .frame(shell::bar_frame(theme::pal().surface, 12, 6))
                 .show(ui, |ui| shell::toolbar(self, ui));

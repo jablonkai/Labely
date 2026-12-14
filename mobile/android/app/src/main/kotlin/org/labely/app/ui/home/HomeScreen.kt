@@ -137,6 +137,7 @@ fun HomeScreen(state: AppState, onNewLabel: () -> Unit, onOpenFile: () -> Unit) 
                             var menu by remember(r.path) { mutableStateOf(false) }
                             IconButton(Ic.More, stringResource(R.string.more), { menu = true }, size = 36.dp)
                             DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem({ Text(stringResource(R.string.operator_open)) }, { menu = false; state.openForPrinting(r) })
                                 DropdownMenuItem({ Text(stringResource(R.string.duplicate)) }, { menu = false; state.duplicateRecent(r, copyName.format(r.name)) })
                                 DropdownMenuItem({ Text(stringResource(R.string.rename)) }, { menu = false; renaming = r })
                                 DropdownMenuItem({ Text(stringResource(R.string.delete), color = Palette.red) }, { menu = false; deleting = r })

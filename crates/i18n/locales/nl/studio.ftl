@@ -444,6 +444,16 @@ print-copies-column-hint = Een kolom met het aantal exemplaren van elk record
 print-preview = Voorvertoning (zoals afgedrukt)
 print-ask = Invullen voor het afdrukken
 print-ask-hint = Geldt alleen voor deze afdruk. Het label wordt niet gewijzigd.
+# Operator screen: a document opened for printing (ADR-0058)
+operator-open = Openen om af te drukken…
+operator-open-file = Openen om af te drukken
+operator-title = Geopend om af te drukken
+operator-subtitle = Vul de velden in, kies het aantal en druk af. Het label kan hier niet worden bewerkt.
+operator-nothing = Dit label heeft niets om in te vullen. Kies het aantal en druk af.
+operator-edit = Sjabloon bewerken…
+operator-edit-title = Sjabloon bewerken?
+operator-edit-text = De editor wordt geopend en het label kan worden gewijzigd. Wijzigingen komen pas in het bestand als je het opslaat. Dit voorkomt per ongeluk wijzigen; het is geen vergrendeling.
+operator-edit-confirm = Sjabloon bewerken
 data-sheet = Werkblad
 data-header-row = Eerste rij is de kop
 data-header-row-hint = Uit: de eerste rij bevat gegevens en de kolommen heten A, B, C…

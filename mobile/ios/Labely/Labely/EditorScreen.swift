@@ -23,9 +23,17 @@ struct EditorScreen: View {
     @State private var savingCopy: PickedFiles?
 
     var body: some View {
-        // The stack only hosts the keyboard's toolbar; its bar stays hidden.
-        NavigationStack {
-            content.toolbar(.hidden, for: .navigationBar)
+        // A label opened for printing shows the operator screen until "Edit template"
+        // (ADR-0058).
+        if ed.forPrinting {
+            NavigationStack {
+                OperatorScreen(ed: ed, onClose: onClose).toolbar(.hidden, for: .navigationBar)
+            }
+        } else {
+            // The stack only hosts the keyboard's toolbar; its bar stays hidden.
+            NavigationStack {
+                content.toolbar(.hidden, for: .navigationBar)
+            }
         }
     }
 

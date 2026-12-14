@@ -108,6 +108,7 @@ struct HomeScreen: View {
 
     @ViewBuilder private func recentMenu(_ r: Recent) -> some View {
         Button { state.openRecent(r) } label: { Label(L("home_open"), systemImage: "doc") }
+        Button { state.openForPrinting(r) } label: { Label(L("operator_open"), systemImage: "printer") }
         Button {
             name = r.name
             renaming = r

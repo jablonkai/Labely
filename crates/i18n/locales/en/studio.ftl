@@ -444,6 +444,16 @@ print-copies-column-hint = A column with the number of copies of each record
 print-preview = Preview (as printed)
 print-ask = Fill in before printing
 print-ask-hint = Used for this print only. The label is not changed.
+# Operator screen: a document opened for printing (ADR-0058)
+operator-open = Open for printing…
+operator-open-file = Open for printing
+operator-title = Opened for printing
+operator-subtitle = Fill in the fields, set the count and print. The label cannot be edited here.
+operator-nothing = This label has nothing to fill in. Set the count and print.
+operator-edit = Edit template…
+operator-edit-title = Edit the template?
+operator-edit-text = The editor opens and the label can be changed. Changes reach the file only when you save it. This guards against accidental changes; it is not a lock.
+operator-edit-confirm = Edit template
 data-sheet = Sheet
 data-header-row = First row is the header
 data-header-row-hint = Off: the first row is data and the columns are named A, B, C…

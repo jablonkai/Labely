@@ -514,6 +514,15 @@
     <string name="print_advanced">Speciális</string>
     <string name="print_ask">Kitöltendő nyomtatás előtt</string>
     <string name="print_ask_hint">Csak erre a nyomtatásra érvényes. A címke nem változik.</string>
+    <!-- Operator screen: a label opened for printing (ADR-0058) -->
+    <string name="operator_open">Megnyitás nyomtatásra</string>
+    <string name="operator_title">Nyomtatásra megnyitva</string>
+    <string name="operator_subtitle">Töltsd ki a mezőket, add meg a darabszámot, és nyomtass. A címke itt nem szerkeszthető.</string>
+    <string name="operator_nothing">Ezen a címkén nincs mit kitölteni. Add meg a darabszámot, és nyomtass.</string>
+    <string name="operator_edit">Sablon szerkesztése…</string>
+    <string name="operator_edit_title">Szerkeszted a sablont?</string>
+    <string name="operator_edit_text">Megnyílik a szerkesztő, és a címke módosítható. A módosítások azonnal mentődnek. Ez a véletlen módosítások ellen véd, nem zárolás.</string>
+    <string name="operator_edit_confirm">Sablon szerkesztése</string>
     <string name="print_cancel">Nyomtatás megszakítása</string>
     <string name="print_count">Címkék</string>
     <string name="print_count_sub">A sorszámok címkénként lépnek</string>

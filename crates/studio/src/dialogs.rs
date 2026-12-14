@@ -261,6 +261,7 @@ pub fn show(app: &mut LabelyApp, ctx: &Context) {
             Dialog::Share(v) => crate::share::show(app, ui, v),
             Dialog::OpenLink(text) => crate::share::show_open(app, ui, text),
             Dialog::ConfirmClose(doc_id) => confirm_close(app, ui, doc_id),
+            Dialog::ConfirmEdit => confirm_edit(app, ui),
             Dialog::ConfirmQuit => confirm_quit(app, ui),
             Dialog::Recover => recover(app, ui),
         };
@@ -934,6 +935,13 @@ fn caption(ui: &mut Ui, text: &str) -> egui::Id {
 /// else the one selected on the printers page, else the first. With none connected the
 /// address stays as it is.
 pub fn open_print(app: &mut LabelyApp) {
+    prepare_print(app);
+    app.ui.dialog = Some(Dialog::Print);
+}
+
+/// Get the print form ready for a new print, in the dialog or on the operator screen: a
+/// connected printer (see [`open_print`]) and the document's own values.
+pub fn prepare_print(app: &mut LabelyApp) {
     let connected = app.session.services().devices.connected();
     let is_connected = |a: &str| connected.iter().any(|d| d.address == a);
     if !is_connected(&app.ui.print.address) {
@@ -949,14 +957,34 @@ pub fn open_print(app: &mut LabelyApp) {
     }
     // A print starts from the document's values, not from the last job's answers.
     app.ui.print.variables.clear();
-    app.ui.dialog = Some(Dialog::Print);
+}
+
+/// The print form is on screen: in the print dialog or on the operator screen (ADR-0058).
+/// Its typed values are in the print raster then.
+pub fn print_form_shown(app: &LabelyApp) -> bool {
+    app.ui.dialog == Some(Dialog::Print) || app.operating()
 }
 
 /// The fields of the variables asked at print time, above the preview (issue #212). What
 /// is typed goes into the form and from there into the preview and the job.
-fn asked_fields(app: &LabelyApp, ui: &mut Ui, doc: &labely_core::Document, form: &mut PrintForm) {
+fn asked_fields(
+    app: &LabelyApp,
+    ui: &mut Ui,
+    doc: &labely_core::Document,
+    form: &mut PrintForm,
+    operator: bool,
+) {
     let asked = doc.asked_variables();
     if asked.is_empty() {
+        // The operator screen says so, so nobody looks for a field that is not there.
+        if operator {
+            ui.label(
+                RichText::new(app.i18n.t("operator-nothing"))
+                    .size(12.5)
+                    .color(theme::pal().muted),
+            );
+            ui.add_space(10.0);
+        }
         return;
     }
     ui.spacing_mut().item_spacing.y = 6.0;
@@ -989,24 +1017,98 @@ fn asked_fields(app: &LabelyApp, ui: &mut Ui, doc: &labely_core::Document, form:
 /// The print dialog (design screen 3): preview with record paging on the left, printer and
 /// options on the right, the labels count on the print button.
 fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
+    ui.set_width(820.0);
+    let close = dialog_header(app, ui, &app.i18n.t("menu-print"));
+    print_body(app, ui, false) || close
+}
+
+/// The operator screen (ADR-0058): the print dialog's form on its own, for a document opened
+/// for printing. Nothing on it edits the document; "Edit template…" leaves it, after asking.
+pub fn operator(app: &mut LabelyApp, ui: &mut Ui) {
+    let name = app
+        .session
+        .doc(None)
+        .map_or_else(String::new, |d| d.name.clone());
+    egui::ScrollArea::both()
+        .id_salt("operator")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.add_space(24.0);
+            ui.vertical_centered(|ui| {
+                theme::card().show(ui, |ui| {
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.set_width(820.0);
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                ui.label(
+                                    RichText::new(&name)
+                                        .font(theme::bold(17.0))
+                                        .color(theme::pal().text),
+                                );
+                                ui.label(
+                                    RichText::new(app.i18n.t("operator-title"))
+                                        .font(theme::bold(12.0))
+                                        .color(theme::pal().primary),
+                                );
+                                ui.label(
+                                    RichText::new(app.i18n.t("operator-subtitle"))
+                                        .size(12.0)
+                                        .color(theme::pal().muted),
+                                );
+                            });
+                            theme::trailing(ui, |ui| {
+                                if icons::text_button(
+                                    ui,
+                                    "pencil",
+                                    &app.i18n.t("operator-edit"),
+                                    None,
+                                    theme::pal().text,
+                                    None,
+                                )
+                                .clicked()
+                                {
+                                    app.ui.dialog = Some(Dialog::ConfirmEdit);
+                                }
+                            });
+                        });
+                        ui.add_space(10.0);
+                        // A queued job leaves the screen as it is, for the next label.
+                        print_body(app, ui, true);
+                    });
+                });
+            });
+        });
+}
+
+/// Leave the operator screen for the editor? Not a lock: it keeps an accidental click from
+/// changing the design (ADR-0058).
+fn confirm_edit(app: &mut LabelyApp, ui: &mut Ui) -> bool {
+    ui.heading(app.i18n.t("operator-edit-title"));
+    ui.label(app.i18n.t("operator-edit-text"));
+    ui.add_space(8.0);
+    let mut done = false;
+    ui.horizontal(|ui| {
+        if ui.button(app.i18n.t("operator-edit-confirm")).clicked() {
+            app.edit_template();
+            done = true;
+        }
+        if ui.button(app.i18n.t("action-cancel")).clicked() {
+            done = true;
+        }
+    });
+    done
+}
+
+/// The print form under the header: the asked variables and the preview on the left, the
+/// printer and options on the right, then Print. True when a job was queued or, in the
+/// dialog, Cancel was clicked. `operator` is the operator screen: no Cancel, and a note when
+/// there is nothing to fill in.
+fn print_body(app: &mut LabelyApp, ui: &mut Ui, operator: bool) -> bool {
     let connected = app.session.services().devices.connected();
     let mut form = app.ui.print.clone();
     load_offsets(app, &mut form);
     let mut close = false;
-    ui.set_width(820.0);
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(app.i18n.t("menu-print"))
-                .font(theme::bold(17.0))
-                .color(theme::pal().text),
-        );
-        theme::trailing(ui, |ui| {
-            if icons::button(ui, "close", &app.i18n.t("action-cancel"), false).clicked() {
-                close = true;
-            }
-        });
-    });
-    ui.add_space(10.0);
     let doc = app.session.doc_arc(None);
     let records = doc
         .as_ref()
@@ -1020,7 +1122,7 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
             |ui| {
                 if let Some(doc) = &doc {
                     // In a scope of its own: its spacing is not the preview's.
-                    ui.scope(|ui| asked_fields(app, ui, doc, &mut form));
+                    ui.scope(|ui| asked_fields(app, ui, doc, &mut form, operator));
                 }
                 // The preview shows what was typed, in the frame it was typed in.
                 app.ui.print.variables.clone_from(&form.variables);
@@ -1453,15 +1555,16 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
             if can_print && print.clicked() && submit(app, &form, &connected) {
                 close = true;
             }
-            if icons::text_button(
-                ui,
-                "close",
-                &app.i18n.t("action-cancel"),
-                None,
-                theme::pal().text,
-                None,
-            )
-            .clicked()
+            if !operator
+                && icons::text_button(
+                    ui,
+                    "close",
+                    &app.i18n.t("action-cancel"),
+                    None,
+                    theme::pal().text,
+                    None,
+                )
+                .clicked()
             {
                 close = true;
             }

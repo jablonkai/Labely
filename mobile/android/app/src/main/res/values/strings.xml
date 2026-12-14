@@ -514,6 +514,15 @@
     <string name="print_advanced">Advanced</string>
     <string name="print_ask">Fill in before printing</string>
     <string name="print_ask_hint">Used for this print only. The label is not changed.</string>
+    <!-- Operator screen: a label opened for printing (ADR-0058) -->
+    <string name="operator_open">Open for printing</string>
+    <string name="operator_title">Opened for printing</string>
+    <string name="operator_subtitle">Fill in the fields, set the count and print. The label cannot be edited here.</string>
+    <string name="operator_nothing">This label has nothing to fill in. Set the count and print.</string>
+    <string name="operator_edit">Edit template…</string>
+    <string name="operator_edit_title">Edit the template?</string>
+    <string name="operator_edit_text">The editor opens and the label can be changed. Changes are saved as you make them. This guards against accidental changes; it is not a lock.</string>
+    <string name="operator_edit_confirm">Edit template</string>
     <string name="print_cancel">Cancel printing</string>
     <string name="print_count">Labels</string>
     <string name="print_count_sub">Serial numbers advance with each label</string>
