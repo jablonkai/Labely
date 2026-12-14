@@ -225,6 +225,8 @@
     <string name="record_of">%1$d / %2$d</string>
     <string name="loading">Laden…</string>
     <string name="file_too_large">Het bestand is groter dan 32 MB</string>
+    <string name="file_unreadable">Dit bestand kan niet worden geopend</string>
+    <string name="file_empty">Het bestand is leeg</string>
     <string name="binding">Koppeling</string>
     <string name="binding_none">Geen</string>
     <string name="binding_column">Kolom %1$s</string>

@@ -42,6 +42,8 @@ server for AI agents, and Android and iOS apps.
 - Share a label as a `labely://` link or its QR code, with no server: the link carries the
   whole label and opens it in Labely on another computer or phone. A label with pictures
   is usually too large and is shared as a file.
+- On Android, share a picture from another app to start a label with it, and open `.labely`
+  files from a file manager or a chat app ("Open with").
 - Unsaved documents are autosaved and offered again after a crash.
 - UI in English, German, Spanish, French, Hungarian, Italian, Dutch, Polish, Brazilian
   Portuguese and Russian.

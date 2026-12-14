@@ -55,6 +55,54 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="labely" android:host="open" />
             </intent-filter>
+            <!-- A picture shared from another app starts a new label with it (#225). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <!--
+              "Open with" for .labely files (#225), opened as a new label in app storage. Android
+              knows no MIME type for .labely, so senders mostly give application/octet-stream (or
+              application/json, as the format is JSON) and only the path can tell. The path of a
+              content URI is often an opaque id without the name, and pathPattern is not a real
+              regex (it does not backtrack, so each extra dot before the extension needs its own
+              pattern), so the extension filters catch only some senders; the x-labely type covers
+              those that set it. The engine's parser decides what actually opens.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/x-labely" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/json" />
+                <data android:pathPattern=".*\\.labely" />
+                <data android:pathPattern=".*\\..*\\.labely" />
+                <data android:pathPattern=".*\\..*\\..*\\.labely" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.labely" />
+            </intent-filter>
+            <!-- A file:// URI without a type, as some file managers still send. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\\.labely" />
+                <data android:pathPattern=".*\\..*\\.labely" />
+                <data android:pathPattern=".*\\..*\\..*\\.labely" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.labely" />
+            </intent-filter>
         </activity>
 
         <!-- Runs while a job prints, so the system does not stop the writes to the printer (#74). -->

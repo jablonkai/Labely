@@ -225,6 +225,8 @@
     <string name="record_of">%1$d / %2$d</string>
     <string name="loading">Wird geladen…</string>
     <string name="file_too_large">Die Datei ist größer als 32 MB</string>
+    <string name="file_unreadable">Diese Datei kann nicht geöffnet werden</string>
+    <string name="file_empty">Die Datei ist leer</string>
     <string name="binding">Verknüpfung</string>
     <string name="binding_none">Keine</string>
     <string name="binding_column">Spalte %1$s</string>
