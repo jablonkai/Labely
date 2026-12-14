@@ -203,7 +203,8 @@ mod tests {
                 )
             );
         }
-        assert_eq!(to_json(&d).unwrap(), text);
+        // A Windows checkout may give the template CRLF line endings; the saved file uses LF.
+        assert_eq!(to_json(&d).unwrap(), text.replace("\r\n", "\n"));
     }
 
     fn doc_json(next_id: u64, elements: Value) -> String {
