@@ -12,6 +12,8 @@ server for AI agents, and Android and iOS apps.
   lines.
 - Data merge from CSV and spreadsheets (`.csv`, `.tsv`, `.xlsx`, `.xls`, `.ods`), serial
   numbers, and scan-to-print record lookup.
+- Address labels from contacts: a vCard file (`.vcf`) or, on the phones, contacts picked
+  with the system picker, with an address starter template bound to their columns.
 - Binding modifiers for optional data: a default value, number padding and decimals, upper
   and lower case, lines dropped when empty, and elements hidden when their data is empty.
 - Variables asked for at print time: the print dialog shows a field for each, and the value
@@ -22,7 +24,7 @@ server for AI agents, and Android and iOS apps.
   density, offset, mirror, 180° rotation and cut options for printers with a cutter.
 - A check before printing that reports printing problems.
 - 16-level grayscale (B1 Pro, B2 Pro, B21 Pro) and red/black two-colour printing.
-- 50 starter templates by category, listed by fit to the loaded roll.
+- 51 starter templates by category, listed by fit to the loaded roll.
 - Automation without code: a watch folder that prints every data file dropped into it, and a
   token-protected local HTTP endpoint (`POST /print`) in the studio.
 - Export to PDF and PNG, also multi-up on A4 or Letter sticker sheets for an office printer.
@@ -41,7 +43,7 @@ The desktop studio:
 | | |
 |---|---|
 | ![Home page with quick sizes and starter templates](docs/screenshots/home.png) | ![Template library with a selected starter template](docs/screenshots/templates.png) |
-| Start from a blank label, a template or a data file. | 50 starter templates and your own folders. |
+| Start from a blank label, a template or a data file. | 51 starter templates and your own folders. |
 | ![Editor with bound data columns and the records table](docs/screenshots/editor.png) | ![Print dialog with a preview of the label as printed](docs/screenshots/print.png) |
 | Bind spreadsheet columns to texts and codes: one label per row. | Preview each record as it reaches the paper, then print. |
 

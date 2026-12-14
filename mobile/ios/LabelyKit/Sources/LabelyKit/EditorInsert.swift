@@ -139,6 +139,8 @@ struct DataFile: Equatable {
     enum Kind: Equatable {
         case csv(String)
         case sheet(URL)
+        /// vCard text: a .vcf file or picked contacts (`data.attach_vcard`); fixed columns.
+        case vcard(String)
     }
 
     var kind: Kind
@@ -288,7 +290,10 @@ extension EditorState {
     /// the column names; none when the data was not attached from a file this session.
     public var dataSheets: [String] { dataFile?.sheets ?? [] }
     public var dataSheet: String? { dataFile?.sheet }
-    public var dataHeader: Bool? { dataFile?.header }
+    public var dataHeader: Bool? {
+        if case .vcard? = dataFile?.kind { return nil }
+        return dataFile?.header
+    }
 
     /// Read the attached file again with another sheet or header setting.
     @discardableResult
@@ -306,6 +311,8 @@ extension EditorState {
                 switch f.kind {
                 case .csv(let text):
                     try await engine.call("data.attach_csv", ["doc_id": JSON(docId), "text": JSON(text), "header": JSON(f.header)])
+                case .vcard(let text):
+                    try await engine.call("data.attach_vcard", ["doc_id": JSON(docId), "text": JSON(text)])
                 case .sheet(let url):
                     let r = try await engine.call("data.attach_xlsx", [
                         "doc_id": JSON(docId), "path": JSON(url.path), "sheet": JSON(f.sheet), "header": JSON(f.header),

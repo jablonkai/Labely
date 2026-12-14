@@ -183,6 +183,9 @@ Ideas parked until everything above is done.
   - Cable labels with a tail (ADR-0054, #218) are in code on every frontend. Open: printing on
     real cable stock with a tail, a paper library entry with a tail, and keeping NiimBlue's
     `tailLength` on import (#227).
+  - Address labels from vCard files and contacts (ADR-0055, #219) are in code on every
+    frontend. Open: real exports from Apple Contacts, Google Contacts and Android, and the
+    contact pickers on a phone (Android 17 and an older Android, iOS).
 
 - **Mobile parity.** Done in code on Android and iOS (ADR-0042): data merge, the barcode
   screen, export, printer settings, pinch zoom, resize handles and images. Nothing ran on a

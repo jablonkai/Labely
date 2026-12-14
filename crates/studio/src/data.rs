@@ -93,6 +93,7 @@ pub fn data_pane(app: &mut LabelyApp, ui: &mut Ui) {
                 for id in [
                     "data.attach_csv",
                     "data.attach_xlsx",
+                    "data.attach_vcard",
                     "data.attach_images",
                     "data.set_serial",
                 ] {
@@ -112,7 +113,11 @@ pub fn data_pane(app: &mut LabelyApp, ui: &mut Ui) {
             None => {
                 ui.label(RichText::new(app.i18n.t("data-none")).color(theme::pal().text2));
                 ui.add_space(6.0);
-                for (id, icon) in [("data.attach_csv", "file"), ("data.attach_xlsx", "table")] {
+                for (id, icon) in [
+                    ("data.attach_csv", "file"),
+                    ("data.attach_xlsx", "table"),
+                    ("data.attach_vcard", "file"),
+                ] {
                     let w = ui.available_width();
                     if icons::text_button(
                         ui,

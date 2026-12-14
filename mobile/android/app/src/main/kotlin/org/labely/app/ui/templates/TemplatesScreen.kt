@@ -269,6 +269,7 @@ private val STARTER_NAMES = mapOf(
     "starter:charger" to R.string.template_charger,
     "starter:outlet" to R.string.template_outlet,
     "starter:return-address" to R.string.template_return_address,
+    "starter:contact-address" to R.string.template_contact_address,
     "starter:fragile" to R.string.template_fragile,
     "starter:this-way-up" to R.string.template_this_way_up,
     "starter:keep-cold" to R.string.template_keep_cold,

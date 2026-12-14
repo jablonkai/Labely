@@ -149,6 +149,40 @@ class EditorLogicTest {
         assertFalse(isSpreadsheet("a.csv", "a;b".toByteArray()))
         assertEquals("Körte", decodeText("Körte".toByteArray()))
         assertEquals("Körte", decodeText("Körte".toByteArray(charset("windows-1250"))))
+        assertTrue(isVcard("Friends.VCF", ByteArray(0)))
+        assertTrue(isVcard("download", "\uFEFF\r\nbegin:vcard\r\n".toByteArray()))
+        assertFalse(isVcard("a.csv", "name;city".toByteArray()))
+    }
+
+    @Test
+    fun pickedContactsBecomeVcardText() {
+        val postal = android.provider.ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE
+        val phone = android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE
+        val org = android.provider.ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE
+        fun row(key: String, name: String, mime: String, vararg data: Pair<Int, String>) =
+            ContactRow(key, name, mime, (1..10).map { i -> data.firstOrNull { it.first == i }?.second.orEmpty() })
+        val contacts = contactsFromRows(
+            listOf(
+                row("a", "Ada Lovelace", postal, 4 to "12 Sample Street", 5 to "PO Box 7", 7 to "London", 9 to "N1 1AA", 10 to "UK"),
+                row("b", "Bob", postal, 1 to "Formatted only"),
+                row("a", "Ada Lovelace", phone, 1 to "+44 20 0000"),
+                row("a", "Ada Lovelace", phone, 1 to "+44 20 1111"),
+                row("a", "Ada Lovelace", org, 1 to "Example; Ltd", 5 to "R&D"),
+            ),
+        )
+        assertEquals(
+            listOf(
+                PickedContact("Ada Lovelace", "Example; Ltd, R&D", "12 Sample Street\nPO Box 7", "N1 1AA", "London", "", "UK", "+44 20 0000"),
+                PickedContact("Bob", street = "Formatted only"),
+            ),
+            contacts,
+        )
+        assertEquals(
+            "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada Lovelace\r\nORG:Example\\; Ltd\\, R&D\r\n" +
+                "ADR:;;12 Sample Street\\nPO Box 7;London;;N1 1AA;UK\r\nTEL:+44 20 0000\r\nEND:VCARD\r\n",
+            contactsToVcard(contacts.take(1)),
+        )
+        assertEquals("a\\\\b\\,c", vcardEscape("a\\b,c"))
     }
 
     @Test

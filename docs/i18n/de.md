@@ -55,5 +55,6 @@ plural form.
 | margin (blank space) | Rand | length (of a label) | Länge |
 | sheet (of labels, A4/Letter) | Etikettenbogen | gap (between labels on a sheet) | Abstand |
 | tail (of a cable label) | Wickelbereich | cable label | Kabeletikett |
+| contact (address book) | Kontakt | vCard file | vCard-Datei |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, MCP, mm, dpi) stay as they are.

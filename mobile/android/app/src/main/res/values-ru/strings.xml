@@ -82,6 +82,7 @@
     <string name="template_charger">Зарядное устройство</string>
     <string name="template_outlet">Розетка</string>
     <string name="template_return_address">Обратный адрес</string>
+    <string name="template_contact_address">Адрес из контактов</string>
     <string name="template_fragile">Хрупкое</string>
     <string name="template_this_way_up">Верх</string>
     <string name="template_keep_cold">Хранить в холоде</string>
@@ -372,6 +373,7 @@
     <string name="data_header">Первая строка — заголовок</string>
     <string name="data_header_sub">Иначе столбцы называются A, B, C…</string>
     <string name="data_images">Изображения</string>
+    <string name="data_contacts">Контакты</string>
     <string name="scan_add">Сканировать код</string>
     <string name="scan_title">Сканирование штрихкода или QR-кода</string>
     <string name="scan_hint">Наведите камеру на штрихкод или QR-код. Он распознаётся на этом устройстве.</string>

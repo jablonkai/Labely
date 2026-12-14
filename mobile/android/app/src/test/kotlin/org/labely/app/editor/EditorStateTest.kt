@@ -45,6 +45,26 @@ class EditorStateTest {
     // ---- data merge ----
 
     @Test
+    fun attachContactsAndVcardFiles() {
+        val ed = editor()
+        val picked = listOf(
+            PickedContact("Ada Lovelace", street = "12 Sample Street", postcode = "N1 1AA", city = "London"),
+            PickedContact("Bob", organisation = "Example, Ltd"),
+        )
+        onMain { ed.attachContactsNow(picked, "Contacts") }
+        assertEquals(DataInfo(null, listOf("name", "organisation", "street", "postcode", "city", "region", "country", "phone", "email"), 2), ed.data)
+        assertEquals("Contacts", ed.sourceName)
+        assertFalse(ed.canReread)
+        assertEquals(listOf("Ada Lovelace", "", "12 Sample Street", "N1 1AA", "London"), ed.rows.first())
+        assertEquals(listOf("Bob", "Example, Ltd"), ed.rows[1])
+
+        val vcf = "BEGIN:VCARD\nVERSION:3.0\nFN:Cy\nEND:VCARD\n"
+        onMain { ed.attachDataNow("friends.vcf", vcf.toByteArray()) }
+        assertEquals(1, ed.data?.rowCount)
+        assertEquals("friends.vcf", ed.sourceName)
+    }
+
+    @Test
     fun attachCsvShowsItsRecords() {
         val ed = editor()
         assertNull(ed.data)

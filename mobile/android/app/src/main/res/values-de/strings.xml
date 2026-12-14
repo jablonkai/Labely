@@ -80,6 +80,7 @@
     <string name="template_charger">Ladegerät</string>
     <string name="template_outlet">Steckdose</string>
     <string name="template_return_address">Absender</string>
+    <string name="template_contact_address">Adresse aus Kontakten</string>
     <string name="template_fragile">Zerbrechlich</string>
     <string name="template_this_way_up">Diese Seite oben</string>
     <string name="template_keep_cold">Kühl lagern</string>
@@ -360,6 +361,7 @@
     <string name="data_header">Erste Zeile ist Kopfzeile</string>
     <string name="data_header_sub">Sonst heißen die Spalten A, B, C…</string>
     <string name="data_images">Bilder</string>
+    <string name="data_contacts">Kontakte</string>
     <string name="scan_add">Code scannen</string>
     <string name="scan_title">Barcode oder QR-Code scannen</string>
     <string name="scan_hint">Richten Sie die Kamera auf einen Barcode oder QR-Code. Er wird auf diesem Gerät gelesen.</string>

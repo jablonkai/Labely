@@ -51,6 +51,7 @@ fun DataPanel(
     onImages: () -> Unit = {},
     onOptions: () -> Unit = {},
     onScan: () -> Unit = {},
+    onContacts: () -> Unit = {},
     onPick: () -> Unit,
 ) {
     val data = ed.data
@@ -62,7 +63,10 @@ fun DataPanel(
                 org.labely.app.ui.SecondaryButton(stringResource(R.string.data_images), onImages, Modifier.weight(1f), Ic.Image)
                 org.labely.app.ui.SecondaryButton(stringResource(R.string.serials), onOptions, Modifier.weight(1f), Ic.Hash)
             }
-            org.labely.app.ui.SecondaryButton(stringResource(R.string.scan_add), onScan, Modifier.fillMaxWidth(), Ic.Scan)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                org.labely.app.ui.SecondaryButton(stringResource(R.string.data_contacts), onContacts, Modifier.weight(1f), Ic.Label)
+                org.labely.app.ui.SecondaryButton(stringResource(R.string.scan_add), onScan, Modifier.weight(1f), Ic.Scan)
+            }
         }
         return
     }

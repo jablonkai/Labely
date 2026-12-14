@@ -1,3 +1,4 @@
+import Contacts
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -334,6 +335,42 @@ struct ParityTests {
         await ed.undo().value
         #expect(ed.data?.rowCount == 3 && ed.rows.count == 3)
         #expect(app.message == nil)
+    }
+
+    /// Picked contacts and .vcf files go through `data.attach_vcard`, as on Android
+    /// (`attachContactsAndVcardFiles` in EditorStateTest.kt).
+    @Test func attachesContactsAndVcardFiles() async throws {
+        let ed = try await editor()
+        let ada = CNMutableContact()
+        ada.givenName = "Ada"
+        ada.familyName = "Lovelace"
+        let address = CNMutablePostalAddress()
+        address.street = "12 Sample Street\nFlat 2"
+        address.postalCode = "N1 1AA"
+        address.city = "London"
+        ada.postalAddresses = [CNLabeledValue(label: CNLabelHome, value: address)]
+        ada.phoneNumbers = [CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: "+44 20 0000"))]
+        let bob = CNMutableContact()
+        bob.givenName = "Bob"
+        bob.organizationName = "Example, Ltd"
+        let cards = [ContactCard(ada), ContactCard(bob)]
+        #expect(cards[0] == ContactCard(name: "Ada Lovelace", street: "12 Sample Street\nFlat 2", postcode: "N1 1AA", city: "London", phone: "+44 20 0000"))
+        #expect(ContactCard.vcard([cards[1]]) == "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Bob\r\nORG:Example\\, Ltd\r\nEND:VCARD\r\n")
+
+        await ed.attachContacts(cards, name: "Contacts").value
+        #expect(app.message == nil)
+        #expect(ed.data == DataInfo(origin: nil, columns: ["name", "organisation", "street", "postcode", "city", "region", "country", "phone", "email"], rowCount: 2))
+        #expect(ed.dataSourceName == "Contacts" && ed.dataHeader == nil)
+        #expect(ed.rows.first == ["Ada Lovelace", "", "12 Sample Street\nFlat 2", "N1 1AA", "London", "", "", "+44 20 0000"])
+        #expect(ed.rows.last == ["Bob", "Example, Ltd"])
+
+        let picked = dir.appendingPathComponent("picked")
+        try FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true)
+        let vcf = picked.appendingPathComponent("friends.vcf")
+        try "BEGIN:VCARD\nVERSION:3.0\nFN:Cy\nEND:VCARD\n".write(to: vcf, atomically: true, encoding: .utf8)
+        await ed.attachFile(vcf).value
+        #expect(app.message == nil)
+        #expect(ed.data?.rowCount == 1 && ed.dataSourceName == "friends.vcf")
     }
 
     @Test func pagesRows() async throws {

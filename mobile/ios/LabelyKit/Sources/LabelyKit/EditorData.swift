@@ -225,7 +225,29 @@ extension EditorState {
         return attach(DataFile(kind: .csv(text), name: name))
     }
 
-    /// Attach the file the user picked: CSV, TSV and TXT as text; a spreadsheet is copied into
+    /// Attach vCard text (`data.attach_vcard {text}`): a .vcf file or picked contacts; `name`
+    /// is shown as the source.
+    @discardableResult
+    public func attachVcard(_ text: String, name: String? = nil) -> Task<Void, Never> {
+        cleanUp()
+        return attach(DataFile(kind: .vcard(text), name: name))
+    }
+
+    /// Attach contacts picked with the system contact picker as vCard text (ADR-0055).
+    @discardableResult
+    public func attachContacts(_ contacts: [ContactCard], name: String) -> Task<Void, Never> {
+        guard !contacts.isEmpty else { return Task {} }
+        return attachVcard(ContactCard.vcard(contacts), name: name)
+    }
+
+    /// Whether a picked file holds contacts: a .vcf name, or text that starts a vCard.
+    static func isVcard(name: String, text: String) -> Bool {
+        if ["vcf", "vcard"].contains((name as NSString).pathExtension.lowercased()) { return true }
+        let head = text.prefix(64).drop { $0 == "\u{FEFF}" || $0.isWhitespace }
+        return head.lowercased().hasPrefix("begin:vcard")
+    }
+
+    /// Attach the file the user picked: CSV, TSV and TXT as text, a .vcf file as contacts; a spreadsheet is copied into
     /// `<data dir>/imports`, the only place the engine may read, and attached by path. The data
     /// is embedded in the document; the copy is removed when the editor closes. `url` may be
     /// security-scoped.
@@ -252,7 +274,13 @@ extension EditorState {
             } else {
                 var text: String?
                 await app.report { text = try Self.readText(url) }
-                if let text { await attachCsv(text, name: name).value }
+                if let text {
+                    if Self.isVcard(name: name, text: text) {
+                        await attachVcard(text, name: name).value
+                    } else {
+                        await attachCsv(text, name: name).value
+                    }
+                }
             }
         }
     }

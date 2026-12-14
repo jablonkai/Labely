@@ -13,6 +13,8 @@ struct DataPanel: View {
     let onOptions: () -> Void
     /// Scan a code with the camera; it is added as an element.
     let onScan: () -> Void
+    /// Pick contacts with the system contact picker.
+    var onContacts: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
@@ -36,7 +38,10 @@ struct DataPanel: View {
                 SecondaryButton(text: L("data_images"), icon: .image, action: onImages)
                 SecondaryButton(text: ed.serials.isEmpty ? L("data_serials") : L("data_serials_n", ed.serials.count), icon: .hash, action: onOptions)
             }
-            SecondaryButton(text: L("scan_add"), icon: .scan, action: onScan)
+            HStack(spacing: 8) {
+                SecondaryButton(text: L("data_contacts"), icon: .label, action: onContacts)
+                SecondaryButton(text: L("scan_add"), icon: .scan, action: onScan)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -56,6 +61,7 @@ struct DataPanel: View {
                 Button(L("data_options"), action: onOptions)
                 Button(L("data_replace"), action: onChoose)
                 Button(L("data_images"), action: onImages)
+                Button(L("data_contacts"), action: onContacts)
                 Button(L("scan_add"), action: onScan)
                 Button(L("data_remove"), role: .destructive) { ed.detachData() }
             } label: {

@@ -80,6 +80,7 @@
     <string name="template_charger">Oplader</string>
     <string name="template_outlet">Stopcontact</string>
     <string name="template_return_address">Retouradres</string>
+    <string name="template_contact_address">Adres uit contacten</string>
     <string name="template_fragile">Breekbaar</string>
     <string name="template_this_way_up">Deze kant boven</string>
     <string name="template_keep_cold">Koel bewaren</string>
@@ -360,6 +361,7 @@
     <string name="data_header">Eerste rij is de kop</string>
     <string name="data_header_sub">Anders heten de kolommen A, B, C…</string>
     <string name="data_images">Afbeeldingen</string>
+    <string name="data_contacts">Contacten</string>
     <string name="scan_add">Code scannen</string>
     <string name="scan_title">Streepjescode of QR-code scannen</string>
     <string name="scan_hint">Richt de camera op een streepjescode of QR-code. De code wordt op dit apparaat gelezen.</string>

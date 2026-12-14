@@ -198,6 +198,13 @@ fun isSpreadsheet(name: String, bytes: ByteArray): Boolean {
 
 private val SPREADSHEETS = setOf("xlsx", "xlsm", "xls", "ods")
 
+/** Whether a picked data file is a vCard file (contacts): by extension, else by its first line. */
+fun isVcard(name: String, bytes: ByteArray): Boolean {
+    if (name.substringAfterLast('.', "").lowercase() in setOf("vcf", "vcard")) return true
+    val head = String(bytes, 0, minOf(bytes.size, 64), Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+    return head.startsWith("BEGIN:VCARD", ignoreCase = true)
+}
+
 /** CSV bytes as text: UTF-8, or Windows-1250 (what Excel writes in Central Europe) when that fails. */
 fun decodeText(bytes: ByteArray): String =
     try {

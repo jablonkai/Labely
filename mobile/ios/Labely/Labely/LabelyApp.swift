@@ -158,10 +158,10 @@ struct RootView: View {
 /// `.labely` documents, and any file for those saved without the extension's type.
 let labelFileTypes: [UTType] = [UTType("org.labely.document"), UTType(filenameExtension: "labely"), .data].compactMap { $0 }
 
-/// What a data file picker offers: CSV, TSV, TXT and spreadsheets.
+/// What a data file picker offers: CSV, TSV, TXT, spreadsheets and vCard files (contacts).
 let dataFileTypes: [UTType] =
-    [.commaSeparatedText, .tabSeparatedText, .plainText, .spreadsheet]
-        + ["csv", "tsv", "txt", "xlsx", "xls", "ods"].compactMap { UTType(filenameExtension: $0) }
+    [.commaSeparatedText, .tabSeparatedText, .plainText, .spreadsheet, .vCard]
+        + ["csv", "tsv", "txt", "xlsx", "xls", "ods", "vcf"].compactMap { UTType(filenameExtension: $0) }
 
 private struct TabBar: View {
     @Binding var current: AppTab

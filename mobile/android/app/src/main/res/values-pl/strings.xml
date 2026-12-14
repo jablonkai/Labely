@@ -82,6 +82,7 @@
     <string name="template_charger">Ładowarka</string>
     <string name="template_outlet">Gniazdko</string>
     <string name="template_return_address">Adres zwrotny</string>
+    <string name="template_contact_address">Adres z kontaktów</string>
     <string name="template_fragile">Ostrożnie, kruche</string>
     <string name="template_this_way_up">Tą stroną do góry</string>
     <string name="template_keep_cold">Przechowywać w chłodzie</string>
@@ -372,6 +373,7 @@
     <string name="data_header">Pierwszy wiersz to nagłówek</string>
     <string name="data_header_sub">W przeciwnym razie kolumny to A, B, C…</string>
     <string name="data_images">Obrazy</string>
+    <string name="data_contacts">Kontakty</string>
     <string name="scan_add">Zeskanuj kod</string>
     <string name="scan_title">Zeskanuj kod kreskowy lub kod QR</string>
     <string name="scan_hint">Skieruj aparat na kod kreskowy lub kod QR. Kod jest odczytywany na tym urządzeniu.</string>

@@ -88,6 +88,7 @@ pub const STARTERS: &[Starter] = starters![
     // Shipping.
     "shipping" => Shipping,
     "address" => Shipping,
+    "contact-address" => Shipping,
     "return-address" => Shipping,
     "fragile" => Shipping,
     "this-way-up" => Shipping,

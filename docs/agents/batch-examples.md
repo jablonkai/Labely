@@ -113,6 +113,28 @@ The box is 140 mm long so the longest name fits; turned 90° about its centre it
 143 mm along the tape. `render.preview {"record": 1}` and `{"record": 2}` return rasters of
 different `height_dots`, and `print.submit {}` feeds each label at its own length.
 
+### Address labels from contacts
+
+The address starter is bound to the vCard columns; attaching a `.vcf` export replaces its
+sample record with one record per contact (ADR-0055). Empty organisation, street or country
+lines are dropped (`|skipline`):
+
+```json
+{"steps": [
+  {"id": "template.new", "params": {"ref": "starter:contact-address"}},
+  {"id": "data.attach_vcard", "params": {"path": "contacts.vcf"}}
+]}
+```
+
+Contacts can also come inline, as the phones send picked contacts:
+
+```json
+{"id": "data.attach_vcard", "params": {"text": "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada Lovelace\r\nADR:;;12 Sample Street;London;;N1 1AA;UK\r\nEND:VCARD\r\n"}}
+```
+
+The columns are `name`, `organisation`, `street`, `postcode`, `city`, `region`, `country`,
+`phone` and `email`.
+
 ## Best-before label with a date offset
 
 ```json
