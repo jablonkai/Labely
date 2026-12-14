@@ -21,6 +21,7 @@ pub mod registry;
 pub mod schema;
 pub mod services;
 pub mod session;
+pub mod sheet;
 pub mod steps;
 
 pub use command::{Command, CommandError, CommandKind, CommandMeta, Ctx, ErrorCode};

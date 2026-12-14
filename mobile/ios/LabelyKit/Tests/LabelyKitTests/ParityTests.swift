@@ -187,6 +187,26 @@ struct ParityLogicTests {
         #expect(Export.fileName(docName: " . ", record: 1, format: .png) == "label-1.png")
     }
 
+    @Test func sheetOptionsAreTheSheetOfExportPdf() {
+        // What is automatic is left to the engine.
+        #expect(SheetOptions().params == .object(["page": "a4", "gap_x_mm": JSON(0.0), "gap_y_mm": JSON(0.0), "start": JSON(1)]))
+        var s = SheetOptions()
+        s.page = .custom
+        s.pageWidthMm = 100
+        s.pageHeightMm = 150
+        s.rows = 4
+        s.columns = 2
+        s.centred = false
+        s.marginTopMm = 5
+        s.marginLeftMm = 7.5
+        s.gapXMm = 2
+        s.start = 3
+        #expect(s.params == .object([
+            "page": "custom", "page_width_mm": JSON(100.0), "page_height_mm": JSON(150.0), "rows": JSON(4), "columns": JSON(2),
+            "margin_top_mm": JSON(5.0), "margin_left_mm": JSON(7.5), "gap_x_mm": JSON(2.0), "gap_y_mm": JSON(0.0), "start": JSON(3),
+        ]))
+    }
+
     @Test func imageFramesKeepTheAspectRatio() {
         // Wide picture on a 50 × 30 label: as wide as the label allows.
         #expect(ImageImport.frame(pixelWidth: 1024, pixelHeight: 512, labelWidthMm: 50, labelHeightMm: 30) == FrameMm(x: 1, y: 3, width: 48, height: 24))
@@ -423,7 +443,26 @@ struct ParityTests {
         files = await ed.export(format: .pdf, dpi: 203, allRecords: true)
         let all = try Data(contentsOf: files[0])
         #expect(files.count == 1 && pdfPages(all) == 3 && pdfPages(one) == 1)
+        // On a sheet the three records share one A4 page.
+        files = await ed.export(format: .pdf, dpi: 203, allRecords: true, sheet: SheetOptions())
+        let sheet = try Data(contentsOf: files[0])
+        #expect(pdfPages(sheet) == 1)
+        let box = CGDataProvider(data: sheet as CFData).flatMap { CGPDFDocument($0) }?.page(at: 1)?.getBoxRect(.mediaBox)
+        #expect(box.map { ($0.width.rounded(), $0.height.rounded()) } ?? (0, 0) == (595, 842))
+        // From the last cell of a sheet of two, three labels need a second sheet.
+        var two = SheetOptions()
+        two.page = .custom
+        two.pageWidthMm = 100
+        two.pageHeightMm = 30
+        two.start = 2
+        files = await ed.export(format: .pdf, dpi: 203, allRecords: true, sheet: two)
+        #expect(pdfPages(try Data(contentsOf: files[0])) == 2)
         #expect(!ed.exporting && app.message == nil)
+        // A grid larger than the page is the engine's error: a message and no file.
+        var wide = SheetOptions()
+        wide.columns = 100
+        files = await ed.export(format: .pdf, dpi: 203, allRecords: true, sheet: wide)
+        #expect(files.isEmpty && app.message != nil)
     }
 
     private func pdfPages(_ data: Data) -> Int? {

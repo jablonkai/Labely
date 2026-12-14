@@ -54,5 +54,6 @@ Because `one` also matches 0, never hard-code `1` in a `one` branch: write
 | lid | capot | finding (check) | constat |
 | spreadsheet | feuille de calcul | canvas | canevas |
 | margin (blank space) | marge | length (of a label) | longueur |
+| sheet (of labels, A4/Letter) | planche d’étiquettes | gap (between labels on a sheet) | espace |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, mm, dpi) stay as they are.

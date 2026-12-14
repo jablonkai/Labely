@@ -228,6 +228,59 @@ fun exportFileNames(docName: String, format: ExportFormat, records: List<Int>?):
     return if (format == ExportFormat.Png && records != null) records.map { "$base-$it.png" } else listOf("$base.${format.ext}")
 }
 
+/** Page of a label sheet: the `page` of the `sheet` of `export.pdf`. */
+enum class SheetPage(val id: String) { A4("a4"), Letter("letter"), Custom("custom") }
+
+/**
+ * A PDF export multi-up on sheets, for an office printer: the `sheet` of `export.pdf`. A cell
+ * is as large as the label and the engine refuses a grid that does not fit the page. [rows]
+ * and [columns] of 0 mean as many as fit; [centred] leaves the margins to the engine, which
+ * centres the grid. [start] is the first cell filled on the first sheet, counted row by row.
+ */
+data class SheetOptions(
+    val page: SheetPage = SheetPage.A4,
+    val pageWidthMm: Double = 210.0,
+    val pageHeightMm: Double = 297.0,
+    val rows: Int = 0,
+    val columns: Int = 0,
+    val centred: Boolean = true,
+    val marginTopMm: Double = 10.0,
+    val marginLeftMm: Double = 10.0,
+    val gapXMm: Double = 0.0,
+    val gapYMm: Double = 0.0,
+    val start: Int = 1,
+) {
+    fun params(): org.json.JSONObject = org.json.JSONObject().apply {
+        put("page", page.id)
+        if (page == SheetPage.Custom) {
+            put("page_width_mm", pageWidthMm)
+            put("page_height_mm", pageHeightMm)
+        }
+        if (rows > 0) put("rows", rows)
+        if (columns > 0) put("columns", columns)
+        if (!centred) {
+            put("margin_top_mm", marginTopMm)
+            put("margin_left_mm", marginLeftMm)
+        }
+        put("gap_x_mm", gapXMm)
+        put("gap_y_mm", gapYMm)
+        put("start", start)
+    }
+
+    /** What survives a configuration change, for `rememberSaveable`. */
+    fun toList(): List<Any> = listOf(page.ordinal, pageWidthMm, pageHeightMm, rows, columns, centred, marginTopMm, marginLeftMm, gapXMm, gapYMm, start)
+
+    companion object {
+        /** Most rows or columns the engine takes. */
+        const val MAX_CELLS = 100
+
+        fun fromList(l: List<Any>) = SheetOptions(
+            SheetPage.entries[l[0] as Int], l[1] as Double, l[2] as Double, l[3] as Int, l[4] as Int, l[5] as Boolean,
+            l[6] as Double, l[7] as Double, l[8] as Double, l[9] as Double, l[10] as Int,
+        )
+    }
+}
+
 // ---- codes ----
 
 val SYMBOLOGIES_1D = listOf(

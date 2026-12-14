@@ -25,7 +25,8 @@ server for AI agents, and Android and iOS apps.
 - 50 starter templates by category, listed by fit to the loaded roll.
 - Automation without code: a watch folder that prints every data file dropped into it, and a
   token-protected local HTTP endpoint (`POST /print`) in the studio.
-- Export to PDF and PNG. Opens NiimBlue JSON labels and a subset of ZPL.
+- Export to PDF and PNG, also multi-up on A4 or Letter sticker sheets for an office printer.
+  Opens NiimBlue JSON labels and a subset of ZPL.
 - An open JSON document format (`.labely`), with undo and redo for every change.
 - Unsaved documents are autosaved and offered again after a crash.
 - UI in English, German, Spanish, French, Hungarian, Italian, Dutch, Polish, Brazilian
@@ -82,6 +83,7 @@ labely render  examples/hello-b21pro.labely -o hello.png
 labely print   examples/hello-b21pro.labely -p ble:<id> --copies 2
 labely print   label.labely -p usb:/dev/cu.usbmodem1 --data names.csv --records 1-10
 labely export  label.labely -o labels.pdf --data names.csv
+labely export  label.labely -o sheet.pdf --data names.csv --sheet a4 --rows 7 --cols 3 --start 4
 labely print   badge.labely -p ble:<id> --var "name=Ada Lovelace"
 labely watch   inbox/ --template badge.labely -p ble:<id>   # print files dropped in inbox/
 labely check   label.labely                      # report printing problems
@@ -93,6 +95,9 @@ labely commands                                  # every command with its JSON s
 Printer addresses are `ble:<id>`, `usb:<port>`, `tcp:<host>[:<port>]`, `sim:<model>` (simulator)
 or `fake:<dir>` (writes PNGs). Add `?model=<id>` for printers that are not NIIMBOT.
 `labely print --help` lists the print options, and `--data -` reads CSV from standard input.
+`labely export --sheet a4|letter|custom` puts the labels of a PDF multi-up on sheets, each at
+its true size: `--rows`, `--columns`, `--margin-top`, `--margin-left`, `--gap-x`, `--gap-y`
+(mm) and `--start` for a partly used sheet (`labely export --help`).
 `labely watch` and the studio's `POST /print` endpoint are described in
 [docs/automation.md](docs/automation.md).
 

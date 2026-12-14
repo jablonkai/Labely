@@ -674,8 +674,9 @@ class EditorState(val app: AppState, val docId: String) {
     /**
      * Write the label into the engine's `exports/` folder (emptied first) and return the files:
      * one PNG or PDF, or with [all] records one PNG per record (a PDF holds them as pages).
+     * With [sheet] a PDF has its labels multi-up on sheets.
      */
-    suspend fun export(format: ExportFormat, dpi: Int, all: Boolean): List<File> {
+    suspend fun export(format: ExportFormat, dpi: Int, all: Boolean, sheet: SheetOptions? = null): List<File> {
         val d = doc ?: return emptyList()
         val dir = app.exportsDir
         withContext(Dispatchers.IO) {
@@ -688,6 +689,7 @@ class EditorState(val app: AppState, val docId: String) {
             ExportFormat.Pdf -> engine.call(
                 "export.pdf",
                 "doc_id" to docId, "path" to files[0].path, "dpi" to dpi, "records" to records?.let { if (all) "all" else record.toString() },
+                "sheet" to sheet?.params(),
             )
             ExportFormat.Png -> files.forEachIndexed { i, f ->
                 engine.call("export.png", "doc_id" to docId, "path" to f.path, "dpi" to dpi, "record" to records?.get(i))

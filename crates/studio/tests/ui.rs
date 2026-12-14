@@ -2412,6 +2412,44 @@ fn export_dialog_writes_one_png_per_record() {
     }
 }
 
+/// A PDF export with the sheet switched on puts the records on one A4 page (issue #216).
+#[test]
+fn export_dialog_lays_a_pdf_out_on_a_sheet() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let mut app = LabelyApp::new(
+        None,
+        StudioOptions {
+            agent_roots: vec![root.clone()],
+            ..options()
+        },
+    );
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 15}));
+    app.run("data.attach_csv", json!({"text": "name\nA\nB\nC\n"}));
+    labely_studio::menu::invoke(&mut app, "export.pdf");
+    let mut h = harness(app);
+    h.run();
+    // The sheet fields appear with the switch.
+    assert!(h.query_by_label("Columns").is_none());
+    h.get_by_label("Sheet of labels").click();
+    h.run();
+    assert!(h.query_by_label("Per sheet: 7 × 19").is_some());
+    h.get_by_label("All 3").click();
+    h.run();
+    h.get_by_label("Save to").focus();
+    h.get_by_label("Save to")
+        .type_text(&root.join("sheet.pdf").display().to_string());
+    h.run();
+    h.get_all_by_label("Export").last().unwrap().click();
+    h.run();
+    assert!(h.state().ui.dialog.is_none(), "{:?}", h.state().ui.status);
+    let pdf = std::fs::read(root.join("sheet.pdf")).unwrap();
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("/Count 1"));
+    assert!(text.contains("/MediaBox [0 0 595.276 841.890]"));
+    assert_eq!(text.matches("/Subtype /Image").count(), 3);
+}
+
 #[test]
 fn home_pages_settings_printers_history() {
     let mut h = harness(LabelyApp::new(None, options()));

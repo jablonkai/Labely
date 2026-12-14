@@ -49,5 +49,6 @@ branch and the `*[other]` default in Fluent.
 | icon (element) | symbool | border | rand |
 | agents / assistants | agents / assistenten | appearance | weergave |
 | margin (blank space) | marge | length (of a label) | lengte |
+| sheet (of labels, A4/Letter) | vel met labels | gap (between labels on a sheet) | ruimte |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, mm, dpi) stay as they are.

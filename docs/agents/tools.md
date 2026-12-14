@@ -58,7 +58,7 @@ Hints:
 | `template.delete` | edit | ref (library only) |
 | `template.folder` | edit | op (create, rename, delete), folder, to, with_templates → folders |
 | `export.png` | edit | path, dpi, page, record, variables (values for this export only) |
-| `export.pdf` | edit | path, dpi, records or count, variables (values for this export only) → pages (one per label) |
+| `export.pdf` | edit | path, dpi, records or count, variables (values for this export only), sheet (multi-up: page, page_width_mm, page_height_mm, rows, columns, margin_top_mm, margin_left_mm, gap_x_mm, gap_y_mm, start) → pages (one per label, or the sheets), labels, sheet (the layout used) |
 | `element.add_text` | edit | frame\*, text, font_family, font_size_pt, bold, italic, underline, align, valign, line_spacing, letter_spacing_mm, wrap, fit (none, shrink, fill), invert, direction (horizontal, vertical), max_length_mm |
 | `element.add_barcode` | edit | frame\*, data, symbology, human_readable, text_size_pt |
 | `element.add_code2d` | edit | frame\*, data, symbology, ecc |
@@ -258,6 +258,30 @@ printed at its fixed length.
 - A frame or a filled shape counts as content for its whole height.
 - `doc.check` reports `length_cut` when the first label needs more than `fit_max_mm`.
 - Not tried on a continuous-roll printer yet; it runs on the simulators.
+
+
+## Labels on a sheet (`export.pdf {sheet}`)
+
+`export.pdf` writes one page per label. With `sheet` it lays the labels out multi-up on A4,
+Letter or custom pages, for sticker sheets in an office printer (ADR-0052):
+
+```json
+{"path": "labels.pdf", "sheet": {"page": "a4", "rows": 7, "columns": 3,
+  "margin_top_mm": 15.15, "margin_left_mm": 7.25, "gap_x_mm": 2.5, "gap_y_mm": 0, "start": 4}}
+```
+
+- `page` is `a4` (default), `letter` or `custom` with `page_width_mm` and `page_height_mm`.
+- A cell is the size of the label: labels are never scaled. Make the document as large as one
+  sticker (`doc.set_label`). `gap_x_mm` and `gap_y_mm` are the space between two cells.
+- `rows` and `columns` default to as many as fit; a margin left out centres the grid.
+  `sheet: {}` fills and centres an A4 page.
+- Cells fill row by row from the top left. `start` (1-based) is the first cell used on the
+  first sheet, for a partly used sheet; further sheets start at cell 1.
+- A grid that does not fit the page is `bad_params` (`param`: `sheet.columns` or
+  `sheet.rows`), never clipped.
+- `records`, `count` and `variables` work as without a sheet. A `fit_length` label has its
+  design length on a sheet (a warning says so).
+- The result has `pages` (sheets), `labels` and `sheet`, the layout with the defaults filled in.
 
 ## `doc.check` rules
 

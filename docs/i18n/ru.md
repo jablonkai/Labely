@@ -66,6 +66,7 @@ Russian needs the CLDR categories `one`, `few`, `many` and `other` everywhere En
 | spreadsheet | таблица | sheet | лист |
 | settings / appearance | настройки / оформление | scan (printers / codes) | искать, поиск / сканировать |
 | margin (blank space) | отступ | length (of a label) | длина |
+| sheet (of labels, A4/Letter) | лист этикеток | gap (between labels on a sheet) | зазор |
 
 Product names, units and codes (Labely, Bluetooth, Wi-Fi, QR, EAN, BLE, RFID, PDF, CSV, PNG,
 MCP, mm, pt, dpi, MB) stay as they are, as do keyboard keys (Enter, Shift) and command ids.

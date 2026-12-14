@@ -55,6 +55,7 @@ a count (no selector), keep it plain and use the plural noun.
 | delete / remove / clear | eliminar / quitar / borrar | spreadsheet / sheet | hoja de cálculo / hoja |
 | agent / assistant | agente / asistente | lid / battery | tapa / batería |
 | margin (blank space) | margen | length (of a label) | longitud |
+| sheet (of labels, A4/Letter) | hoja de etiquetas | gap (between labels on a sheet) | separación |
 
 Product names, units and codes (Labely, Bluetooth, Wi-Fi, QR, EAN, BLE, RFID, PDF, PNG, CSV,
 MCP, USB, mm, dpi, pt) stay as they are, and so do keyboard shortcuts and command ids.

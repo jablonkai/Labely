@@ -644,6 +644,24 @@ export-files = { $count ->
    *[other] { $count } pliku: { $first } … { $last }
 }
 export-action = Eksportuj
+export-sheet = Arkusz etykiet
+export-sheet-sub = Kilka etykiet na jednej stronie, do drukarki biurowej
+export-sheet-page = Rozmiar strony
+export-sheet-letter = US Letter
+export-sheet-custom = Własny
+export-sheet-page-width = Szerokość strony
+export-sheet-page-height = Wysokość strony
+export-sheet-rows = Wiersze
+export-sheet-columns = Kolumny
+export-sheet-auto = Automatycznie
+export-sheet-centre = Wyśrodkuj na stronie
+export-sheet-margin-top = Margines górny
+export-sheet-margin-left = Margines lewy
+export-sheet-gap-x = Odstęp między kolumnami
+export-sheet-gap-y = Odstęp między wierszami
+export-sheet-start = Zacznij od etykiety
+export-sheet-start-sub = Pomija zużyte miejsca pierwszego arkusza
+export-sheet-summary = Na arkusz: { $columns } × { $rows }
 history-subtitle = Każdy wydruk zostaje na tym komputerze; każdy można wydrukować ponownie.
 history-progress = { $done } / { $total } etykiet
 history-summary = Wydruki: { $count } · etykiety: { $labels }
