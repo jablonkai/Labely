@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use super::binding_values;
 use crate::command::{Command, CommandError, CommandMeta, Ctx, element_mut};
-use crate::document::{DataSource, Document, ElementId, ElementKind, SerialSpec};
+use crate::document::{
+    DataSource, Document, ElementId, ElementKind, SerialKind, SerialRestart, SerialSpec,
+};
 
 /// Most records a data source may hold.
 pub const MAX_ROWS: usize = 10_000;
@@ -879,19 +881,36 @@ pub struct SetSerialParams {
     /// Binding name, used as `{{name}}` (default `serial`).
     #[serde(default)]
     pub name: Option<String>,
-    /// First value (default 1).
+    /// First value (default 1): a number, or text written in the serial's `kind`
+    /// (`"AA"` for letters, `"FF"` for hex). Letters start at 1 (`A`).
     #[serde(default)]
-    pub start: Option<i64>,
+    pub start: Option<SerialStart>,
     /// Increment per label, may be negative (default 1).
     #[serde(default)]
     pub step: Option<i64>,
-    /// Zero-pad to this many digits, 0–18 (default 0: no padding).
+    /// Zero-pad to this many digits, 0–18 (default 0: no padding). Letters take only 0.
     #[serde(default)]
     pub digits: Option<u8>,
     #[serde(default)]
     pub prefix: Option<String>,
     #[serde(default)]
     pub suffix: Option<String>,
+    /// How the number is written: `decimal` (default), `hex_upper`, `hex_lower`,
+    /// `alpha_upper` (A … Z, AA …) or `alpha_lower`.
+    #[serde(default)]
+    pub kind: Option<SerialKind>,
+    /// `job` (default): one value per label of the job, copies alike. `record`: the copies
+    /// of each record count from `start`, and the next record starts again.
+    #[serde(default)]
+    pub restart: Option<SerialRestart>,
+}
+
+/// The `start` of `data.set_serial`: a number, or text in the serial's kind.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum SerialStart {
+    Number(i64),
+    Text(String),
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -900,6 +919,14 @@ pub struct SetSerialOutput {
     pub serial: SerialSpec,
     /// Values of the first three labels.
     pub sample: Vec<String>,
+}
+
+fn kind_name(kind: SerialKind) -> &'static str {
+    match kind {
+        SerialKind::Decimal => "decimal",
+        SerialKind::HexUpper | SerialKind::HexLower => "hex",
+        SerialKind::AlphaUpper | SerialKind::AlphaLower => "letter",
+    }
 }
 
 /// `data.set_serial`
@@ -915,8 +942,12 @@ impl Command for SetSerial {
         CommandMeta::edit(
             "Serial number",
             "Create or replace a serial counter `{{name}}` (default name `serial`): \
-             prefix + zero-padded (start + step × n) + suffix, where n is the label's 0-based \
-             position in the print job. Bind it with data.bind or `{{name}}` in any text.",
+             prefix + (start + step × n) + suffix, where n is the label's 0-based position in \
+             the print job, or with restart: record the copy of its record (the copies of a \
+             record count from start, the next record starts again). kind writes the number \
+             as decimal or hex zero-padded to digits, or as letters (1 = A, 27 = AA; no \
+             padding, nothing below A). start may be text in the kind (\"AA\", \"FF\"). Bind \
+             it with data.bind or `{{name}}` in any text.",
         )
     }
 
@@ -932,15 +963,51 @@ impl Command for SetSerial {
         if digits > 18 {
             return Err(CommandError::bad_params("digits must be 0–18").with_param("digits"));
         }
-        let doc = ctx.doc_mut(p.doc_id.as_deref())?;
-        let old = doc.serials.get(&name).cloned().unwrap_or_default();
+        let old = ctx
+            .doc(p.doc_id.as_deref())?
+            .serials
+            .get(&name)
+            .cloned()
+            .unwrap_or_default();
+        let kind = p.kind.unwrap_or(old.kind);
+        let start = match p.start {
+            None => old.start,
+            Some(SerialStart::Number(v)) => v,
+            Some(SerialStart::Text(t)) => kind.parse(&t).ok_or_else(|| {
+                CommandError::bad_params(format!("start `{t}` is not a {} value", kind_name(kind)))
+                    .with_param("start")
+                    .with_hint(
+                        "give a number, or text such as \"AA\" for letters or \"FF\" for hex",
+                    )
+            })?,
+        };
+        let digits = if kind.is_alpha() {
+            // Letters are not padded: `A` is 1, so there is no letter for zero.
+            if p.digits.is_some_and(|d| d > 0) {
+                return Err(CommandError::bad_params("letter serials take no digits")
+                    .with_param("digits")
+                    .with_hint("leave digits out or set it to 0"));
+            }
+            0
+        } else {
+            p.digits.unwrap_or(old.digits)
+        };
+        if kind.is_alpha() && start < 1 {
+            return Err(CommandError::bad_params(format!(
+                "start {start} is below 1 (A) for letters"
+            ))
+            .with_param("start"));
+        }
         let serial = SerialSpec {
-            start: p.start.unwrap_or(old.start),
+            start,
             step: p.step.unwrap_or(old.step),
-            digits: p.digits.unwrap_or(old.digits),
+            digits,
             prefix: p.prefix.unwrap_or(old.prefix),
             suffix: p.suffix.unwrap_or(old.suffix),
+            kind,
+            restart: p.restart.unwrap_or(old.restart),
         };
+        let doc = ctx.doc_mut(p.doc_id.as_deref())?;
         doc.serials.insert(name.clone(), serial.clone());
         let shadowed = doc.data.as_ref().is_some_and(|d| d.columns.contains(&name));
         if shadowed {

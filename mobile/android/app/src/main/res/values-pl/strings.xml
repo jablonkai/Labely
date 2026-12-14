@@ -601,6 +601,14 @@
     <string name="serial_start">Początek</string>
     <string name="serial_step">Krok</string>
     <string name="serial_suffix">Przyrostek</string>
+    <string name="serial_kind">Format</string>
+    <string name="serial_kind_decimal">Liczby</string>
+    <string name="serial_kind_hex_upper">Szesnastkowo (A–F)</string>
+    <string name="serial_kind_hex_lower">Szesnastkowo (a–f)</string>
+    <string name="serial_kind_alpha_upper">Litery (A–Z)</string>
+    <string name="serial_kind_alpha_lower">Litery (a–z)</string>
+    <string name="serial_restart">Zaczynaj od nowa dla każdego rekordu</string>
+    <string name="serial_restart_sub">Kopie rekordu są numerowane od wartości początkowej. Następny rekord zaczyna od nowa.</string>
     <string name="serial_title">Numer seryjny „%1$s”</string>
     <string name="serials">Numery seryjne</string>
     <string name="serials_none">Brak numeru seryjnego</string>

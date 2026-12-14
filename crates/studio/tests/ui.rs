@@ -603,6 +603,23 @@ fn data_panel_binds_and_insert_date() {
     let doc = h.state().session.doc(None).unwrap();
     assert!(doc.serials.contains_key("serial"));
     assert_eq!(doc.elements().count(), 2);
+
+    // The serial row: letters, restarting for each record (ADR-0059).
+    h.get_by_label("Restart for each record").click();
+    h.run();
+    h.get_by_label("Format").click();
+    h.run();
+    h.get_by_label("Letters (A–Z)").click();
+    h.run();
+    let doc = h.state().session.doc(None).unwrap();
+    let s = &doc.serials["serial"];
+    assert_eq!(
+        (s.kind, s.restart),
+        (
+            labely_core::document::SerialKind::AlphaUpper,
+            labely_core::document::SerialRestart::Record
+        )
+    );
 }
 
 #[test]

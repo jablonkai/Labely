@@ -2,6 +2,7 @@
 //! printers, the status bar, the welcome screen and the print-raster preview.
 
 use egui::{Context, RichText, Ui};
+use labely_core::document::{SerialKind, SerialRestart};
 use labely_core::{Element, ElementId, Registry};
 use labely_i18n::Arg;
 use serde_json::{Map, Value, json};
@@ -952,23 +953,74 @@ pub(crate) fn serial_row(
         let l = ui.label(app.i18n.t("serial-step")).id;
         ui.add(egui::DragValue::new(&mut s.step)).labelled_by(l);
         let l = ui.label(app.i18n.t("serial-digits")).id;
-        ui.add(egui::DragValue::new(&mut s.digits).range(0..=18))
-            .labelled_by(l);
+        // Letters are not padded (ADR-0059).
+        ui.add_enabled(
+            !s.kind.is_alpha(),
+            egui::DragValue::new(&mut s.digits).range(0..=18),
+        )
+        .labelled_by(l);
         let l = ui.label(app.i18n.t("serial-prefix")).id;
         ui.add(egui::TextEdit::singleline(&mut s.prefix).desired_width(48.0))
             .labelled_by(l);
         let l = ui.label(app.i18n.t("serial-suffix")).id;
         ui.add(egui::TextEdit::singleline(&mut s.suffix).desired_width(48.0))
             .labelled_by(l);
+        ui.end_row();
+        let l = ui.label(app.i18n.t("serial-kind")).id;
+        egui::ComboBox::from_id_salt(("serial-kind", name))
+            .selected_text(app.i18n.t(serial_kind_key(s.kind)))
+            .show_ui(ui, |ui| {
+                for k in SERIAL_KINDS {
+                    ui.selectable_value(&mut s.kind, k, app.i18n.t(serial_kind_key(k)));
+                }
+            })
+            .response
+            .labelled_by(l);
+        let mut per_record = s.restart == SerialRestart::Record;
+        if ui
+            .checkbox(&mut per_record, app.i18n.t("serial-restart"))
+            .on_hover_text(app.i18n.t("serial-restart-hint"))
+            .changed()
+        {
+            s.restart = if per_record {
+                SerialRestart::Record
+            } else {
+                SerialRestart::Job
+            };
+        }
     });
     if &s != spec {
+        if s.kind.is_alpha() {
+            // The command refuses digits and a start below `A` for letters.
+            s.digits = 0;
+            s.start = s.start.max(1);
+        }
         app.run_reporting(
             "data.set_serial",
             json!({
                 "name": name, "start": s.start, "step": s.step, "digits": s.digits,
-                "prefix": s.prefix, "suffix": s.suffix,
+                "prefix": s.prefix, "suffix": s.suffix, "kind": s.kind, "restart": s.restart,
             }),
         );
+    }
+}
+
+/// The serial kinds in the order the picker lists them.
+const SERIAL_KINDS: [SerialKind; 5] = [
+    SerialKind::Decimal,
+    SerialKind::HexUpper,
+    SerialKind::HexLower,
+    SerialKind::AlphaUpper,
+    SerialKind::AlphaLower,
+];
+
+fn serial_kind_key(kind: SerialKind) -> &'static str {
+    match kind {
+        SerialKind::Decimal => "serial-kind-decimal",
+        SerialKind::HexUpper => "serial-kind-hex-upper",
+        SerialKind::HexLower => "serial-kind-hex-lower",
+        SerialKind::AlphaUpper => "serial-kind-alpha-upper",
+        SerialKind::AlphaLower => "serial-kind-alpha-lower",
     }
 }
 

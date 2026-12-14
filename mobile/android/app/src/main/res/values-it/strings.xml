@@ -595,6 +595,14 @@
     <string name="serial_start">Inizio</string>
     <string name="serial_step">Incremento</string>
     <string name="serial_suffix">Suffisso</string>
+    <string name="serial_kind">Formato</string>
+    <string name="serial_kind_decimal">Numeri</string>
+    <string name="serial_kind_hex_upper">Esadecimale (A–F)</string>
+    <string name="serial_kind_hex_lower">Esadecimale (a–f)</string>
+    <string name="serial_kind_alpha_upper">Lettere (A–Z)</string>
+    <string name="serial_kind_alpha_lower">Lettere (a–z)</string>
+    <string name="serial_restart">Ricomincia a ogni record</string>
+    <string name="serial_restart_sub">Le copie di un record contano dal valore iniziale. Il record successivo ricomincia da capo.</string>
     <string name="serial_title">Numero di serie “%1$s”</string>
     <string name="serials">Numeri di serie</string>
     <string name="serials_none">Ancora nessun numero di serie</string>

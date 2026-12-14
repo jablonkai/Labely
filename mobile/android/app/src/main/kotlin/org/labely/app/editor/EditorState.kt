@@ -24,6 +24,7 @@ import org.labely.app.engine.Doc
 import org.labely.app.engine.Element
 import org.labely.app.engine.ErrorText
 import org.labely.app.engine.Issue
+import org.labely.app.engine.Serial
 import org.labely.app.engine.json
 import org.labely.app.engine.objects
 
@@ -480,8 +481,19 @@ class EditorState(val app: AppState, val docId: String) {
 
     // ---- serials and variables ----
 
-    fun setSerial(name: String, start: Long, step: Long, digits: Int, prefix: String, suffix: String) =
-        exec("data.set_serial", "name" to name, "start" to start, "step" to step, "digits" to digits, "prefix" to prefix, "suffix" to suffix)
+    fun setSerial(
+        name: String,
+        start: Long,
+        step: Long,
+        digits: Int,
+        prefix: String,
+        suffix: String,
+        kind: String = Serial.DECIMAL,
+        restart: String = Serial.JOB,
+    ) = exec(
+        "data.set_serial", "name" to name, "start" to start, "step" to step, "digits" to digits, "prefix" to prefix, "suffix" to suffix,
+        "kind" to kind, "restart" to restart,
+    )
 
     fun removeSerial(name: String) = exec("data.remove_serial", "name" to name)
 

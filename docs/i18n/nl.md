@@ -40,6 +40,7 @@ branch and the `*[other]` default in Fluent.
 | print | afdrukken | print history | afdrukgeschiedenis |
 | print job / queue | afdruktaak / wachtrij | copies | exemplaren |
 | serial number (counter) | volgnummer | serial number (device) | S/N |
+| hex / letters (serial format) | hex / letters | restart (serial, per record) | opnieuw beginnen (bij elk record) |
 | attach (data file) | toevoegen | bind / link | koppelen (gekoppeld, ontkoppelen) |
 | loaded (paper) | geplaatst | density / darkness | dichtheid |
 | undo / redo | Ongedaan maken / Opnieuw | select all | Alles selecteren |

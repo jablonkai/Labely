@@ -46,6 +46,7 @@ noun agrees.
 | application identifier (GS1 AI) | identificador de aplicação (AI) | check digit | dígito verificador |
 | print | imprimir / impressão | print history | histórico de impressões |
 | serial number | número de série | attach | anexar |
+| hex / letters (serial format) | hex / letras | restart (serial, per record) | reiniciar (a cada registro) |
 | undo / redo | Desfazer / Refazer | select all | Selecionar tudo |
 | open / save / close | Abrir / Salvar / Fechar | starter / mine | Iniciais / Meus |
 | delete / remove | Excluir / Remover | search / find | Pesquisar / Localizar |

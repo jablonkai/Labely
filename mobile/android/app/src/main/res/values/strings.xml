@@ -589,6 +589,14 @@
     <string name="serial_start">Start</string>
     <string name="serial_step">Step</string>
     <string name="serial_suffix">Suffix</string>
+    <string name="serial_kind">Format</string>
+    <string name="serial_kind_decimal">Numbers</string>
+    <string name="serial_kind_hex_upper">Hex (A–F)</string>
+    <string name="serial_kind_hex_lower">Hex (a–f)</string>
+    <string name="serial_kind_alpha_upper">Letters (A–Z)</string>
+    <string name="serial_kind_alpha_lower">Letters (a–z)</string>
+    <string name="serial_restart">Restart for each record</string>
+    <string name="serial_restart_sub">The copies of a record count from the start value. The next record starts again.</string>
     <string name="serial_title">Serial number “%1$s”</string>
     <string name="serials">Serial numbers</string>
     <string name="serials_none">No serial number yet</string>

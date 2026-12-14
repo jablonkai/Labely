@@ -595,6 +595,14 @@
     <string name="serial_start">Début</string>
     <string name="serial_step">Pas</string>
     <string name="serial_suffix">Suffixe</string>
+    <string name="serial_kind">Format</string>
+    <string name="serial_kind_decimal">Nombres</string>
+    <string name="serial_kind_hex_upper">Hexa (A–F)</string>
+    <string name="serial_kind_hex_lower">Hexa (a–f)</string>
+    <string name="serial_kind_alpha_upper">Lettres (A–Z)</string>
+    <string name="serial_kind_alpha_lower">Lettres (a–z)</string>
+    <string name="serial_restart">Recommencer à chaque enregistrement</string>
+    <string name="serial_restart_sub">Les copies d’un enregistrement comptent à partir de la valeur de début. L’enregistrement suivant recommence.</string>
     <string name="serial_title">Numéro de série « %1$s »</string>
     <string name="serials">Numéros de série</string>
     <string name="serials_none">Aucun numéro de série pour l’instant</string>

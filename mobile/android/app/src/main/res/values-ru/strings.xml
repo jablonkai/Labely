@@ -601,6 +601,14 @@
     <string name="serial_start">Начало</string>
     <string name="serial_step">Шаг</string>
     <string name="serial_suffix">Суффикс</string>
+    <string name="serial_kind">Формат</string>
+    <string name="serial_kind_decimal">Числа</string>
+    <string name="serial_kind_hex_upper">Шестнадцатеричные (A–F)</string>
+    <string name="serial_kind_hex_lower">Шестнадцатеричные (a–f)</string>
+    <string name="serial_kind_alpha_upper">Буквы (A–Z)</string>
+    <string name="serial_kind_alpha_lower">Буквы (a–z)</string>
+    <string name="serial_restart">Начинать заново для каждой записи</string>
+    <string name="serial_restart_sub">Копии записи нумеруются от начального значения. Следующая запись начинается заново.</string>
     <string name="serial_title">Порядковый номер «%1$s»</string>
     <string name="serials">Порядковые номера</string>
     <string name="serials_none">Порядковых номеров пока нет</string>

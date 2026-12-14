@@ -87,9 +87,9 @@ pub(crate) fn job_doc(
 }
 
 /// Binding values for the label at job position `n` (0-based) showing data row `row`
-/// (0-based). Data columns win over serials, serials over variables.
+/// (0-based), as its first copy. Data columns win over serials, serials over variables.
 pub fn binding_values(doc: &Document, row: Option<usize>, n: u64) -> BTreeMap<String, String> {
-    binding_values_at(doc, row, n, None)
+    binding_values_at(doc, row, n, 0, None)
 }
 
 /// [`binding_values`] with a job's `variables` laid over the document's, as `print.submit`,
@@ -104,7 +104,7 @@ pub fn binding_values_with(
     let now = variables
         .get(crate::datetime::CLOCK_VARIABLE)
         .and_then(|v| crate::datetime::parse_clock(v));
-    let mut values = binding_values_at(doc, row, n, now);
+    let mut values = binding_values_at(doc, row, n, 0, now);
     let columns = doc.data.as_ref().filter(|_| row.is_some());
     for (name, value) in variables {
         // Variables stay below the data columns, the serials and the date bindings.
@@ -118,17 +118,20 @@ pub fn binding_values_with(
     values
 }
 
-/// [`binding_values`] with the date bindings taken at `now` instead of the document's clock,
-/// so every label of a print job shows the same time.
+/// [`binding_values`] for copy `copy` (0-based) of the label, with the date bindings taken
+/// at `now` instead of the document's clock, so every label of a print job shows the same
+/// time. Every serial value of a preview, export or print comes from here: a serial with
+/// `restart: record` counts `copy`, the others `n` (ADR-0059).
 pub(crate) fn binding_values_at(
     doc: &Document,
     row: Option<usize>,
     n: u64,
+    copy: u64,
     now: Option<chrono::NaiveDateTime>,
 ) -> BTreeMap<String, String> {
     let mut values = doc.variables.clone();
     for (name, spec) in &doc.serials {
-        values.insert(name.clone(), spec.value(n));
+        values.insert(name.clone(), spec.value_at(n, copy));
     }
     if let (Some(d), Some(r)) = (&doc.data, row) {
         values.extend(d.record(r));

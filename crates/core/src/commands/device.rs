@@ -394,7 +394,8 @@ pub struct PrintParams {
     /// Printer address; defaults to the single connected printer.
     #[serde(default)]
     pub address: Option<String>,
-    /// Number of copies, 1–999 (default 1).
+    /// Number of copies, 1–999 (default 1). They are the same label unless a serial
+    /// restarts per record (`data.set_serial`), which numbers them.
     #[serde(default)]
     pub copies: Option<u16>,
     /// Print density; defaults to the label's density, else the model default.
@@ -554,9 +555,9 @@ struct JobPages {
     transform: PageTransform,
     /// The clock of the date bindings, taken when the job was submitted.
     now: chrono::NaiveDateTime,
-    /// Per label: data row, job position, times each of its pages is handed out, and the
-    /// index of its first page in the job.
-    labels: Vec<(Option<usize>, u64, usize, usize)>,
+    /// Per label: data row, job position, copy of its record, times each of its pages is
+    /// handed out, and the index of its first page in the job.
+    labels: Vec<(Option<usize>, u64, u64, usize, usize)>,
     count: usize,
     /// The page rendered last, by its distinct index.
     last: std::sync::Mutex<Option<(usize, Arc<PrintPage>)>>,
@@ -578,18 +579,18 @@ impl JobPages {
         dpi: u32,
         grayscale: bool,
         transform: PageTransform,
-        plan: &[(Option<usize>, u64, u16)],
+        plan: &[JobLabel],
         uniform: bool,
     ) -> Self {
         let per_label = doc.pages.len();
         let mut count = 0;
         let labels = plan
             .iter()
-            .map(|&(row, n, c)| {
-                let repeats = if uniform { 1 } else { usize::from(c) };
+            .map(|l| {
+                let repeats = if uniform { 1 } else { usize::from(l.copies) };
                 let first = count;
                 count += per_label * repeats;
-                (row, n, repeats, first)
+                (l.row, l.n, l.copy, repeats, first)
             })
             .collect();
         // As the renderer decides it: a page has a red plane when it has a visible red
@@ -627,9 +628,9 @@ impl JobPages {
         }
         let label = self
             .labels
-            .partition_point(|l| l.3 <= index)
+            .partition_point(|l| l.4 <= index)
             .checked_sub(1)?;
-        let (_, _, repeats, first) = *self.labels.get(label)?;
+        let (_, _, _, repeats, first) = *self.labels.get(label)?;
         Some((label, (index - first) / repeats.max(1)))
     }
 
@@ -655,7 +656,7 @@ impl JobPages {
     }
 
     fn render(&self, label: usize, page: usize) -> Result<PrintPage, String> {
-        let (row, n, ..) = *self
+        let (row, n, copy, ..) = *self
             .labels
             .get(label)
             .ok_or_else(|| format!("the job has no label {label}"))?;
@@ -663,7 +664,7 @@ impl JobPages {
         let opts = crate::services::RenderOptions {
             dpi: self.dpi,
             page,
-            values: super::binding_values_at(doc, row, n, Some(self.now)),
+            values: super::binding_values_at(doc, row, n, copy, Some(self.now)),
         };
         // A label fitted to its content (ADR-0050) comes at its own length, with room for a
         // print moved down: the driver feeds as many rows as the page has.
@@ -752,10 +753,23 @@ pub struct JobPick<'a> {
     pub copies_column: Option<&'a str>,
 }
 
+/// One distinct label of a job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct JobLabel {
+    /// Data row, `None` without data.
+    row: Option<usize>,
+    /// Position of the record (or `count` label) in the job, 0-based.
+    n: u64,
+    /// Copy of the record this label is, 0-based; 0 unless the copies are numbered.
+    copy: u64,
+    /// Times the label is printed.
+    copies: u16,
+}
+
 /// The labels of a job as `print.submit` plans them.
 struct JobPlan {
-    /// The distinct labels: (data row, job position, copies).
-    labels: Vec<(Option<usize>, u64, u16)>,
+    /// The distinct labels.
+    labels: Vec<JobLabel>,
     /// The `copies` of the job.
     copies: u16,
     /// Every label has `copies` copies, so the printer repeats the pages itself.
@@ -771,6 +785,14 @@ fn job_copies(copies: Option<u16>) -> Result<u16, CommandError> {
     Ok(copies)
 }
 
+fn too_many(total: usize) -> CommandError {
+    CommandError::bad_params(format!(
+        "the job has {total} labels; at most {MAX_JOB_LABELS} are printed at once"
+    ))
+    .with_param("records")
+    .with_hint("print fewer records per job")
+}
+
 /// Plan the job `pick` asks for, or say why `print.submit` refuses it.
 fn plan_job(
     doc: &crate::document::Document,
@@ -778,18 +800,14 @@ fn plan_job(
     copies: u16,
 ) -> Result<JobPlan, CommandError> {
     let labels = plan_labels(doc, pick, copies)?;
-    let uniform = labels.iter().all(|l| l.2 == copies);
+    let uniform = labels.iter().all(|l| l.copies == copies);
     let total: usize = if uniform {
         labels.len() * doc.pages.len()
     } else {
-        labels.iter().map(|l| usize::from(l.2)).sum::<usize>() * doc.pages.len()
+        labels.iter().map(|l| usize::from(l.copies)).sum::<usize>() * doc.pages.len()
     };
     if total > MAX_JOB_LABELS {
-        return Err(CommandError::bad_params(format!(
-            "the job has {total} labels; at most {MAX_JOB_LABELS} are printed at once"
-        ))
-        .with_param("records")
-        .with_hint("print fewer records per job"));
+        return Err(too_many(total));
     }
     if labels.is_empty() {
         return Err(CommandError::bad_params(
@@ -811,7 +829,7 @@ impl JobPlan {
         if self.uniform {
             self.labels.len() as u64 * per_label * u64::from(self.copies)
         } else {
-            self.labels.iter().map(|l| u64::from(l.2)).sum::<u64>() * per_label
+            self.labels.iter().map(|l| u64::from(l.copies)).sum::<u64>() * per_label
         }
     }
 }
@@ -826,12 +844,43 @@ pub fn print_total(
     Ok(plan_job(doc, pick, copies)?.pages_total(doc))
 }
 
-/// The distinct labels of a job: (data row, job position, copies).
+/// The distinct labels of a job. A serial with `restart: record` numbers the copies of a
+/// record, so then every copy is a label of its own (ADR-0059).
 fn plan_labels(
     doc: &crate::document::Document,
     p: JobPick<'_>,
     copies: u16,
-) -> Result<Vec<(Option<usize>, u64, u16)>, CommandError> {
+) -> Result<Vec<JobLabel>, CommandError> {
+    let labels = plan_records(doc, p, copies)?;
+    let numbered = doc
+        .serials
+        .values()
+        .any(|s| s.restart == crate::document::SerialRestart::Record);
+    if !numbered {
+        return Ok(labels);
+    }
+    let total = labels.iter().map(|l| usize::from(l.copies)).sum::<usize>() * doc.pages.len();
+    if total > MAX_JOB_LABELS {
+        return Err(too_many(total));
+    }
+    Ok(labels
+        .into_iter()
+        .flat_map(|l| {
+            (0..u64::from(l.copies)).map(move |copy| JobLabel {
+                copy,
+                copies: 1,
+                ..l
+            })
+        })
+        .collect())
+}
+
+/// The records (or `count` labels) of a job, each with its copies.
+fn plan_records(
+    doc: &crate::document::Document,
+    p: JobPick<'_>,
+    copies: u16,
+) -> Result<Vec<JobLabel>, CommandError> {
     let Some(data) = &doc.data else {
         if p.records.is_some() || p.copies_column.is_some() {
             return Err(CommandError::bad_params(
@@ -846,7 +895,14 @@ fn plan_labels(
                     .with_param("count"),
             );
         }
-        return Ok((0..u64::from(count)).map(|n| (None, n, copies)).collect());
+        return Ok((0..u64::from(count))
+            .map(|n| JobLabel {
+                row: None,
+                n,
+                copy: 0,
+                copies,
+            })
+            .collect());
     };
     if p.count.is_some() {
         return Err(CommandError::bad_params(
@@ -887,7 +943,12 @@ fn plan_labels(
             }
         };
         if c > 0 {
-            out.push((Some(row), n as u64, c));
+            out.push(JobLabel {
+                row: Some(row),
+                n: n as u64,
+                copy: 0,
+                copies: c,
+            });
         }
     }
     Ok(out)
@@ -1071,5 +1132,113 @@ impl Command for PrintSubmit {
             density,
             dpi,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::document::{DataSource, Document, LabelSpec, SerialKind, SerialRestart, SerialSpec};
+
+    /// The serial values each printed label shows, in print order.
+    fn printed(doc: &Document, pick: JobPick<'_>) -> Vec<String> {
+        let copies = job_copies(pick.copies).unwrap();
+        let plan = plan_job(doc, pick, copies).unwrap();
+        let mut out = Vec::new();
+        for l in &plan.labels {
+            let v = crate::commands::binding_values_at(doc, l.row, l.n, l.copy, None);
+            let times = if plan.uniform { plan.copies } else { l.copies };
+            for _ in 0..times {
+                out.push(format!("{}{}", v["job"], v["rec"]));
+            }
+        }
+        assert_eq!(out.len() as u64, plan.pages_total(doc));
+        out
+    }
+
+    fn doc() -> Document {
+        let mut d = Document::new("t", LabelSpec::default());
+        d.serials.insert("job".into(), SerialSpec::default());
+        d.serials.insert(
+            "rec".into(),
+            SerialSpec {
+                kind: SerialKind::AlphaUpper,
+                restart: SerialRestart::Record,
+                ..Default::default()
+            },
+        );
+        d
+    }
+
+    #[test]
+    fn a_serial_restarts_for_each_record_and_counts_its_copies() {
+        let mut d = doc();
+        d.data = Some(DataSource {
+            origin: None,
+            columns: vec!["name".into(), "qty".into()],
+            rows: Arc::new(vec![
+                vec!["Ada".into(), "3".into()],
+                vec!["Bob".into(), "0".into()],
+                vec!["Cy".into(), "2".into()],
+            ]),
+        });
+        // copies_column: the job serial advances per record (Bob's position too), the
+        // record serial counts the copies of each record.
+        let pick = JobPick {
+            copies_column: Some("qty"),
+            ..Default::default()
+        };
+        assert_eq!(printed(&d, pick), ["1A", "1B", "1C", "3A", "3B"]);
+        // `copies` and a record selection, in the order picked.
+        let pick = JobPick {
+            records: Some("3,1"),
+            copies: Some(2),
+            ..Default::default()
+        };
+        assert_eq!(printed(&d, pick), ["1A", "1B", "2A", "2B"]);
+        // Each copy is a label of its own, so the printer is sent one copy of each.
+        let plan = plan_job(&d, pick, 2).unwrap();
+        assert!(!plan.uniform && plan.labels.iter().all(|l| l.copies == 1));
+    }
+
+    #[test]
+    fn without_data_each_count_label_is_a_record() {
+        let d = doc();
+        let pick = JobPick {
+            count: Some(2),
+            copies: Some(3),
+            ..Default::default()
+        };
+        assert_eq!(printed(&d, pick), ["1A", "1B", "1C", "2A", "2B", "2C"]);
+    }
+
+    #[test]
+    fn per_job_serials_keep_the_copies_alike() {
+        let mut d = doc();
+        d.serials.remove("rec");
+        d.serials.insert("rec".into(), SerialSpec::default());
+        let pick = JobPick {
+            count: Some(2),
+            copies: Some(2),
+            ..Default::default()
+        };
+        assert_eq!(printed(&d, pick), ["11", "11", "22", "22"]);
+        // The printer repeats the copies: one label each.
+        let plan = plan_job(&d, pick, 2).unwrap();
+        assert!(plan.uniform && plan.labels.len() == 2);
+    }
+
+    #[test]
+    fn numbered_copies_count_towards_the_job_limit() {
+        let d = doc();
+        let pick = JobPick {
+            count: Some(10),
+            copies: Some(999),
+            ..Default::default()
+        };
+        let e = plan_job(&d, pick, 999).err().unwrap();
+        assert!(e.message.contains("9990 labels"), "{}", e.message);
     }
 }

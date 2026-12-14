@@ -32,6 +32,7 @@ A number is followed by a singular noun, so plural branches rarely differ:
 | application identifier (GS1 AI) | alkalmazásazonosító (AI) | check digit | ellenőrző számjegy |
 | print | nyomtatás | print history | nyomtatási előzmények |
 | serial number | sorszám | attach | csatolás |
+| hex / letters (serial format) | Hexa / betűk | restart (serial, per record) | újrakezdés (minden rekordnál) |
 | undo / redo | Visszavonás / Mégis | select all | Az összes kijelölése |
 | open / save / close | Megnyitás / Mentés / Bezárás | starter / mine | Kezdő / Saját |
 | margin (blank space) | margó | length (of a label) | hossz |

@@ -109,7 +109,20 @@ fun DataSheet(ed: EditorState, onPick: () -> Unit, onImages: () -> Unit, onConta
     }
 }
 
-/** A serial counter: start, step, digits, prefix and suffix, with the first values it gives. */
+/** The label of a serial kind in the picker. */
+internal fun serialKindLabel(kind: String): Int =
+    when (kind) {
+        Serial.HEX_UPPER -> R.string.serial_kind_hex_upper
+        Serial.HEX_LOWER -> R.string.serial_kind_hex_lower
+        Serial.ALPHA_UPPER -> R.string.serial_kind_alpha_upper
+        Serial.ALPHA_LOWER -> R.string.serial_kind_alpha_lower
+        else -> R.string.serial_kind_decimal
+    }
+
+/**
+ * A serial counter: start, step, digits, prefix and suffix, how it is written and whether it
+ * restarts per record, with the first values it gives.
+ */
 @Composable
 fun SerialSheet(ed: EditorState, initial: Serial, onDismiss: () -> Unit) {
     var s by remember { mutableStateOf(initial) }
@@ -118,7 +131,20 @@ fun SerialSheet(ed: EditorState, initial: Serial, onDismiss: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             NumberField(stringResource(R.string.serial_start), s.start.toDouble(), { s = s.copy(start = it.toLong()) }, Modifier.weight(1f), "")
             NumberField(stringResource(R.string.serial_step), s.step.toDouble(), { s = s.copy(step = it.toLong()) }, Modifier.weight(1f), "")
-            NumberField(stringResource(R.string.serial_digits), s.digits.toDouble(), { s = s.copy(digits = it.toInt().coerceIn(0, 18)) }, Modifier.weight(1f), "")
+            // Letters are not padded (ADR-0059).
+            if (!s.isAlpha) {
+                NumberField(stringResource(R.string.serial_digits), s.digits.toDouble(), { s = s.copy(digits = it.toInt().coerceIn(0, 18)) }, Modifier.weight(1f), "")
+            }
+        }
+        val kinds = Serial.KINDS.map { it to stringResource(serialKindLabel(it)) }
+        Group {
+            MenuRow(stringResource(R.string.serial_kind), (kinds.firstOrNull { it.first == s.kind } ?: kinds[0]).second, kinds) { k ->
+                s = if (k == Serial.ALPHA_UPPER || k == Serial.ALPHA_LOWER) s.copy(kind = k, digits = 0, start = s.start.coerceAtLeast(1)) else s.copy(kind = k)
+            }
+            RowDivider()
+            SwitchRow(stringResource(R.string.serial_restart), stringResource(R.string.serial_restart_sub), s.restart == Serial.RECORD) {
+                s = s.copy(restart = if (it) Serial.RECORD else Serial.JOB)
+            }
         }
         Heading(stringResource(R.string.serial_prefix))
         ContentField(s.prefix, "", live = true) { s = s.copy(prefix = it) }
@@ -129,7 +155,9 @@ fun SerialSheet(ed: EditorState, initial: Serial, onDismiss: () -> Unit) {
             stringResource(R.string.save),
             {
                 focus.clearFocus()
-                ed.setSerial(s.name, s.start, s.step, s.digits, s.prefix, s.suffix)
+                // The engine refuses a letter start below `A`.
+                val start = if (s.isAlpha) s.start.coerceAtLeast(1) else s.start
+                ed.setSerial(s.name, start, s.step, s.digits, s.prefix, s.suffix, s.kind, s.restart)
                 onDismiss()
             },
             Modifier.fillMaxWidth(),

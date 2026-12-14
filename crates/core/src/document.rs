@@ -186,8 +186,9 @@ impl DataSource {
     }
 }
 
-/// A serial number: `prefix + pad(start + step × n, digits) + suffix`, where `n` is the
-/// 0-based position of the label in the print job.
+/// A serial number: `prefix + format(start + step × n) + suffix` (ADR-0014, ADR-0059). `n`
+/// is the 0-based position of the label in the print job, or with `restart: record` the
+/// 0-based copy of the record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SerialSpec {
@@ -195,13 +196,138 @@ pub struct SerialSpec {
     pub start: i64,
     #[serde(default = "one_i64")]
     pub step: i64,
-    /// Minimum digits; shorter numbers are zero-padded. 0 means no padding.
+    /// Minimum digits; shorter numbers are zero-padded. 0 means no padding. Letters are
+    /// never padded.
     #[serde(default)]
     pub digits: u8,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub prefix: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub suffix: String,
+    /// How the number is written (default decimal).
+    #[serde(default, skip_serializing_if = "SerialKind::is_decimal")]
+    pub kind: SerialKind,
+    /// What the counter counts (default the labels of the job).
+    #[serde(default, skip_serializing_if = "SerialRestart::is_job")]
+    pub restart: SerialRestart,
+}
+
+/// How a serial writes its number.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SerialKind {
+    /// `1, 2, … 10`, zero-padded to `digits`.
+    #[default]
+    Decimal,
+    /// `1 … 9, A … F, 10`, zero-padded to `digits`.
+    HexUpper,
+    /// `1 … 9, a … f, 10`, zero-padded to `digits`.
+    HexLower,
+    /// Spreadsheet columns: 1 = `A`, 26 = `Z`, 27 = `AA`, 703 = `AAA`. Below 1 there is no
+    /// letter, and `digits` is not used.
+    AlphaUpper,
+    /// As `alpha_upper` in lower case: `a … z, aa`.
+    AlphaLower,
+}
+
+impl SerialKind {
+    pub fn is_decimal(&self) -> bool {
+        *self == Self::Decimal
+    }
+
+    pub fn is_alpha(self) -> bool {
+        matches!(self, Self::AlphaUpper | Self::AlphaLower)
+    }
+
+    /// The number `v` written in this kind, without prefix and suffix. Negative numbers
+    /// get a `-` before the padded digits; a letter serial below 1 is empty.
+    pub fn format(self, v: i64, digits: u8) -> String {
+        let digits = usize::from(digits);
+        let sign = if v < 0 { "-" } else { "" };
+        let abs = v.unsigned_abs();
+        match self {
+            Self::Decimal => format!("{sign}{abs:0digits$}"),
+            Self::HexUpper => format!("{sign}{abs:0digits$X}"),
+            Self::HexLower => format!("{sign}{abs:0digits$x}"),
+            Self::AlphaUpper | Self::AlphaLower => {
+                if v < 1 {
+                    return String::new();
+                }
+                let base = if self == Self::AlphaUpper { b'A' } else { b'a' };
+                let mut x = abs;
+                let mut out = Vec::new();
+                while x > 0 {
+                    x -= 1;
+                    out.push(base + (x % 26) as u8);
+                    x /= 26;
+                }
+                out.reverse();
+                String::from_utf8(out).unwrap_or_default()
+            }
+        }
+    }
+
+    /// A number written in this kind (`"AA"` = 27, `"ff"` = 255, `"-3"`), case-insensitive.
+    /// `None` when it is not one, or too large.
+    pub fn parse(self, s: &str) -> Option<i64> {
+        let s = s.trim();
+        let (neg, body) = match s.strip_prefix('-') {
+            Some(b) => (true, b),
+            None => (false, s),
+        };
+        if body.is_empty() {
+            return None;
+        }
+        let v = match self {
+            Self::Decimal => {
+                if !body.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                body.parse::<i64>().ok()?
+            }
+            Self::HexUpper | Self::HexLower => {
+                if !body.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return None;
+                }
+                i64::from_str_radix(body, 16).ok()?
+            }
+            Self::AlphaUpper | Self::AlphaLower => {
+                if neg {
+                    return None;
+                }
+                let mut v: i64 = 0;
+                for b in body.bytes() {
+                    if !b.is_ascii_alphabetic() {
+                        return None;
+                    }
+                    let d = i64::from(b.to_ascii_uppercase() - b'A' + 1);
+                    v = v.checked_mul(26)?.checked_add(d)?;
+                }
+                v
+            }
+        };
+        Some(if neg { -v } else { v })
+    }
+}
+
+/// When a serial starts again from `start`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SerialRestart {
+    /// Never in a job: it advances once per label of the job (per record or per `count`
+    /// label), and the copies of a label are the same.
+    #[default]
+    Job,
+    /// On every record: it advances once per copy of the record, so the copies count
+    /// start, start + step, … and the next record starts again. Without data, each of the
+    /// `count` labels is a record.
+    Record,
+}
+
+impl SerialRestart {
+    pub fn is_job(&self) -> bool {
+        *self == Self::Job
+    }
 }
 
 fn one_i64() -> i64 {
@@ -216,22 +342,29 @@ impl Default for SerialSpec {
             digits: 0,
             prefix: String::new(),
             suffix: String::new(),
+            kind: SerialKind::Decimal,
+            restart: SerialRestart::Job,
         }
     }
 }
 
 impl SerialSpec {
-    /// Value for the label at position `n` (0-based).
+    /// Value for counter position `n` (0-based): the job position of the label, or with
+    /// `restart: record` the copy of the record. See [`SerialSpec::value_at`].
     pub fn value(&self, n: u64) -> String {
         let n = i64::try_from(n).unwrap_or(i64::MAX);
         let v = self.start.saturating_add(self.step.saturating_mul(n));
-        let digits = usize::from(self.digits);
-        let num = if v < 0 {
-            format!("-{:0digits$}", v.unsigned_abs())
-        } else {
-            format!("{v:0digits$}")
-        };
+        let num = self.kind.format(v, self.digits);
         format!("{}{num}{}", self.prefix, self.suffix)
+    }
+
+    /// Value for the label at job position `label` (0-based) that is copy `copy` (0-based)
+    /// of its record: the counter is `label` or, with `restart: record`, `copy`.
+    pub fn value_at(&self, label: u64, copy: u64) -> String {
+        match self.restart {
+            SerialRestart::Job => self.value(label),
+            SerialRestart::Record => self.value(copy),
+        }
     }
 }
 
@@ -1239,6 +1372,7 @@ mod tests {
             digits: 4,
             prefix: "A-".into(),
             suffix: "/x".into(),
+            ..Default::default()
         };
         assert_eq!(s.value(0), "A-0007/x");
         assert_eq!(s.value(2), "A-0013/x");
@@ -1250,6 +1384,136 @@ mod tests {
         };
         assert_eq!(neg.value(3), "-03");
         assert_eq!(SerialSpec::default().value(9), "10");
+        // No overflow at the ends of i64: the value saturates.
+        let big = SerialSpec {
+            start: i64::MAX - 1,
+            step: 5,
+            ..Default::default()
+        };
+        assert_eq!(big.value(u64::MAX), i64::MAX.to_string());
+        let low = SerialSpec {
+            start: i64::MIN,
+            step: -1,
+            ..Default::default()
+        };
+        assert_eq!(low.value(3), i64::MIN.to_string());
+    }
+
+    #[test]
+    fn serial_hex_values() {
+        let s = SerialSpec {
+            start: 255,
+            digits: 4,
+            kind: SerialKind::HexUpper,
+            ..Default::default()
+        };
+        assert_eq!(s.value(0), "00FF");
+        assert_eq!(s.value(1), "0100");
+        let lower = SerialSpec {
+            kind: SerialKind::HexLower,
+            ..s.clone()
+        };
+        assert_eq!(lower.value(0), "00ff");
+        let neg = SerialSpec {
+            start: 1,
+            step: -16,
+            digits: 2,
+            kind: SerialKind::HexUpper,
+            ..Default::default()
+        };
+        assert_eq!(neg.value(1), "-0F");
+        assert_eq!(
+            SerialKind::HexUpper.format(i64::MIN, 0),
+            "-8000000000000000"
+        );
+        assert_eq!(SerialKind::HexLower.format(i64::MAX, 0), "7fffffffffffffff");
+    }
+
+    #[test]
+    fn serial_letter_values() {
+        let k = SerialKind::AlphaUpper;
+        for (v, s) in [
+            (1, "A"),
+            (2, "B"),
+            (26, "Z"),
+            (27, "AA"),
+            (52, "AZ"),
+            (53, "BA"),
+            (702, "ZZ"),
+            (703, "AAA"),
+            (18_278, "ZZZ"),
+        ] {
+            assert_eq!(k.format(v, 0), s, "{v}");
+            assert_eq!(k.parse(s), Some(v), "{s}");
+            assert_eq!(SerialKind::AlphaLower.format(v, 0), s.to_lowercase());
+        }
+        // `digits` does not pad letters, and below 1 there is no letter.
+        assert_eq!(k.format(3, 5), "C");
+        assert_eq!(k.format(0, 0), "");
+        assert_eq!(k.format(-4, 0), "");
+        assert_eq!(k.format(i64::MAX, 0), "CRPXNLSKVLJFHG");
+        assert_eq!(k.parse("CRPXNLSKVLJFHG"), Some(i64::MAX));
+        assert_eq!(k.parse("CRPXNLSKVLJFHH"), None);
+        assert_eq!(k.parse("aa"), Some(27));
+        assert_eq!(k.parse("A1"), None);
+        assert_eq!(k.parse("-A"), None);
+        let s = SerialSpec {
+            start: 25,
+            step: 1,
+            digits: 3,
+            prefix: "Box ".into(),
+            kind: SerialKind::AlphaUpper,
+            ..Default::default()
+        };
+        assert_eq!(
+            (0..4).map(|n| s.value(n)).collect::<Vec<_>>(),
+            ["Box Y", "Box Z", "Box AA", "Box AB"]
+        );
+        let down = SerialSpec {
+            start: 2,
+            step: -1,
+            kind: SerialKind::AlphaUpper,
+            suffix: "!".into(),
+            ..Default::default()
+        };
+        assert_eq!(down.value(1), "A!");
+        assert_eq!(down.value(2), "!");
+    }
+
+    #[test]
+    fn serial_parse_kinds() {
+        assert_eq!(SerialKind::Decimal.parse(" -12 "), Some(-12));
+        assert_eq!(SerialKind::Decimal.parse("1F"), None);
+        assert_eq!(SerialKind::HexUpper.parse("ff"), Some(255));
+        assert_eq!(SerialKind::HexLower.parse("-1A"), Some(-26));
+        assert_eq!(SerialKind::HexLower.parse(""), None);
+        assert_eq!(SerialKind::HexLower.parse("+1"), None);
+    }
+
+    #[test]
+    fn serial_restart_per_record() {
+        let s = SerialSpec {
+            restart: SerialRestart::Record,
+            ..Default::default()
+        };
+        assert_eq!(s.value_at(5, 0), "1");
+        assert_eq!(s.value_at(5, 2), "3");
+        assert_eq!(SerialSpec::default().value_at(5, 2), "6");
+    }
+
+    #[test]
+    fn serial_defaults_are_not_written() {
+        let v = serde_json::to_value(SerialSpec::default()).unwrap();
+        assert_eq!(v, serde_json::json!({"start": 1, "step": 1, "digits": 0}));
+        let s = SerialSpec {
+            kind: SerialKind::HexLower,
+            restart: SerialRestart::Record,
+            ..Default::default()
+        };
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(v["kind"], "hex_lower");
+        assert_eq!(v["restart"], "record");
+        assert_eq!(serde_json::from_value::<SerialSpec>(v).unwrap(), s);
     }
 
     #[test]

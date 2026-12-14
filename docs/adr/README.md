@@ -60,3 +60,4 @@
 | [0056](0056-more-symbologies-and-gs1.md) | More barcode symbologies and a GS1 AI helper | proposed |
 | [0057](0057-share-links.md) | Share a label as a link or QR code | proposed |
 | [0058](0058-operator-mode.md) | Operator mode: open a label for printing | proposed |
+| [0059](0059-serial-kinds-and-restart.md) | Hex and letter serials; restart per record | proposed |

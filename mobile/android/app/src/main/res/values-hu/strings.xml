@@ -589,6 +589,14 @@
     <string name="serial_start">Kezdet</string>
     <string name="serial_step">Lépés</string>
     <string name="serial_suffix">Utótag</string>
+    <string name="serial_kind">Formátum</string>
+    <string name="serial_kind_decimal">Számok</string>
+    <string name="serial_kind_hex_upper">Hexa (A–F)</string>
+    <string name="serial_kind_hex_lower">Hexa (a–f)</string>
+    <string name="serial_kind_alpha_upper">Betűk (A–Z)</string>
+    <string name="serial_kind_alpha_lower">Betűk (a–z)</string>
+    <string name="serial_restart">Újrakezdés minden rekordnál</string>
+    <string name="serial_restart_sub">Egy rekord példányai a kezdőértéktől számolnak. A következő rekord elölről kezdi.</string>
     <string name="serial_title">„%1$s” sorszám</string>
     <string name="serials">Sorszámok</string>
     <string name="serials_none">Még nincs sorszám</string>
