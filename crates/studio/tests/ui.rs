@@ -4032,3 +4032,134 @@ fn operator_screen_leaves_for_the_editor_after_asking() {
         "the editor's menus are back"
     );
 }
+
+/// A file dropped on the window, as the native integration hands it over.
+#[derive(Debug)]
+struct DroppedPath(std::path::PathBuf);
+
+impl egui::DroppedFile for DroppedPath {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+fn drop_file(h: &mut Harness<'static, LabelyApp>, path: &std::path::Path, at: Option<Pos2>) {
+    if let Some(p) = at {
+        h.hover_at(p);
+        h.run();
+    }
+    h.input_mut()
+        .dropped_files
+        .push(std::sync::Arc::new(DroppedPath(path.to_path_buf())));
+    h.run();
+}
+
+/// A 4 × 2 px PNG.
+fn tiny_png() -> Vec<u8> {
+    let image = egui::ColorImage::new([4, 2], vec![egui::Color32::BLACK; 8]);
+    labely_studio::menu::image_png(&image).unwrap()
+}
+
+/// Issue #224: an image file dropped on the label becomes an image element centred where
+/// it was dropped, in one undo step.
+#[test]
+fn dropped_image_is_added_where_it_lands() {
+    let dir = tempfile::tempdir().unwrap();
+    let png = dir.path().join("logo.png");
+    std::fs::write(&png, tiny_png()).unwrap();
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 50, "height_mm": 30}));
+    let mut h = harness(app);
+    h.run();
+    let view = h.state().ui.last_view.expect("canvas drawn");
+    drop_file(&mut h, &png, Some(view.to_screen(15.0, 12.0)));
+    let doc = h.state().session.doc(None).unwrap();
+    let e = doc.elements().next().expect("image added").clone();
+    assert!(matches!(e.kind, labely_core::ElementKind::Image(_)));
+    let (cx, cy) = (e.x_mm + e.width_mm / 2.0, e.y_mm + e.height_mm / 2.0);
+    assert!(
+        (cx - 15.0).abs() < 0.2 && (cy - 12.0).abs() < 0.2,
+        "centred at {cx}, {cy}"
+    );
+    assert_eq!(h.state().selection(), vec![e.id]);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(element_count(&h), 0, "one undo step");
+}
+
+/// A dropped `.labely` opens; a file Labely cannot use says so.
+#[test]
+fn dropped_document_opens_and_unknown_files_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let doc_path = dir.path().join("dropped.labely");
+    let mut writer = LabelyApp::new(None, options());
+    writer.run(
+        "doc.new",
+        json!({"width_mm": 40, "height_mm": 12, "name": "Dropped"}),
+    );
+    assert!(writer.run("doc.save", json!({"path": doc_path})).ok);
+
+    let mut h = harness(LabelyApp::new(None, options()));
+    h.run();
+    drop_file(&mut h, &doc_path, None);
+    let doc = h.state().session.doc(None).expect("document opened");
+    assert_eq!(doc.label.width_mm, 40.0);
+
+    let other = dir.path().join("notes.docx");
+    std::fs::write(&other, b"x").unwrap();
+    drop_file(&mut h, &other, None);
+    let status = h.state().ui.status.as_ref().expect("a message");
+    assert!(status.error);
+    assert_eq!(status.text, "Labely can’t use notes.docx.");
+}
+
+/// While a file hovers over the window, a hint says what a drop does.
+#[test]
+fn hovering_a_file_shows_the_drop_hint() {
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 50, "height_mm": 30}));
+    let mut h = harness(app);
+    h.run();
+    h.input_mut().hovered_files.push(egui::HoveredFile {
+        path: Some("/tmp/logo.png".into()),
+        mime: String::new(),
+    });
+    // egui repaints every frame while a file hovers.
+    h.run_steps(2);
+    assert!(h.query_by_label("Drop to add the image").is_some());
+    h.input_mut().hovered_files.clear();
+    h.input_mut().hovered_files.push(egui::HoveredFile {
+        path: Some("/tmp/a.labely".into()),
+        mime: String::new(),
+    });
+    h.run_steps(2);
+    assert!(h.query_by_label("Drop to open").is_some());
+    h.input_mut().hovered_files.clear();
+    h.run();
+    assert!(h.query_by_label("Drop to open").is_none());
+}
+
+/// Issue #224: an image pasted from the clipboard (egui's `PasteImage`, sent when the
+/// clipboard holds no text) becomes an image element in the middle of the label.
+#[test]
+fn pasted_clipboard_image_becomes_an_image_element() {
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 50, "height_mm": 30}));
+    let mut h = harness(app);
+    h.run();
+    let image = egui::ColorImage::new([3, 3], vec![egui::Color32::RED; 9]);
+    h.event(egui::Event::PasteImage(std::sync::Arc::new(image)));
+    h.run();
+    let doc = h.state().session.doc(None).unwrap();
+    let e = doc.elements().next().expect("image pasted").clone();
+    let labely_core::ElementKind::Image(img) = &e.kind else {
+        panic!("not an image: {e:?}");
+    };
+    assert_eq!(doc.assets[&img.asset].mime, "image/png");
+    let (cx, cy) = (e.x_mm + e.width_mm / 2.0, e.y_mm + e.height_mm / 2.0);
+    assert!((cx - 25.0).abs() < 0.2 && (cy - 15.0).abs() < 0.2);
+}

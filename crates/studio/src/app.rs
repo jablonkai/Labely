@@ -1067,6 +1067,7 @@ impl LabelyApp {
         self.quit_step(&ctx);
         crate::share::poll(self);
         menu::shortcuts(self, &ctx);
+        crate::drop::handle(self, &ctx);
         let line = |side: bool| {
             egui::Frame::new()
                 .fill(theme::pal().surface)
@@ -1146,6 +1147,7 @@ impl LabelyApp {
             self.ui.dialog = Some(Dialog::Recover);
         }
         dialogs::show(self, &ctx);
+        crate::drop::hint(self, &ctx);
         if let Some(wait) = self.autosave(Instant::now()) {
             ctx.request_repaint_after(wait);
         }

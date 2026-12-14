@@ -455,6 +455,10 @@ pub fn shortcuts(app: &mut LabelyApp, ctx: &Context) {
             egui::Event::Copy => copy_selection(app, ctx, false),
             egui::Event::Cut => copy_selection(app, ctx, true),
             egui::Event::Paste(text) => paste_text(app, &text),
+            // The integration sends `PasteImage` only when the clipboard holds no text, so
+            // text wins when both are there (a browser copies an image's URL or alt text
+            // with it): Labely element JSON and plain text paste as before.
+            egui::Event::PasteImage(image) => paste_image(app, &image),
             _ => {}
         }
     }
@@ -576,6 +580,45 @@ pub fn paste_text(app: &mut LabelyApp, text: &str) {
     }
 }
 
+/// Encode a clipboard image as an RGBA PNG.
+pub fn image_png(image: &egui::ColorImage) -> Result<Vec<u8>, png::EncodingError> {
+    let [w, h] = image.size;
+    let (w, h) = (
+        u32::try_from(w).unwrap_or(u32::MAX),
+        u32::try_from(h).unwrap_or(u32::MAX),
+    );
+    let rgba: Vec<u8> = image
+        .pixels
+        .iter()
+        .flat_map(|c| c.to_srgba_unmultiplied())
+        .collect();
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header()?;
+    writer.write_image_data(&rgba)?;
+    writer.finish()?;
+    Ok(out)
+}
+
+/// Paste a clipboard image as an image element in the middle of the label, sized like
+/// Insert → Image…. The engine bounds the size and reports an image that is too large.
+pub fn paste_image(app: &mut LabelyApp, image: &egui::ColorImage) {
+    let Some(mut p) = add_defaults(app, "element.add_image") else {
+        return;
+    };
+    match image_png(image) {
+        Ok(bytes) => {
+            use base64::Engine as _;
+            p["data_base64"] = json!(base64::engine::general_purpose::STANDARD.encode(bytes));
+            p["mime"] = json!("image/png");
+            add(app, "element.add_image", p);
+        }
+        Err(e) => app.set_status(e.to_string(), true),
+    }
+}
+
 fn select_all(app: &mut LabelyApp) {
     let ids: Vec<_> = app
         .session
@@ -646,18 +689,8 @@ pub fn invoke(app: &mut LabelyApp, id: &str) {
             app.ui.dialog = Some(Dialog::NewDoc(NewDocForm::default()));
         }
         "doc.open" => {
-            let Some(path) = pick_file(app, &["labely", "json", "zpl", "pdf"]) else {
-                return;
-            };
-            // A PDF is not a document: its page goes onto the open label (ADR-0053).
-            let is_pdf = path
-                .extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("pdf"));
-            // Not onto a label opened for printing (ADR-0058).
-            if is_pdf && app.session.doc(None).is_some() && !app.operating() {
-                crate::pdf_import::open(app, &path);
-            } else if app.run_reporting("doc.open", json!({ "path": path })).ok {
-                app.ui.fit_pending = true;
+            if let Some(path) = pick_file(app, &OPEN_EXTS) {
+                open_document(app, &path);
             }
         }
         "doc.save" => save(app),
@@ -1093,6 +1126,23 @@ fn export(app: &mut LabelyApp, id: &str) {
     app.ui.dialog = Some(Dialog::Export(form));
 }
 
+/// Files File → Open… (and a drop on the window) opens.
+pub const OPEN_EXTS: [&str; 4] = ["labely", "json", "zpl", "pdf"];
+
+/// Open `path` as File → Open… does: a document, or a PDF page onto the open label.
+pub fn open_document(app: &mut LabelyApp, path: &std::path::Path) {
+    // A PDF is not a document: its page goes onto the open label (ADR-0053).
+    let is_pdf = path
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("pdf"));
+    // Not onto a label opened for printing (ADR-0058).
+    if is_pdf && app.session.doc(None).is_some() && !app.operating() {
+        crate::pdf_import::open(app, path);
+    } else if app.run_reporting("doc.open", json!({ "path": path })).ok {
+        app.ui.fit_pending = true;
+    }
+}
+
 pub fn pick_file(app: &mut LabelyApp, exts: &[&str]) -> Option<std::path::PathBuf> {
     crate::files::picker(app)?.open(exts)
 }
@@ -1120,6 +1170,23 @@ mod tests {
                 assert!(MENUS.contains(&m), "{} has unknown menu {m}", e.id);
             }
         }
+    }
+
+    #[test]
+    fn clipboard_image_encodes_as_rgba_png() {
+        let px = egui::Color32::from_rgba_unmultiplied(10, 20, 30, 128);
+        let image = egui::ColorImage::new([2, 1], vec![px, egui::Color32::WHITE]);
+        let bytes = image_png(&image).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+            .read_info()
+            .unwrap();
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut buf).unwrap();
+        assert_eq!((info.width, info.height), (2, 1));
+        assert_eq!(info.color_type, png::ColorType::Rgba);
+        assert_eq!(&buf[4..8], &[255, 255, 255, 255]);
+        assert_eq!(buf[7], 255);
+        assert_eq!(buf[3], 128);
     }
 
     #[test]
