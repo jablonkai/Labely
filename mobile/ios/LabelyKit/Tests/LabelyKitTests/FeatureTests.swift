@@ -60,6 +60,9 @@ struct FeatureTests {
         await ed.setSerial(Serial(name: "serial", start: 7, step: 2, digits: 3, prefix: "A", suffix: "!")).value
         #expect(ed.serials.first == Serial(name: "serial", start: 7, step: 2, digits: 3, prefix: "A", suffix: "!"))
         #expect(ed.freeSerialName == "serial2")
+        await ed.setSerial(Serial(name: "serial", start: 2, digits: 3, kind: .alphaUpper, restart: .record)).value
+        #expect(ed.serials.first == Serial(name: "serial", start: 2, kind: .alphaUpper, restart: .record))
+        #expect(ed.serials.first?.value(0) == "B" && app.message == nil)
         await ed.addBoundText(BoundText.date).value
         #expect(ed.selected?.text == BoundText.date)
         await ed.removeSerial("serial").value

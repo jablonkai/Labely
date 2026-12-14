@@ -271,7 +271,19 @@ struct DataOptionsSheet: View {
     }
 }
 
-/// One serial counter: its name, first value, step, digits, prefix and suffix, with a sample.
+/// The label of a serial kind in the picker.
+private func kindLabel(_ k: SerialKind) -> String {
+    switch k {
+    case .decimal: L("serial_kind_decimal")
+    case .hexUpper: L("serial_kind_hex_upper")
+    case .hexLower: L("serial_kind_hex_lower")
+    case .alphaUpper: L("serial_kind_alpha_upper")
+    case .alphaLower: L("serial_kind_alpha_lower")
+    }
+}
+
+/// One serial counter: its name, first value, step, digits, prefix and suffix, how it is
+/// written and whether it restarts per record, with a sample.
 private struct SerialSheet: View {
     let ed: EditorState
     let isNew: Bool
@@ -300,9 +312,24 @@ private struct SerialSheet: View {
                 }
                 RowDivider()
                 StepRow(title: L("serial_step"), value: Double(s.step), range: -1000...1000, text: String(s.step)) { s.step = Int($0) }
+                if !s.kind.isAlpha {
+                    // Letters are not padded (ADR-0059).
+                    RowDivider()
+                    StepRow(title: L("serial_digits"), subtitle: L("serial_digits_sub"), value: Double(s.digits), range: 0...18, text: String(s.digits)) {
+                        s.digits = Int($0)
+                    }
+                }
                 RowDivider()
-                StepRow(title: L("serial_digits"), subtitle: L("serial_digits_sub"), value: Double(s.digits), range: 0...18, text: String(s.digits)) {
-                    s.digits = Int($0)
+                PickRow(title: L("serial_kind"), value: s.kind, options: SerialKind.allCases.map { ($0, kindLabel($0)) }) { k in
+                    s.kind = k
+                    if k.isAlpha {
+                        s.digits = 0
+                        s.start = max(s.start, 1)
+                    }
+                }
+                RowDivider()
+                SwitchRow(title: L("serial_restart"), subtitle: L("serial_restart_sub"), isOn: s.restart == .record) {
+                    s.restart = $0 ? .record : .job
                 }
             }
             HStack(spacing: 10) {

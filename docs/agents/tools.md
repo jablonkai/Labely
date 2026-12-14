@@ -106,7 +106,7 @@ Hints:
 | `data.bind` | edit | id, column (a column, serial or variable) |
 | `data.preview_record` | query | record (1-based) |
 | `data.find_record` | query | value (trimmed, exact), column (default: any) → first record (1-based), matches |
-| `data.set_serial` | edit | name (default `serial`), start, step, digits, prefix, suffix |
+| `data.set_serial` | edit | name (default `serial`), start (a number, or text in the kind: `"AA"`, `"FF"`), step, digits, prefix, suffix, kind (`decimal`, `hex_upper`, `hex_lower`, `alpha_upper`, `alpha_lower`), restart (`job`, `record`) |
 | `data.remove_serial` | edit | name |
 | `render.preview` | query | dpi, page, record, variables (values for this preview only), fit_length (false: a fitted label at the length of its design) |
 | `device.scan` | device | timeout_ms |

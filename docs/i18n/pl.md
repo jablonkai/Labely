@@ -46,6 +46,7 @@ English puts a bare `{ $count }` before a noun, use a selector or a `noun: { $co
 | application identifier (GS1 AI) | identyfikator zastosowania (AI) | check digit | cyfra kontrolna |
 | print | drukowanie, Drukuj | print history | historia drukowania |
 | print job / queue | zadanie drukowania / kolejka | serial number | numer seryjny |
+| hex / letters (serial format) | szesnastkowo / litery | restart (serial, per record) | zaczynaj od nowa (dla każdego rekordu) |
 | attach | dołącz | bind / link | powiąż |
 | undo / redo | Cofnij / Ponów | select all | Zaznacz wszystko |
 | open / save / close | Otwórz / Zapisz / Zamknij | starter / mine | Gotowe / Moje |

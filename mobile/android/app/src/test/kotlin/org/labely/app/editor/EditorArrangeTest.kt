@@ -25,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.labely.app.LabelyApplication
 import org.labely.app.SIM_ADDRESS
+import org.labely.app.engine.Serial
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -201,6 +202,11 @@ class EditorArrangeTest {
         val s = ed.doc!!.serials.single()
         assertEquals("batch", s.name)
         assertEquals("B0007", s.value(0))
+        onMain { ed.setSerial("batch", 2, 1, 0, "", "", Serial.ALPHA_LOWER, Serial.RECORD).join() }
+        val l = ed.doc!!.serials.single()
+        assertEquals(Serial.ALPHA_LOWER, l.kind)
+        assertEquals(Serial.RECORD, l.restart)
+        assertEquals("b", l.value(0))
         onMain { ed.removeSerial("batch").join() }
         assertTrue(ed.doc!!.serials.isEmpty())
     }

@@ -258,9 +258,12 @@ extension EditorState {
     /// Make or change a serial counter; it is used as `{{name}}`.
     @discardableResult
     public func setSerial(_ s: Serial) -> Task<Void, Never> {
-        exec("data.set_serial", [
-            "name": JSON(s.name), "start": JSON(s.start), "step": JSON(s.step), "digits": JSON(min(max(s.digits, 0), 18)),
-            "prefix": JSON(s.prefix), "suffix": JSON(s.suffix),
+        // The engine takes no digits and no start below `A` for letters (ADR-0059).
+        let digits = s.kind.isAlpha ? 0 : min(max(s.digits, 0), 18)
+        let start = s.kind.isAlpha ? max(s.start, 1) : s.start
+        return exec("data.set_serial", [
+            "name": JSON(s.name), "start": JSON(start), "step": JSON(s.step), "digits": JSON(digits),
+            "prefix": JSON(s.prefix), "suffix": JSON(s.suffix), "kind": JSON(s.kind.rawValue), "restart": JSON(s.restart.rawValue),
         ])
     }
 

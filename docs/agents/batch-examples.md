@@ -106,6 +106,9 @@ files. Check a record with `data.preview_record {"record": 2}` or `render.previe
   for example on transparent film. `rotate_180` turns the print for the other output direction.
 
 The serial is the label's position in the job, so `records: "5-9"` numbers them from `start`.
+With `data.set_serial {"restart": "record"}` the serial counts the copies of each record
+instead: `copies_column` 3 gives 1, 2, 3 and the next record starts at 1 again. `kind`
+writes it as hex (`hex_upper`, `hex_lower`) or letters (`alpha_upper`: A … Z, AA …).
 
 ### Tape labels as long as their text
 

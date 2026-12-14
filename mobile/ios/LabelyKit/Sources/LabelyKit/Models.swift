@@ -526,6 +526,49 @@ public struct PrintJob: Sendable, Equatable, Identifiable {
     }
 }
 
+/// How a serial writes its number (`kind` of `data.set_serial`, ADR-0059).
+public enum SerialKind: String, Sendable, CaseIterable {
+    case decimal
+    case hexUpper = "hex_upper"
+    case hexLower = "hex_lower"
+    case alphaUpper = "alpha_upper"
+    case alphaLower = "alpha_lower"
+
+    /// Letters: 1 = A, 27 = AA; never padded, nothing below A.
+    public var isAlpha: Bool { self == .alphaUpper || self == .alphaLower }
+
+    /// `v` written in this kind, as the engine's `SerialKind::format`.
+    public func format(_ v: Int, digits: Int) -> String {
+        let sign = v < 0 ? "-" : ""
+        let mag = v.magnitude
+        func pad(_ t: String) -> String { String(repeating: "0", count: max(digits - t.count, 0)) + t }
+        switch self {
+        case .decimal: return sign + pad(String(mag))
+        case .hexUpper: return sign + pad(String(mag, radix: 16, uppercase: true))
+        case .hexLower: return sign + pad(String(mag, radix: 16))
+        case .alphaUpper, .alphaLower:
+            guard v >= 1 else { return "" }
+            let base = self == .alphaUpper ? 65 : 97
+            var x = mag
+            var out: [Character] = []
+            while x > 0 {
+                x -= 1
+                out.append(Character(UnicodeScalar(UInt8(base) + UInt8(x % 26))))
+                x /= 26
+            }
+            return String(out.reversed())
+        }
+    }
+}
+
+/// When a serial starts again (`restart` of `data.set_serial`).
+public enum SerialRestart: String, Sendable {
+    /// One value per label of the job; the copies of a label are alike.
+    case job
+    /// The copies of each record count from `start`; the next record starts again.
+    case record
+}
+
 /// A serial counter of the document (`data.set_serial`).
 public struct Serial: Sendable, Equatable, Identifiable {
     public var name: String
@@ -534,30 +577,42 @@ public struct Serial: Sendable, Equatable, Identifiable {
     public var digits = 0
     public var prefix = ""
     public var suffix = ""
+    public var kind = SerialKind.decimal
+    public var restart = SerialRestart.job
 
     public var id: String { name }
 
-    public init(name: String, start: Int = 1, step: Int = 1, digits: Int = 0, prefix: String = "", suffix: String = "") {
+    public init(
+        name: String, start: Int = 1, step: Int = 1, digits: Int = 0, prefix: String = "", suffix: String = "",
+        kind: SerialKind = .decimal, restart: SerialRestart = .job
+    ) {
         self.name = name
         self.start = start
         self.step = step
         self.digits = digits
         self.prefix = prefix
         self.suffix = suffix
+        self.kind = kind
+        self.restart = restart
     }
 
-    /// The value on label `n` (0-based), as the engine prints it.
+    /// The value at counter position `n` (0-based: the label, or with `restart: record` the
+    /// copy of its record), as the engine prints it. Saturates instead of overflowing.
     public func value(_ n: Int) -> String {
-        let v = start + step * n
-        let digitsText = String(repeating: "0", count: max(digits - String(abs(v)).count, 0)) + String(abs(v))
-        return prefix + (v < 0 ? "-" : "") + digitsText + suffix
+        let (mul, o1) = step.multipliedReportingOverflow(by: n)
+        let m = o1 ? (step < 0 ? Int.min : Int.max) : mul
+        let (sum, o2) = start.addingReportingOverflow(m)
+        let v = o2 ? (m < 0 ? Int.min : Int.max) : sum
+        return prefix + kind.format(v, digits: kind.isAlpha ? 0 : digits) + suffix
     }
 
     static func list(_ r: JSON) -> [Serial] {
         (r["serials"]?.object ?? [:]).map { name, s in
             Serial(
                 name: name, start: s["start"]?.int ?? 1, step: s["step"]?.int ?? 1, digits: s["digits"]?.int ?? 0,
-                prefix: s["prefix"]?.string ?? "", suffix: s["suffix"]?.string ?? ""
+                prefix: s["prefix"]?.string ?? "", suffix: s["suffix"]?.string ?? "",
+                kind: s["kind"]?.string.flatMap(SerialKind.init(rawValue:)) ?? .decimal,
+                restart: s["restart"]?.string.flatMap(SerialRestart.init(rawValue:)) ?? .job
             )
         }
         .sorted { $0.name < $1.name }

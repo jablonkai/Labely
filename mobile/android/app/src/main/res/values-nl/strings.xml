@@ -589,6 +589,14 @@
     <string name="serial_start">Begin</string>
     <string name="serial_step">Stap</string>
     <string name="serial_suffix">Achtervoegsel</string>
+    <string name="serial_kind">Notatie</string>
+    <string name="serial_kind_decimal">Getallen</string>
+    <string name="serial_kind_hex_upper">Hex (A–F)</string>
+    <string name="serial_kind_hex_lower">Hex (a–f)</string>
+    <string name="serial_kind_alpha_upper">Letters (A–Z)</string>
+    <string name="serial_kind_alpha_lower">Letters (a–z)</string>
+    <string name="serial_restart">Bij elk record opnieuw beginnen</string>
+    <string name="serial_restart_sub">De exemplaren van een record tellen vanaf de beginwaarde. Het volgende record begint opnieuw.</string>
     <string name="serial_title">Volgnummer “%1$s”</string>
     <string name="serials">Volgnummers</string>
     <string name="serials_none">Nog geen volgnummer</string>

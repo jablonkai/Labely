@@ -2860,18 +2860,63 @@ expression: r
               "serials": {
                 "additionalProperties": {
                   "additionalProperties": false,
-                  "description": "A serial number: `prefix + pad(start + step × n, digits) + suffix`, where `n` is the\n0-based position of the label in the print job.",
+                  "description": "A serial number: `prefix + format(start + step × n) + suffix` (ADR-0014, ADR-0059). `n`\nis the 0-based position of the label in the print job, or with `restart: record` the\n0-based copy of the record.",
                   "properties": {
                     "digits": {
                       "default": 0,
-                      "description": "Minimum digits; shorter numbers are zero-padded. 0 means no padding.",
+                      "description": "Minimum digits; shorter numbers are zero-padded. 0 means no padding. Letters are\nnever padded.",
                       "format": "uint8",
                       "maximum": 255,
                       "minimum": 0,
                       "type": "integer"
                     },
+                    "kind": {
+                      "description": "How the number is written (default decimal).",
+                      "oneOf": [
+                        {
+                          "const": "decimal",
+                          "description": "`1, 2, … 10`, zero-padded to `digits`.",
+                          "type": "string"
+                        },
+                        {
+                          "const": "hex_upper",
+                          "description": "`1 … 9, A … F, 10`, zero-padded to `digits`.",
+                          "type": "string"
+                        },
+                        {
+                          "const": "hex_lower",
+                          "description": "`1 … 9, a … f, 10`, zero-padded to `digits`.",
+                          "type": "string"
+                        },
+                        {
+                          "const": "alpha_upper",
+                          "description": "Spreadsheet columns: 1 = `A`, 26 = `Z`, 27 = `AA`, 703 = `AAA`. Below 1 there is no\nletter, and `digits` is not used.",
+                          "type": "string"
+                        },
+                        {
+                          "const": "alpha_lower",
+                          "description": "As `alpha_upper` in lower case: `a … z, aa`.",
+                          "type": "string"
+                        }
+                      ]
+                    },
                     "prefix": {
                       "type": "string"
+                    },
+                    "restart": {
+                      "description": "What the counter counts (default the labels of the job).",
+                      "oneOf": [
+                        {
+                          "const": "job",
+                          "description": "Never in a job: it advances once per label of the job (per record or per `count`\nlabel), and the copies of a label are the same.",
+                          "type": "string"
+                        },
+                        {
+                          "const": "record",
+                          "description": "On every record: it advances once per copy of the record, so the copies count\nstart, start + step, … and the next record starts again. Without data, each of the\n`count` labels is a record.",
+                          "type": "string"
+                        }
+                      ]
                     },
                     "start": {
                       "default": 1,
@@ -14164,18 +14209,63 @@ expression: r
           "serials": {
             "additionalProperties": {
               "additionalProperties": false,
-              "description": "A serial number: `prefix + pad(start + step × n, digits) + suffix`, where `n` is the\n0-based position of the label in the print job.",
+              "description": "A serial number: `prefix + format(start + step × n) + suffix` (ADR-0014, ADR-0059). `n`\nis the 0-based position of the label in the print job, or with `restart: record` the\n0-based copy of the record.",
               "properties": {
                 "digits": {
                   "default": 0,
-                  "description": "Minimum digits; shorter numbers are zero-padded. 0 means no padding.",
+                  "description": "Minimum digits; shorter numbers are zero-padded. 0 means no padding. Letters are\nnever padded.",
                   "format": "uint8",
                   "maximum": 255,
                   "minimum": 0,
                   "type": "integer"
                 },
+                "kind": {
+                  "description": "How the number is written (default decimal).",
+                  "oneOf": [
+                    {
+                      "const": "decimal",
+                      "description": "`1, 2, … 10`, zero-padded to `digits`.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "hex_upper",
+                      "description": "`1 … 9, A … F, 10`, zero-padded to `digits`.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "hex_lower",
+                      "description": "`1 … 9, a … f, 10`, zero-padded to `digits`.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "alpha_upper",
+                      "description": "Spreadsheet columns: 1 = `A`, 26 = `Z`, 27 = `AA`, 703 = `AAA`. Below 1 there is no\nletter, and `digits` is not used.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "alpha_lower",
+                      "description": "As `alpha_upper` in lower case: `a … z, aa`.",
+                      "type": "string"
+                    }
+                  ]
+                },
                 "prefix": {
                   "type": "string"
+                },
+                "restart": {
+                  "description": "What the counter counts (default the labels of the job).",
+                  "oneOf": [
+                    {
+                      "const": "job",
+                      "description": "Never in a job: it advances once per label of the job (per record or per `count`\nlabel), and the copies of a label are the same.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "record",
+                      "description": "On every record: it advances once per copy of the record, so the copies count\nstart, start + step, … and the next record starts again. Without data, each of the\n`count` labels is a record.",
+                      "type": "string"
+                    }
+                  ]
                 },
                 "start": {
                   "default": 1,
@@ -14451,7 +14541,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Create or replace a serial counter `{{name}}` (default name `serial`): prefix + zero-padded (start + step × n) + suffix, where n is the label's 0-based position in the print job. Bind it with data.bind or `{{name}}` in any text.",
+      "description": "Create or replace a serial counter `{{name}}` (default name `serial`): prefix + (start + step × n) + suffix, where n is the label's 0-based position in the print job, or with restart: record the copy of its record (the copies of a record count from start, the next record starts again). kind writes the number as decimal or hex zero-padded to digits, or as letters (1 = A, 27 = AA; no padding, nothing below A). start may be text in the kind (\"AA\", \"FF\"). Bind it with data.bind or `{{name}}` in any text.",
       "id": "data.set_serial",
       "journal": true,
       "kind": "edit",
@@ -14472,18 +14562,63 @@ expression: r
           },
           "serial": {
             "additionalProperties": false,
-            "description": "A serial number: `prefix + pad(start + step × n, digits) + suffix`, where `n` is the\n0-based position of the label in the print job.",
+            "description": "A serial number: `prefix + format(start + step × n) + suffix` (ADR-0014, ADR-0059). `n`\nis the 0-based position of the label in the print job, or with `restart: record` the\n0-based copy of the record.",
             "properties": {
               "digits": {
                 "default": 0,
-                "description": "Minimum digits; shorter numbers are zero-padded. 0 means no padding.",
+                "description": "Minimum digits; shorter numbers are zero-padded. 0 means no padding. Letters are\nnever padded.",
                 "format": "uint8",
                 "maximum": 255,
                 "minimum": 0,
                 "type": "integer"
               },
+              "kind": {
+                "description": "How the number is written (default decimal).",
+                "oneOf": [
+                  {
+                    "const": "decimal",
+                    "description": "`1, 2, … 10`, zero-padded to `digits`.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "hex_upper",
+                    "description": "`1 … 9, A … F, 10`, zero-padded to `digits`.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "hex_lower",
+                    "description": "`1 … 9, a … f, 10`, zero-padded to `digits`.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "alpha_upper",
+                    "description": "Spreadsheet columns: 1 = `A`, 26 = `Z`, 27 = `AA`, 703 = `AAA`. Below 1 there is no\nletter, and `digits` is not used.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "alpha_lower",
+                    "description": "As `alpha_upper` in lower case: `a … z, aa`.",
+                    "type": "string"
+                  }
+                ]
+              },
               "prefix": {
                 "type": "string"
+              },
+              "restart": {
+                "description": "What the counter counts (default the labels of the job).",
+                "oneOf": [
+                  {
+                    "const": "job",
+                    "description": "Never in a job: it advances once per label of the job (per record or per `count`\nlabel), and the copies of a label are the same.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "record",
+                    "description": "On every record: it advances once per copy of the record, so the copies count\nstart, start + step, … and the next record starts again. Without data, each of the\n`count` labels is a record.",
+                    "type": "string"
+                  }
+                ]
               },
               "start": {
                 "default": 1,
@@ -14521,7 +14656,7 @@ expression: r
         "properties": {
           "digits": {
             "default": null,
-            "description": "Zero-pad to this many digits, 0–18 (default 0: no padding).",
+            "description": "Zero-pad to this many digits, 0–18 (default 0: no padding). Letters take only 0.",
             "format": "uint8",
             "maximum": 255,
             "minimum": 0,
@@ -14536,6 +14671,45 @@ expression: r
               "string",
               "null"
             ]
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "description": "How a serial writes its number.",
+                "oneOf": [
+                  {
+                    "const": "decimal",
+                    "description": "`1, 2, … 10`, zero-padded to `digits`.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "hex_upper",
+                    "description": "`1 … 9, A … F, 10`, zero-padded to `digits`.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "hex_lower",
+                    "description": "`1 … 9, a … f, 10`, zero-padded to `digits`.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "alpha_upper",
+                    "description": "Spreadsheet columns: 1 = `A`, 26 = `Z`, 27 = `AA`, 703 = `AAA`. Below 1 there is no\nletter, and `digits` is not used.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "alpha_lower",
+                    "description": "As `alpha_upper` in lower case: `a … z, aa`.",
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "How the number is written: `decimal` (default), `hex_upper`, `hex_lower`,\n`alpha_upper` (A … Z, AA …) or `alpha_lower`."
           },
           "name": {
             "default": null,
@@ -14552,14 +14726,49 @@ expression: r
               "null"
             ]
           },
-          "start": {
+          "restart": {
+            "anyOf": [
+              {
+                "description": "When a serial starts again from `start`.",
+                "oneOf": [
+                  {
+                    "const": "job",
+                    "description": "Never in a job: it advances once per label of the job (per record or per `count`\nlabel), and the copies of a label are the same.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "record",
+                    "description": "On every record: it advances once per copy of the record, so the copies count\nstart, start + step, … and the next record starts again. Without data, each of the\n`count` labels is a record.",
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
             "default": null,
-            "description": "First value (default 1).",
-            "format": "int64",
-            "type": [
-              "integer",
-              "null"
-            ]
+            "description": "`job` (default): one value per label of the job, copies alike. `record`: the copies\nof each record count from `start`, and the next record starts again."
+          },
+          "start": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "description": "The `start` of `data.set_serial`: a number, or text in the serial's kind."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First value (default 1): a number, or text written in the serial's `kind`\n(`\"AA\"` for letters, `\"FF\"` for hex). Letters start at 1 (`A`)."
           },
           "step": {
             "default": null,
@@ -16024,7 +16233,7 @@ expression: r
           },
           "copies": {
             "default": null,
-            "description": "Number of copies, 1–999 (default 1).",
+            "description": "Number of copies, 1–999 (default 1). They are the same label unless a serial\nrestarts per record (`data.set_serial`), which numbers them.",
             "format": "uint16",
             "maximum": 65535,
             "minimum": 0,

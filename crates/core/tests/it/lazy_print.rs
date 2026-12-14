@@ -263,6 +263,38 @@ fn copies_of_a_record_are_one_render_handed_out_again() {
 }
 
 #[test]
+fn a_serial_restarting_per_record_renders_every_copy() {
+    let mut k = kit();
+    k.hub.open();
+    ok(
+        &mut k.session,
+        "data.set_serial",
+        json!({"restart": "record"}),
+    );
+    ok(
+        &mut k.session,
+        "data.attach_csv",
+        json!({"text": "name,qty\nAda,3\nBob,0\nCy,2\n"}),
+    );
+    let r = ok(
+        &mut k.session,
+        "print.submit",
+        json!({"copies_column": "qty"}),
+    );
+    // Each copy shows its own number, so each is a label of its own.
+    assert_eq!(
+        (
+            r["labels"].as_u64(),
+            r["pages_printed"].as_u64(),
+            r["copies"].as_u64()
+        ),
+        (Some(5), Some(5), Some(1))
+    );
+    assert_eq!((k.hub.taken(), k.renderer.renders()), (5, 5));
+    assert_eq!(k.hub.peak.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn an_edit_after_submit_does_not_change_the_job() {
     let mut k = kit();
     ok(

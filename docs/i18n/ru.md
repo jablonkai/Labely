@@ -54,6 +54,7 @@ Russian needs the CLDR categories `one`, `few`, `many` and `other` everywhere En
 | print (verb / noun) | напечатать / печать | print history | история печати |
 | print job / queue | задание печати / очередь печати | copies | копии |
 | serial number (counter) | порядковый номер | serial number (device S/N) | серийный номер, `S/N` |
+| hex / letters (serial format) | шестнадцатеричные / буквы | restart (serial, per record) | начинать заново (для каждой записи) |
 | attach / bind / link | прикрепить / связать / связать | unlink | отвязать |
 | undo / redo | Отменить / Повторить | select all | Выбрать все |
 | open / save / close | Открыть / Сохранить / Закрыть | starter / mine | Готовые / Мои |

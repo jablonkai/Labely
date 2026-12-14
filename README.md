@@ -14,7 +14,8 @@ server for AI agents, and Android and iOS apps.
   DataMatrix and GS1 QR, with a GS1 application-identifier helper that checks lengths, check
   digits and dates.
 - Data merge from CSV and spreadsheets (`.csv`, `.tsv`, `.xlsx`, `.xls`, `.ods`), serial
-  numbers, and scan-to-print record lookup.
+  numbers in decimal, hex or letters that can restart on every record, and scan-to-print
+  record lookup.
 - Address labels from contacts: a vCard file (`.vcf`) or, on the phones, contacts picked
   with the system picker, with an address starter template bound to their columns.
 - Binding modifiers for optional data: a default value, number padding and decimals, upper

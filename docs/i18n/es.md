@@ -44,6 +44,7 @@ a count (no selector), keep it plain and use the plural noun.
 | application identifier (GS1 AI) | identificador de aplicación (IA) | check digit | dígito de control |
 | print | imprimir (verb), impresión (noun) | print history | historial de impresión |
 | serial number | número de serie | attach | adjuntar |
+| hex / letters (serial format) | Hex / letras | restart (serial, per record) | reiniciar (en cada registro) |
 | undo / redo | Deshacer / Rehacer | select all | Seleccionar todo |
 | open / save / close | Abrir / Guardar / Cerrar | starter / mine | Predefinidas / Mías |
 | layer | capa | properties | propiedades |

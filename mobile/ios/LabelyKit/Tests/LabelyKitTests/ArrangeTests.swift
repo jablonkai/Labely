@@ -129,6 +129,17 @@ struct ToolsTests {
     @Test func serialsCountLikeTheEngine() {
         #expect(Serial(name: "s", start: 1, step: 1, digits: 4, prefix: "N").value(2) == "N0003")
         #expect(Serial(name: "s", start: 5, step: -10).value(1) == "-5")
+        #expect(Serial(name: "h", start: 255, digits: 4, kind: .hexUpper).value(1) == "0100")
+        #expect(Serial(name: "h", start: 255, digits: 4, kind: .hexLower).value(0) == "00ff")
+        #expect(Serial(name: "h", start: 1, step: -16, digits: 2, kind: .hexUpper).value(1) == "-0F")
+        for (v, text) in [(1, "A"), (26, "Z"), (27, "AA"), (702, "ZZ"), (703, "AAA")] {
+            #expect(SerialKind.alphaUpper.format(v, digits: 0) == text)
+        }
+        #expect(Serial(name: "a", start: 27, digits: 3, kind: .alphaLower).value(0) == "aa")
+        #expect(Serial(name: "a", start: 1, step: -1, kind: .alphaUpper).value(1) == "")
+        #expect(SerialKind.alphaUpper.format(Int.max, digits: 0) == "CRPXNLSKVLJFHG")
+        #expect(Serial(name: "s", start: Int.max - 1, step: 5).value(3) == String(Int.max))
+        #expect(Serial(name: "s", start: Int.min, step: -1).value(3) == String(Int.min))
     }
 }
 

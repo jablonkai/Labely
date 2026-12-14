@@ -138,4 +138,23 @@ class GeometryTest {
         assertEquals("A-005/x", s.value(0))
         assertEquals("A-009/x", s.value(2))
     }
+
+    @Test
+    fun serialKindsCountLikeTheEngine() {
+        val hex = Serial("h", 255, 1, 4, "", "", Serial.HEX_UPPER)
+        assertEquals("00FF", hex.value(0))
+        assertEquals("0100", hex.value(1))
+        assertEquals("00ff", hex.copy(kind = Serial.HEX_LOWER).value(0))
+        assertEquals("-0F", Serial("h", 1, -16, 2, "", "", Serial.HEX_UPPER).value(1))
+        val letters = Serial("a", 1, 1, 0, "", "", Serial.ALPHA_UPPER)
+        for ((v, text) in listOf(1L to "A", 26L to "Z", 27L to "AA", 702L to "ZZ", 703L to "AAA")) {
+            assertEquals(text, letters.format(v))
+        }
+        assertEquals("aa", letters.copy(kind = Serial.ALPHA_LOWER).format(27))
+        assertEquals("", letters.format(0))
+        assertEquals("CRPXNLSKVLJFHG", letters.format(Long.MAX_VALUE))
+        assertEquals(Long.MAX_VALUE.toString(), Serial("s", Long.MAX_VALUE - 1, 5, 0, "", "").value(3))
+        assertEquals(Long.MIN_VALUE.toString(), Serial("s", Long.MIN_VALUE, -1, 0, "", "").value(3))
+        assertEquals("-8000000000000000", Serial("s", Long.MIN_VALUE, 1, 0, "", "", Serial.HEX_UPPER).value(0))
+    }
 }

@@ -589,6 +589,14 @@
     <string name="serial_start">Start</string>
     <string name="serial_step">Schrittweite</string>
     <string name="serial_suffix">Suffix</string>
+    <string name="serial_kind">Format</string>
+    <string name="serial_kind_decimal">Zahlen</string>
+    <string name="serial_kind_hex_upper">Hex (A–F)</string>
+    <string name="serial_kind_hex_lower">Hex (a–f)</string>
+    <string name="serial_kind_alpha_upper">Buchstaben (A–Z)</string>
+    <string name="serial_kind_alpha_lower">Buchstaben (a–z)</string>
+    <string name="serial_restart">Für jeden Datensatz neu beginnen</string>
+    <string name="serial_restart_sub">Die Kopien eines Datensatzes zählen ab dem Startwert. Der nächste Datensatz beginnt wieder von vorn.</string>
     <string name="serial_title">Seriennummer „%1$s“</string>
     <string name="serials">Seriennummern</string>
     <string name="serials_none">Noch keine Seriennummer</string>

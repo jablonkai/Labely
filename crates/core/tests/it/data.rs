@@ -178,6 +178,85 @@ fn serial_set_update_remove() {
 }
 
 #[test]
+fn serial_kinds_and_restart() {
+    let mut s = session_with_doc();
+    // Hex, zero-padded; the start may be written in hex.
+    let r = ok(
+        &mut s,
+        "data.set_serial",
+        json!({"name": "h", "kind": "hex_upper", "start": "fe", "digits": 4}),
+    );
+    assert_eq!(r["sample"], json!(["00FE", "00FF", "0100"]));
+    assert_eq!(r["serial"]["kind"], "hex_upper");
+    assert_eq!(r["serial"]["start"], 254);
+    let r = ok(
+        &mut s,
+        "data.set_serial",
+        json!({"name": "h", "kind": "hex_lower"}),
+    );
+    assert_eq!(r["sample"], json!(["00fe", "00ff", "0100"]));
+    // Letters: a number or letters as the start; the padding of `h` is not kept.
+    let r = ok(
+        &mut s,
+        "data.set_serial",
+        json!({"name": "h", "kind": "alpha_upper", "start": "Y"}),
+    );
+    assert_eq!(r["sample"], json!(["Y", "Z", "AA"]));
+    assert_eq!(r["serial"]["digits"], 0);
+    let r = ok(
+        &mut s,
+        "data.set_serial",
+        json!({"name": "l", "kind": "alpha_lower", "start": 702, "restart": "record"}),
+    );
+    assert_eq!(r["sample"], json!(["zz", "aaa", "aab"]));
+    assert_eq!(r["serial"]["restart"], "record");
+    // Back to the defaults: they are not written.
+    let r = ok(
+        &mut s,
+        "data.set_serial",
+        json!({"name": "l", "kind": "decimal", "restart": "job", "start": 1}),
+    );
+    assert!(r["serial"].get("kind").is_none() && r["serial"].get("restart").is_none());
+
+    for (params, param) in [
+        (json!({"kind": "alpha_upper", "digits": 2}), "digits"),
+        (json!({"kind": "alpha_upper", "start": 0}), "start"),
+        (json!({"kind": "alpha_upper", "start": "A1"}), "start"),
+        (json!({"kind": "hex_upper", "start": "G"}), "start"),
+        (json!({"start": "12x"}), "start"),
+        (
+            json!({"kind": "alpha_upper", "start": "ZZZZZZZZZZZZZZZ"}),
+            "start",
+        ),
+    ] {
+        let e = err(&mut s, "data.set_serial", params.clone());
+        assert_eq!(e.code, ErrorCode::BadParams, "{params}");
+        assert_eq!(e.param.as_deref(), Some(param), "{params}");
+    }
+    let e = err(&mut s, "data.set_serial", json!({"kind": "roman"}));
+    assert_eq!(e.code, ErrorCode::BadParams);
+    let e = err(&mut s, "data.set_serial", json!({"restart": "page"}));
+    assert_eq!(e.code, ErrorCode::BadParams);
+}
+
+#[test]
+fn preview_record_shows_the_first_copy_of_a_per_record_serial() {
+    let mut s = session_with_doc();
+    ok(&mut s, "data.attach_csv", json!({"text": CSV}));
+    ok(&mut s, "data.set_serial", json!({"name": "job"}));
+    ok(
+        &mut s,
+        "data.set_serial",
+        json!({"name": "rec", "restart": "record", "start": 10}),
+    );
+    let r = ok(&mut s, "data.preview_record", json!({"record": 3}));
+    assert_eq!(
+        (&r["values"]["job"], &r["values"]["rec"]),
+        (&json!("3"), &json!("10"))
+    );
+}
+
+#[test]
 fn check_reports_data_bindings() {
     let mut s = session_with_doc();
     let t = add_text(&mut s, "{{sku}} {{nope}} {{serial}}");

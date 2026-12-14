@@ -36,3 +36,5 @@ source per template, and its serial element is text with counter settings.
   comes with the print queue later in Phase 3.
 - Update (#219): `data.attach_vcard` reads vCard files and contacts into the same source, with
   fixed columns (ADR-0055).
+- Update (#223): `SerialSpec` has a `kind` (decimal, hex, letters) and a `restart` (per job or
+  per record, which numbers the copies of a record) (ADR-0059).

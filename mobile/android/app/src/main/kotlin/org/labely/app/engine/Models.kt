@@ -88,20 +88,73 @@ data class FitLength(val minMm: Double, val maxMm: Double, val marginMm: Double)
     }
 }
 
-/** A serial counter of the document: `prefix + pad(start + step × n, digits) + suffix`. */
-data class Serial(val name: String, val start: Long, val step: Long, val digits: Int, val prefix: String, val suffix: String) {
-    /** The value of the label at position [n] (0-based), as the engine computes it. */
+/**
+ * A serial counter of the document: `prefix + format(start + step × n) + suffix`, where n is
+ * the label's job position or, with [restart] `record`, the copy of its record (ADR-0059).
+ * [kind] is the engine's `decimal`, `hex_upper`, `hex_lower`, `alpha_upper` or `alpha_lower`.
+ */
+data class Serial(
+    val name: String,
+    val start: Long,
+    val step: Long,
+    val digits: Int,
+    val prefix: String,
+    val suffix: String,
+    val kind: String = DECIMAL,
+    val restart: String = JOB,
+) {
+    val isAlpha: Boolean get() = kind == ALPHA_UPPER || kind == ALPHA_LOWER
+
+    /** The value at counter position [n] (0-based), as the engine computes it. */
     fun value(n: Long): String {
-        val v = start + step * n
-        val num = if (v < 0) "-" + (-v).toString().padStart(digits, '0') else v.toString().padStart(digits, '0')
-        return prefix + num + suffix
+        // Saturating, as the engine: no overflow at the ends of Long.
+        val bound = { neg: Boolean -> if (neg) Long.MIN_VALUE else Long.MAX_VALUE }
+        val mul = try { Math.multiplyExact(step, n) } catch (_: ArithmeticException) { bound(step < 0) }
+        val v = try { Math.addExact(start, mul) } catch (_: ArithmeticException) { bound(mul < 0) }
+        return prefix + format(v) + suffix
+    }
+
+    /** [v] written in [kind], as the engine's `SerialKind::format`. */
+    fun format(v: Long): String {
+        val sign = if (v < 0) "-" else ""
+        // The magnitude as an unsigned number: Long.MIN_VALUE has no positive Long.
+        val abs = if (v < 0) v.toULong().inv() + 1u else v.toULong()
+        return when (kind) {
+            HEX_UPPER -> sign + abs.toString(16).uppercase().padStart(digits, '0')
+            HEX_LOWER -> sign + abs.toString(16).padStart(digits, '0')
+            ALPHA_UPPER, ALPHA_LOWER -> {
+                if (v < 1) return ""
+                val base = if (kind == ALPHA_UPPER) 'A' else 'a'
+                val out = StringBuilder()
+                var x = abs
+                while (x > 0u) {
+                    x -= 1u
+                    out.append(base + (x % 26u).toInt())
+                    x /= 26u
+                }
+                out.reverse().toString()
+            }
+            else -> sign + abs.toString().padStart(digits, '0')
+        }
     }
 
     companion object {
+        const val DECIMAL = "decimal"
+        const val HEX_UPPER = "hex_upper"
+        const val HEX_LOWER = "hex_lower"
+        const val ALPHA_UPPER = "alpha_upper"
+        const val ALPHA_LOWER = "alpha_lower"
+        val KINDS = listOf(DECIMAL, HEX_UPPER, HEX_LOWER, ALPHA_UPPER, ALPHA_LOWER)
+        const val JOB = "job"
+        const val RECORD = "record"
+
         fun map(o: JSONObject?): List<Serial> =
             if (o == null) emptyList() else o.keys().asSequence().toList().sorted().mapNotNull { name ->
                 o.optJSONObject(name)?.let {
-                    Serial(name, it.optLong("start", 1), it.optLong("step", 1), it.optInt("digits"), it.optString("prefix"), it.optString("suffix"))
+                    Serial(
+                        name, it.optLong("start", 1), it.optLong("step", 1), it.optInt("digits"), it.optString("prefix"), it.optString("suffix"),
+                        it.optString("kind", DECIMAL), it.optString("restart", JOB),
+                    )
                 }
             }
     }

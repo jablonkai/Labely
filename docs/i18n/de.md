@@ -45,6 +45,7 @@ plural form.
 | application identifier (GS1 AI) | Datenbezeichner, kurz AI | check digit | Prüfziffer |
 | print | Drucken | print history | Druckverlauf |
 | serial number | Seriennummer | attach | anhängen |
+| hex / letters (serial format) | Hex / Buchstaben | restart (serial, per record) | neu beginnen (für jeden Datensatz) |
 | undo / redo | Rückgängig (iOS: Widerrufen) / Wiederholen | select all | Alles auswählen |
 | open / save / close | Öffnen / Speichern / Schließen | starter / mine | Start / Eigene |
 | bind / unlink | verknüpfen / Verknüpfung lösen | layer | Ebene |

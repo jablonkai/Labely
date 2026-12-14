@@ -41,6 +41,7 @@ selector, Android `<plurals>` and xcstrings `variations.plural` lists all three,
 | application identifier (GS1 AI) | identificatore di applicazione (AI) | check digit | cifra di controllo |
 | print | stampa (noun), Stampa (button) | print history | cronologia di stampa |
 | serial number | numero di serie | attach | allega |
+| hex / letters (serial format) | esadecimale / lettere | restart (serial, per record) | ricomincia (a ogni record) |
 | undo / redo | Annulla / Ripeti | select all | Seleziona tutto |
 | open / save / close | Apri / Salva / Chiudi | starter / mine | Predefiniti / Miei |
 | layer | livello | canvas | area di lavoro |

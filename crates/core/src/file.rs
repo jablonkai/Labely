@@ -186,6 +186,27 @@ mod tests {
         assert!(matches!(from_json("{}"), Err(FileError::Parse(_))));
     }
 
+    /// A file with serials from before `kind` and `restart` (ADR-0059) loads unchanged and
+    /// saves byte-identical.
+    #[test]
+    fn serials_without_kind_and_restart_save_byte_identical() {
+        let text = include_str!("../templates/asset-tag.labely");
+        assert!(text.contains("\"serials\""));
+        assert!(!text.contains("\"kind\"") && !text.contains("\"restart\""));
+        let d = from_json(text).unwrap();
+        for s in d.serials.values() {
+            assert_eq!(
+                (s.kind, s.restart),
+                (
+                    crate::document::SerialKind::Decimal,
+                    crate::document::SerialRestart::Job
+                )
+            );
+        }
+        // A Windows checkout may give the template CRLF line endings; the saved file uses LF.
+        assert_eq!(to_json(&d).unwrap(), text.replace("\r\n", "\n"));
+    }
+
     fn doc_json(next_id: u64, elements: Value) -> String {
         serde_json::json!({
             "format_version": 2,

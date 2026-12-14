@@ -44,6 +44,7 @@ Because `one` also matches 0, never hard-code `1` in a `one` branch: write
 | application identifier (GS1 AI) | identifiant d’application (AI) | check digit | chiffre de contrôle |
 | print | impression; Imprimer (action) | print history | historique d’impression |
 | serial number | numéro de série (N° de série) | attach | joindre |
+| hex / letters (serial format) | Hexa / lettres | restart (serial, per record) | recommencer (à chaque enregistrement) |
 | undo / redo | Annuler / Rétablir | select all | Tout sélectionner |
 | open / save / close | Ouvrir / Enregistrer / Fermer | starter / mine | De base / Les miens |
 | starter templates | modèles de base | my templates | mes modèles |
