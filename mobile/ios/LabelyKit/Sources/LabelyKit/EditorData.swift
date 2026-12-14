@@ -46,9 +46,17 @@ public enum Bindings {
         return out + rest
     }
 
-    /// The first of `columns` that `e` is bound to.
+    /// The name a binding looks up: `inner` itself when it is one of `columns`, else the part
+    /// before its modifiers (`qty:03|default=1` is `qty`), as core `binding::key` gives it.
+    public static func key(_ inner: String, columns: [String]) -> String {
+        if columns.contains(inner) { return inner }
+        let end = inner.firstIndex(where: { $0 == ":" || $0 == "|" }) ?? inner.endIndex
+        return inner[..<end].trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The first of `columns` that `e` is bound to, with or without modifiers.
     public static func column(of e: Element, columns: [String]) -> String? {
-        string(of: e).flatMap { names(in: $0).first(where: columns.contains) }
+        string(of: e).flatMap { s in names(in: s).map { key($0, columns: columns) }.first(where: columns.contains) }
     }
 }
 
@@ -139,7 +147,10 @@ extension EditorState {
         guard let data, let doc else { return 0 }
         var used = Set<String>()
         for e in doc.elements {
-            for n in Bindings.string(of: e).map(Bindings.names(in:)) ?? [] where data.columns.contains(n) { used.insert(n) }
+            for n in Bindings.string(of: e).map(Bindings.names(in:)) ?? [] {
+                let column = Bindings.key(n, columns: data.columns)
+                if data.columns.contains(column) { used.insert(column) }
+            }
         }
         return used.count
     }
@@ -279,7 +290,8 @@ extension EditorState {
                 values = try await engine.call("data.preview_record", ["doc_id": JSON(docId), "record": JSON(record)])["values"]?.object ?? [:]
             }
             let plain = Bindings.replacing(in: s) { name in
-                columns.contains(name) ? values[name]?.string ?? "" : nil
+                let column = Bindings.key(name, columns: columns)
+                return columns.contains(column) ? values[column]?.string ?? "" : nil
             }
             if plain != s { await setProps(e.id, [property: JSON(plain)]).value }
         }

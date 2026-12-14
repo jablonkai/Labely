@@ -22,6 +22,7 @@ pub const FRAME_KEYS: &[&str] = &[
     "rotation_deg",
     "locked",
     "hidden",
+    "hide_when_empty",
     "flip_h",
     "flip_v",
     "color",
@@ -223,6 +224,7 @@ pub(crate) fn add(
         rotation_deg: frame.rotation_deg.rem_euclid(360.0),
         locked: false,
         hidden: false,
+        hide_when_empty: false,
         flip_h: false,
         flip_v: false,
         color: Default::default(),
@@ -300,7 +302,10 @@ impl Command for AddText {
             "Add text",
             "Add a text box. Frame in mm (x_mm, y_mm = top-left; width_mm, height_mm), \
              rotation_deg clockwise; font_size_pt in points. `{{name}}` binds a data column, \
-             serial or variable; `{{now:%d.%m.%Y}}` or `{{now+30d}}` prints the date. \
+             serial or variable; `{{now:%d.%m.%Y}}` or `{{now+30d}}` prints the date. Modifiers: \
+             `{{qty:05}}` and `{{price:.2}}` format a number, `{{name|default=text}}` fills an \
+             empty value, `{{name|upper}}` or `|lower` sets the case, `{{line2|skipline}}` \
+             drops its line of the text when empty. \
              Returns {id}.",
         )
     }
@@ -711,8 +716,10 @@ pub struct SetPropsParams {
     pub doc_id: Option<String>,
     pub id: ElementId,
     /// Partial element JSON: frame fields (name, x_mm, y_mm, width_mm, height_mm,
-    /// rotation_deg, locked, hidden, flip_h, flip_v, color) and the element type's props (e.g. text, font_size_pt,
-    /// data, symbology, stroke_mm). `null` resets a field to its default.
+    /// rotation_deg, locked, hidden, hide_when_empty, flip_h, flip_v, color) and the element
+    /// type's props (e.g. text, font_size_pt, data, symbology, stroke_mm). `null` resets a
+    /// field to its default. `hide_when_empty` leaves the element out of a label on which
+    /// all its `{{bindings}}` are empty.
     pub props: Map<String, Value>,
 }
 
@@ -1325,6 +1332,7 @@ mod tests {
                 rotation_deg: 0.0,
                 locked: false,
                 hidden: false,
+                hide_when_empty: false,
                 flip_h: false,
                 flip_v: false,
                 color: Default::default(),

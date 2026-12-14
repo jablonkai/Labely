@@ -312,6 +312,10 @@ pub struct Element {
     pub locked: bool,
     #[serde(default)]
     pub hidden: bool,
+    /// Leave the element out of a label on which every `{{binding}}` it uses is empty
+    /// (after `default`). Nothing happens without a binding (ADR-0049).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hide_when_empty: bool,
     /// Mirror left–right inside the frame (before rotation).
     #[serde(default, skip_serializing_if = "is_false")]
     pub flip_h: bool,
@@ -424,6 +428,7 @@ impl Document {
                 m.height_mm = src.height_mm;
                 m.rotation_deg = (-src.rotation_deg).rem_euclid(360.0);
                 m.hidden = src.hidden;
+                m.hide_when_empty = src.hide_when_empty;
                 m.color = src.color;
                 match link.axis {
                     MirrorAxis::Horizontal => {
@@ -1046,6 +1051,7 @@ mod tests {
             rotation_deg: 0.0,
             locked: false,
             hidden: false,
+            hide_when_empty: false,
             flip_h: false,
             flip_v: false,
             color: Default::default(),

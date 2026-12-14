@@ -62,6 +62,10 @@ public struct Element: Sendable, Equatable, Identifiable {
     public var fontSizePt: Double { raw["font_size_pt"]?.double ?? 10 }
     public var bold: Bool { raw["bold"]?.bool ?? false }
     public var align: String { raw["align"]?.string ?? "left" }
+    /// Left out of a label on which all its `{{bindings}}` are empty.
+    public var hideWhenEmpty: Bool { raw["hide_when_empty"]?.bool ?? false }
+    /// Whether its strings can hold a `{{binding}}` (core `binding::bindable_strings`).
+    public var isBindable: Bool { ["text", "barcode", "code2d", "image", "table"].contains(type) }
 
     public func contains(xMm x: Double, yMm y: Double, slop: Double = 0) -> Bool {
         if type != "line", abs(raw["rotation_deg"]?.double ?? 0) > 0.01 {

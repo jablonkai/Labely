@@ -231,30 +231,10 @@ pub fn vertical(s: &str) -> String {
         .join("\n\n")
 }
 
-/// Replace `{{name}}` with a value from `lookup`; unknown names are left untouched.
+/// Replace `{{name}}` with a value from `lookup` and apply the binding modifiers; unknown
+/// names are left untouched (`labely_core::binding`, ADR-0049).
 pub(crate) fn substitute<'a>(text: &str, lookup: impl Fn(&str) -> Option<&'a str>) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find("{{") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        match after.find("}}") {
-            Some(end) => {
-                let name = after[..end].trim();
-                match lookup(name) {
-                    Some(v) => out.push_str(v),
-                    None => out.push_str(&rest[start..start + 2 + end + 2]),
-                }
-                rest = &after[end + 2..];
-            }
-            None => {
-                out.push_str(&rest[start..]);
-                rest = "";
-            }
-        }
-    }
-    out.push_str(rest);
-    out
+    labely_core::binding::interpolate(text, lookup)
 }
 
 #[cfg(test)]

@@ -2355,6 +2355,10 @@ expression: r
                             "default": false,
                             "type": "boolean"
                           },
+                          "hide_when_empty": {
+                            "description": "Leave the element out of a label on which every `{{binding}}` it uses is empty\n(after `default`). Nothing happens without a binding (ADR-0049).",
+                            "type": "boolean"
+                          },
                           "id": {
                             "description": "Stable element id, unique within a document.",
                             "format": "uint64",
@@ -3441,7 +3445,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Add a text box. Frame in mm (x_mm, y_mm = top-left; width_mm, height_mm), rotation_deg clockwise; font_size_pt in points. `{{name}}` binds a data column, serial or variable; `{{now:%d.%m.%Y}}` or `{{now+30d}}` prints the date. Returns {id}.",
+      "description": "Add a text box. Frame in mm (x_mm, y_mm = top-left; width_mm, height_mm), rotation_deg clockwise; font_size_pt in points. `{{name}}` binds a data column, serial or variable; `{{now:%d.%m.%Y}}` or `{{now+30d}}` prints the date. Modifiers: `{{qty:05}}` and `{{price:.2}}` format a number, `{{name|default=text}}` fills an empty value, `{{name|upper}}` or `|lower` sets the case, `{{line2|skipline}}` drops its line of the text when empty. Returns {id}.",
       "id": "element.add_text",
       "journal": true,
       "kind": "edit",
@@ -5711,6 +5715,10 @@ expression: r
                 "default": false,
                 "type": "boolean"
               },
+              "hide_when_empty": {
+                "description": "Leave the element out of a label on which every `{{binding}}` it uses is empty\n(after `default`). Nothing happens without a binding (ADR-0049).",
+                "type": "boolean"
+              },
               "id": {
                 "description": "Stable element id, unique within a document.",
                 "format": "uint64",
@@ -7144,6 +7152,10 @@ expression: r
                 "default": false,
                 "type": "boolean"
               },
+              "hide_when_empty": {
+                "description": "Leave the element out of a label on which every `{{binding}}` it uses is empty\n(after `default`). Nothing happens without a binding (ADR-0049).",
+                "type": "boolean"
+              },
               "id": {
                 "description": "Stable element id, unique within a document.",
                 "format": "uint64",
@@ -7251,7 +7263,7 @@ expression: r
           },
           "props": {
             "additionalProperties": true,
-            "description": "Partial element JSON: frame fields (name, x_mm, y_mm, width_mm, height_mm,\nrotation_deg, locked, hidden, flip_h, flip_v, color) and the element type's props (e.g. text, font_size_pt,\ndata, symbology, stroke_mm). `null` resets a field to its default.",
+            "description": "Partial element JSON: frame fields (name, x_mm, y_mm, width_mm, height_mm,\nrotation_deg, locked, hidden, hide_when_empty, flip_h, flip_v, color) and the element\ntype's props (e.g. text, font_size_pt, data, symbology, stroke_mm). `null` resets a\nfield to its default. `hide_when_empty` leaves the element out of a label on which\nall its `{{bindings}}` are empty.",
             "type": "object"
           }
         },
@@ -8073,6 +8085,10 @@ expression: r
               },
               "hidden": {
                 "default": false,
+                "type": "boolean"
+              },
+              "hide_when_empty": {
+                "description": "Leave the element out of a label on which every `{{binding}}` it uses is empty\n(after `default`). Nothing happens without a binding (ADR-0049).",
                 "type": "boolean"
               },
               "id": {
@@ -9012,6 +9028,10 @@ expression: r
                 "default": false,
                 "type": "boolean"
               },
+              "hide_when_empty": {
+                "description": "Leave the element out of a label on which every `{{binding}}` it uses is empty\n(after `default`). Nothing happens without a binding (ADR-0049).",
+                "type": "boolean"
+              },
               "id": {
                 "description": "Stable element id, unique within a document.",
                 "format": "uint64",
@@ -9947,6 +9967,10 @@ expression: r
               },
               "hidden": {
                 "default": false,
+                "type": "boolean"
+              },
+              "hide_when_empty": {
+                "description": "Leave the element out of a label on which every `{{binding}}` it uses is empty\n(after `default`). Nothing happens without a binding (ADR-0049).",
                 "type": "boolean"
               },
               "id": {
@@ -11101,6 +11125,10 @@ expression: r
                 },
                 "hidden": {
                   "default": false,
+                  "type": "boolean"
+                },
+                "hide_when_empty": {
+                  "description": "Leave the element out of a label on which every `{{binding}}` it uses is empty\n(after `default`). Nothing happens without a binding (ADR-0049).",
                   "type": "boolean"
                 },
                 "id": {

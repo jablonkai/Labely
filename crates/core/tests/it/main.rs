@@ -4,6 +4,7 @@
 mod arrange;
 mod ask;
 mod batch;
+mod bindings;
 mod commands;
 mod data;
 mod device;

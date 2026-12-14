@@ -62,6 +62,24 @@ To have the print dialogs ask for it, mark the variable:
 ]}
 ```
 
+### Optional columns
+
+`line2` and `phone` are empty in some rows. The empty address line is dropped, the phone
+caption is left out, and the quantity is padded (binding modifiers, ADR-0049):
+
+```json
+{"steps": [
+  {"id": "data.attach_csv", "params": {"text": "name,line2,city,phone,qty\nAda,Suite 4,London,555,7\nBob,,Paris,,12\n"}},
+  {"id": "element.add_text", "params": {"x_mm": 2, "y_mm": 2, "width_mm": 46, "height_mm": 14,
+    "text": "{{name|upper}}\n{{line2|skipline}}\n{{city}}", "fit": "shrink"}},
+  {"id": "element.add_text", "params": {"x_mm": 2, "y_mm": 17, "width_mm": 30, "height_mm": 5,
+    "text": "Tel: {{phone}}"}},
+  {"id": "element.set_props", "params": {"id": "$2.id", "props": {"hide_when_empty": true}}},
+  {"id": "element.add_text", "params": {"x_mm": 34, "y_mm": 17, "width_mm": 14, "height_mm": 5,
+    "text": "{{qty:04}}"}}
+]}
+```
+
 Use `{"path": "items.csv"}` or `data.attach_xlsx {"path": "items.xlsx", "sheet": "Stock"}` for
 files. Check a record with `data.preview_record {"record": 2}` or `render.preview
 {"record": 2}`, then print after the batch:

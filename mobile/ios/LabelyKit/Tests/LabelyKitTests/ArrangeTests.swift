@@ -223,6 +223,11 @@ struct ArrangeTests {
         await ed.setHidden([a.id, b.id], true).value
         #expect(ed.doc?.elements.allSatisfy(\.hidden) == true)
         await ed.setHidden([a.id, b.id], false).value
+        #expect(!a.isBindable && !a.hideWhenEmpty)
+        await ed.setHideWhenEmpty([a.id], true).value
+        #expect(ed.doc?.elements.first(where: { $0.id == a.id })?.hideWhenEmpty == true)
+        await ed.setHideWhenEmpty([a.id], false).value
+        #expect(ed.doc?.elements.contains(where: \.hideWhenEmpty) == false)
 
         await ed.mirror("horizontal").value
         let copy = try #require(ed.selected)

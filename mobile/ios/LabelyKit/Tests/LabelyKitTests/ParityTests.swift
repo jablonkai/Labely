@@ -155,6 +155,10 @@ struct ParityLogicTests {
         let e = Element.from(["id": 1, "type": "barcode", "data": "{{EAN}}"])!
         #expect(Bindings.column(of: e, columns: ["Name", "EAN"]) == "EAN")
         #expect(Bindings.column(of: e, columns: ["Name"]) == nil)
+        // Binding modifiers (ADR-0049): the column is the name before them.
+        #expect(Bindings.key("Price:.2|default=0", columns: ["Price"]) == "Price")
+        #expect(Bindings.key(" Name | upper", columns: []) == "Name")
+        #expect(Bindings.key("a:b", columns: ["a:b"]) == "a:b")
         #expect(Bindings.property(of: "text") == "text" && Bindings.property(of: "image") == nil)
     }
 

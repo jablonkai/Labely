@@ -50,3 +50,4 @@
 | [0046](0046-studio-autosave-and-crash-recovery.md) | Autosave and crash recovery in the studio | proposed |
 | [0047](0047-studio-quit-from-the-system-on-macos.md) | A quit from the system on macOS | proposed |
 | [0048](0048-variables-asked-at-print-time.md) | Variables asked at print time | proposed |
+| [0049](0049-binding-modifiers.md) | Binding modifiers and hide when empty | proposed |

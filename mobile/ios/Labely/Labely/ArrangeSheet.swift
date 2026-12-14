@@ -93,6 +93,14 @@ struct ArrangeSheet: View {
                     } trailing: {
                         LIcon(.chevRight, Palette.muted, size: 18)
                     }
+                    // Only where a binding can stand: text, codes, images and tables.
+                    let bindable = els.filter(\.isBindable)
+                    if !bindable.isEmpty {
+                        RowDivider()
+                        SwitchRow(title: L("hide_when_empty"), subtitle: L("hide_when_empty_sub"), icon: .eyeOff, isOn: bindable.allSatisfy(\.hideWhenEmpty)) {
+                            ed.setHideWhenEmpty(bindable.map(\.id), $0)
+                        }
+                    }
                 }
 
                 GroupTitle(L("mirror_copy"))

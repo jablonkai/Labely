@@ -90,7 +90,8 @@ LabelSpec { width_mm, height_mm, corner_radius_mm, shape: Rect|Round|Custom, gap
 Page { background: Option<ImageRef>, elements: Vec<Element> }        // z-order = vec order
 Element { id: ElementId(u64), name, frame{x_mm,y_mm,w_mm,h_mm,rotation_deg}, locked, hidden, group: Option<GroupId>,
           kind: Text|Barcode|Code2d|Image|Rect|Ellipse|Line|Table|Date|Serial|Icon|Border }
-Binding: any string property may be a template "{{column}}", "{{serial}}", "{{now:%Y-%m-%d}}"
+Binding: any string property may be a template "{{column}}", "{{serial}}", "{{now:%Y-%m-%d}}";
+         modifiers "{{qty:05}}", "{{name|default=x|upper|skipline}}" and Element.hide_when_empty (ADR-0049)
 ```
 
 - Units are mm (f64) everywhere in the model. Conversion to dots happens only in `labely-render`.

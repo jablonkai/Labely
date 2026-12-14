@@ -373,6 +373,7 @@
     <string name="group">Groeperen</string>
     <string name="grouped">gegroepeerd</string>
     <string name="hide">Verbergen</string>
+    <string name="hide_when_empty">Verbergen indien leeg</string>
     <string name="history_clear">Wissen</string>
     <string name="history_clear_body">Alle items in de afdrukgeschiedenis worden verwijderd.</string>
     <string name="history_clear_title">Geschiedenis wissen?</string>

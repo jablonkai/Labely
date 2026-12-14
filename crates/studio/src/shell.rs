@@ -959,10 +959,10 @@ fn bound_column(e: &Element) -> Option<String> {
         .get("text")
         .or_else(|| v.get("data"))
         .and_then(Value::as_str)?;
-    let start = s.find("{{")?;
-    let end = s[start..].find("}}")? + start;
-    let inner = s[start + 2..end].trim();
-    (!inner.is_empty() && !inner.contains(':')).then(|| inner.to_owned())
+    // The name without its modifiers (`{{qty:03}}` is bound to `qty`); dates are no column.
+    let first = labely_core::binding::tokens(s).into_iter().next()?;
+    let name = labely_core::binding::key(first.inner);
+    (!name.is_empty() && !name.contains(':')).then_some(name)
 }
 
 // ---------- canvas overlays ----------

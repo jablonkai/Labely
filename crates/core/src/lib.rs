@@ -4,6 +4,7 @@
 //! [`Session`] with [`Services`] and call [`Session::execute`].
 
 pub mod address;
+pub mod binding;
 pub mod command;
 pub mod commands;
 pub mod datetime;

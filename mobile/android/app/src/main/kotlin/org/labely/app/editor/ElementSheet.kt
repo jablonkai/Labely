@@ -132,6 +132,16 @@ private fun ArrangeContent(ed: EditorState) {
         Action(if (allLocked) Ic.Lock else Ic.Unlock, stringResource(if (allLocked) R.string.unlock else R.string.lock), on = allLocked) { ed.lock(ids, !allLocked) }
         Action(if (allHidden) Ic.EyeOff else Ic.Eye, stringResource(if (allHidden) R.string.show else R.string.hide), on = allHidden) { ed.setHidden(ids, !allHidden) }
     }
+    // Only where a binding can stand: text, codes, images and tables.
+    val bindable = selected.filter { it.type in BINDABLE_TYPES }
+    if (bindable.isNotEmpty()) {
+        val allEmptyHidden = bindable.all { it.hideWhenEmpty }
+        Actions {
+            Action(Ic.EyeOff, stringResource(R.string.hide_when_empty), on = allEmptyHidden) {
+                ed.setHideWhenEmpty(bindable.map { it.id }, !allEmptyHidden)
+            }
+        }
+    }
 
     if (one != null) {
         Heading(stringResource(R.string.mirror_copy))

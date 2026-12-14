@@ -169,13 +169,25 @@ fun imageFrame(labelW: Double, labelH: Double, widthPx: Int, heightPx: Int): Fra
 
 private val BINDING = Regex("""\{\{([^{}]+)\}\}""")
 
-/** The first of [columns] that [content] uses as `{{column}}`, or null. */
-fun boundColumn(content: String?, columns: List<String>): String? =
-    content?.let { c -> BINDING.findAll(c).map { it.groupValues[1].trim() }.firstOrNull { it in columns } }
+/** Element types whose strings can hold a `{{binding}}` (core `binding::bindable_strings`). */
+val BINDABLE_TYPES = setOf("text", "barcode", "code2d", "image", "table")
 
-/** [content] with every `{{column}}` replaced by [value]. */
+/**
+ * The name a binding looks up: [inner] itself when it is one of [columns], else the part
+ * before its modifiers (`qty:03|default=1` is `qty`), as core `binding::key` gives it.
+ */
+fun bindingKey(inner: String, columns: List<String>): String {
+    val name = inner.trim()
+    return if (name in columns) name else name.substringBefore('|').substringBefore(':').trim()
+}
+
+/** The first of [columns] that [content] uses as `{{column}}`, with or without modifiers, or null. */
+fun boundColumn(content: String?, columns: List<String>): String? =
+    content?.let { c -> BINDING.findAll(c).map { bindingKey(it.groupValues[1], columns) }.firstOrNull { it in columns } }
+
+/** [content] with every `{{column}}`, with or without modifiers, replaced by [value]. */
 fun unbound(content: String, column: String, value: String): String =
-    Regex("""\{\{\s*""" + Regex.escape(column) + """\s*\}\}""").replace(content) { value }
+    BINDING.replace(content) { if (bindingKey(it.groupValues[1], listOf(column)) == column) value else it.value }
 
 /** Whether a picked data file is a spreadsheet (xlsx, xls, ods) rather than delimited text. */
 fun isSpreadsheet(name: String, bytes: ByteArray): Boolean {

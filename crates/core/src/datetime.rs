@@ -1,4 +1,5 @@
 //! Date and time bindings: `{{now}}`, `{{now:%d.%m.%Y}}`, `{{now+30d:%Y-%m-%d}}` (ADR-0015).
+//! The modifiers a date binding can end in are in [`crate::binding`] (ADR-0049).
 
 use std::fmt::Write as _;
 

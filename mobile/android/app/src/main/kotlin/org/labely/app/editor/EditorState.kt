@@ -273,6 +273,10 @@ class EditorState(val app: AppState, val docId: String) {
 
     fun setHidden(ids: List<Long>, hidden: Boolean) = batch(ids.map { "element.set_props" to json("id" to it, "props" to json("hidden" to hidden)) })
 
+    /** Leave the elements out of a label on which all their bindings are empty. */
+    fun setHideWhenEmpty(ids: List<Long>, on: Boolean) =
+        batch(ids.map { "element.set_props" to json("id" to it, "props" to json("hide_when_empty" to on)) })
+
     /** A linked copy mirrored across the label's centre line. [axis]: horizontal or vertical. */
     fun mirror(id: Long, axis: String) = exec("element.mirror", "id" to id, "axis" to axis, select = true)
 

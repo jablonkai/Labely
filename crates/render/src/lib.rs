@@ -207,14 +207,21 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    fn lookup(&self, name: &str) -> Option<&str> {
+        self.opts
+            .values
+            .get(name)
+            .or_else(|| self.doc.variables.get(name))
+            .map(String::as_str)
+    }
+
     fn subst(&self, s: &str) -> String {
-        text::substitute(s, |name| {
-            self.opts
-                .values
-                .get(name)
-                .or_else(|| self.doc.variables.get(name))
-                .map(String::as_str)
-        })
+        text::substitute(s, |name| self.lookup(name))
+    }
+
+    /// Hidden, or left out of this label because its bindings are empty (`hide_when_empty`).
+    fn skips(&self, e: &Element) -> bool {
+        e.hidden || labely_core::binding::hides_element(e, |name| self.lookup(name))
     }
 
     fn px(&self, pt: f64) -> f32 {
@@ -257,7 +264,10 @@ fn render_page(
         .iter()
         .any(|e| !e.hidden && e.color == InkColor::Red)
         .then(|| Bitmap1::new(lw, lh));
-    for el in page.elements.iter().filter(|e| !e.hidden) {
+    for el in page.elements.iter() {
+        if ctx.skips(el) {
+            continue;
+        }
         if let Some((layer, conv)) = render_element(&mut ctx, engine, el, lw, lh)? {
             let ink = red.as_mut().map(|r| (r, el.color == InkColor::Red));
             let (covered, black) = compose(&mut bitmap, ink, &mut gray, &layer, conv);
@@ -545,10 +555,18 @@ fn plain_run(p: &TextProps, text: String) -> text::Run {
 }
 
 /// Split `p.text` at span edges (clamped to the text) and style each piece; bindings are
-/// substituted per piece.
+/// substituted per piece, after the `skipline` lines of the whole text are dropped.
 fn span_runs(ctx: &Ctx<'_>, p: &TextProps) -> Vec<text::Run> {
     let chars: Vec<char> = p.text.chars().collect();
     let n = chars.len();
+    // `skipline` drops whole lines; the spans keep their places in the text as written.
+    let mask = labely_core::binding::line_mask(&p.text, |name| ctx.lookup(name));
+    let piece = |a: usize, b: usize| -> String {
+        (a..b)
+            .filter(|&i| mask.as_ref().is_none_or(|m| m.get(i) == Some(&true)))
+            .map(|i| chars[i])
+            .collect()
+    };
     let mut cuts = vec![0, n];
     for sp in &p.spans {
         cuts.push(sp.start.min(n));
@@ -569,7 +587,7 @@ fn span_runs(ctx: &Ctx<'_>, p: &TextProps) -> Vec<text::Run> {
                     run.scale = (pt / base) as f32;
                 }
             }
-            run.text = ctx.subst(&chars[a..b].iter().collect::<String>());
+            run.text = labely_core::binding::substitute(&piece(a, b), |name| ctx.lookup(name));
             run
         })
         .filter(|r| !r.text.is_empty())

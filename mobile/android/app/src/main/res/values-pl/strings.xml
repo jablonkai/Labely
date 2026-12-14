@@ -385,6 +385,7 @@
     <string name="group">Grupuj</string>
     <string name="grouped">zgrupowany</string>
     <string name="hide">Ukryj</string>
+    <string name="hide_when_empty">Ukryj, gdy pusty</string>
     <string name="history_clear">Wyczyść</string>
     <string name="history_clear_body">Wszystkie wpisy historii drukowania zostaną usunięte.</string>
     <string name="history_clear_title">Wyczyścić historię?</string>
