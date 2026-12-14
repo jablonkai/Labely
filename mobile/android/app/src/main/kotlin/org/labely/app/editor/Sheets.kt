@@ -91,7 +91,7 @@ fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope
 
 /** Everything that can be put on the label: the element kinds, computed texts and a code read from a picture. */
 @Composable
-fun InsertSheet(ed: EditorState, onImage: () -> Unit, onTable: () -> Unit, onIcon: () -> Unit, onBorder: () -> Unit, onCodeImage: () -> Unit, onDismiss: () -> Unit) {
+fun InsertSheet(ed: EditorState, onImage: () -> Unit, onTable: () -> Unit, onIcon: () -> Unit, onBorder: () -> Unit, onCodeImage: () -> Unit, onPdf: () -> Unit, onDismiss: () -> Unit) {
     val text = stringResource(R.string.new_text)
     // The second value tells whether the sheet closes: pickers that follow replace it themselves.
     val items = listOf<Triple<Ic, String, () -> Unit>>(
@@ -109,6 +109,7 @@ fun InsertSheet(ed: EditorState, onImage: () -> Unit, onTable: () -> Unit, onIco
         Triple(Ic.Clock, stringResource(R.string.insert_time)) { ed.addBound(EditorState.TIME_BINDING); onDismiss() },
         Triple(Ic.Hash, stringResource(R.string.insert_serial)) { ed.addBound(EditorState.SERIAL_BINDING); onDismiss() },
         Triple(Ic.Scan, stringResource(R.string.insert_code_from_image)) { onCodeImage(); onDismiss() },
+        Triple(Ic.File, stringResource(R.string.insert_pdf_page)) { onPdf(); onDismiss() },
     )
     Sheet(stringResource(R.string.tool_insert), onDismiss) {
         items.chunked(3).forEach { row ->

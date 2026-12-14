@@ -20,6 +20,7 @@ cmd-element-add-text = Texte
 cmd-element-add-barcode = Code-barres
 cmd-element-add-code2d = Code QR / 2D
 cmd-element-add-image = Image…
+cmd-element-add-pdf-page = Page de PDF…
 cmd-element-add-rect = Rectangle
 cmd-element-add-ellipse = Ellipse
 cmd-element-add-line = Ligne
@@ -699,3 +700,12 @@ settings-roots = Dossiers autorisés
 settings-roots-hint = Les agents ne peuvent lire et écrire des fichiers qu’ici.
 settings-about-more = À propos de Labely
 settings-grid = Grille
+
+# PDF import dialog (ADR-0053)
+pdf-title = Importer une page de PDF
+pdf-page-of = Page { $page } sur { $pages }
+pdf-prev = Page précédente
+pdf-next = Page suivante
+pdf-crop-hint = Faites glisser sur la page pour sélectionner la partie à importer.
+pdf-selection = Sélection : { $width } × { $height } mm
+pdf-import = Importer

@@ -256,6 +256,7 @@ pub fn show(app: &mut LabelyApp, ctx: &Context) {
             Dialog::Device(v) => crate::paper::device(app, ui, v),
             Dialog::Print => print(app, ui),
             Dialog::Export(f) => export(app, ui, f),
+            Dialog::PdfImport(f) => crate::pdf_import::show(app, ui, f),
             Dialog::About => about(app, ui),
             Dialog::ConfirmClose(doc_id) => confirm_close(app, ui, doc_id),
             Dialog::ConfirmQuit => confirm_quit(app, ui),
@@ -270,7 +271,7 @@ pub fn show(app: &mut LabelyApp, ctx: &Context) {
 }
 
 /// Dialog title with a close button; returns true when closed.
-fn dialog_header(app: &LabelyApp, ui: &mut Ui, title: &str) -> bool {
+pub(crate) fn dialog_header(app: &LabelyApp, ui: &mut Ui, title: &str) -> bool {
     let mut close = false;
     ui.horizontal(|ui| {
         ui.label(

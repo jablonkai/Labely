@@ -11,6 +11,8 @@ repository.workspace = true
 default = []
 ble = ["labely-transport/ble"]
 serial = ["labely-transport/serial"]
+# PDF import in the renderer (ADR-0053).
+pdf = ["labely-render/pdf"]
 
 [dependencies]
 labely-core.workspace = true

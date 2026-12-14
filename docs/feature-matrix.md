@@ -230,7 +230,7 @@ reason and a new target. Device rows were checked on a B21 Pro (firmware 3.12).
 | 4 | Data source panel | Preview, records, bind, sheet and header row | Editing data in the app, source history, linked templates: Labely reads the file, the spreadsheet app edits it → won't |
 | 4 | Copies per record | Fixed copies or a copies column (studio, CLI, MCP) | "Sets" (collated copies) → later |
 | 5 | Native template format | — | Read-only importer needs sample files (ADR-0018) → later |
-| 5 | PDF import | — | No permissive pure-Rust PDF rasteriser (ADR-0018) → later |
+| 5 | PDF import | One page, or a crop of it, as an image element: `pdf.page`, `element.add_pdf_page` (ADR-0053); studio, CLI, MCP, Android and iOS | All pages at once as records, password prompt → later |
 | 5 | Image import | PNG, JPEG, BMP, WebP | HEIC (see Image element) and SVG (see Icons) → later |
 | 5 | C1 tube template set | — | Needs the C1 model and heat-shrink media (ADR-0018) → Ph6 |
 | 6 | Speed / quality mode | — | The B21 Pro answers PrinterInfo 2 with "not supported" → Ph6, with models that answer |

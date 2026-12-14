@@ -7,10 +7,19 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = ["pdf"]
+# PDF import (`pdf.page`, `element.add_pdf_page`): the hayro rasteriser, about 5 MB of
+# code (ADR-0053). Without it the renderer answers that it cannot read PDF files.
+pdf = ["dep:hayro", "dep:miniz_oxide"]
+
 [dependencies]
 labely-core.workspace = true
 tiny-skia.workspace = true
 resvg.workspace = true
+hayro = { workspace = true, optional = true }
+# Measures what the Flate streams of a PDF inflate to before hayro decodes them.
+miniz_oxide = { workspace = true, optional = true }
 cosmic-text.workspace = true
 rxing = { workspace = true, features = ["encoders", "decoders", "multi_barcode_readers", "full_barcode_format_support", "encoding_rs"] }
 image.workspace = true

@@ -414,6 +414,11 @@
     <string name="image_fit_cover">Cover</string>
     <string name="image_fit_stretch">Stretch</string>
     <string name="insert_code_from_image">Code from image</string>
+    <string name="insert_pdf_page">PDF page</string>
+    <string name="pdf_import_title">Import PDF page</string>
+    <string name="pdf_page_of">Page %1$d of %2$d</string>
+    <string name="pdf_crop_hint">Drag on the page to select the part to import.</string>
+    <string name="pdf_import">Import</string>
     <string name="insert_date">Date</string>
     <string name="insert_serial">Serial no.</string>
     <string name="insert_time">Time</string>

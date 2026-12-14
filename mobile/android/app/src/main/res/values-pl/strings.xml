@@ -426,6 +426,11 @@
     <string name="image_fit_cover">Wypełnij</string>
     <string name="image_fit_stretch">Rozciągnij</string>
     <string name="insert_code_from_image">Kod z obrazu</string>
+    <string name="insert_pdf_page">Strona PDF</string>
+    <string name="pdf_import_title">Importuj stronę PDF</string>
+    <string name="pdf_page_of">Strona %1$d z %2$d</string>
+    <string name="pdf_crop_hint">Przeciągnij po stronie, aby zaznaczyć część do zaimportowania.</string>
+    <string name="pdf_import">Importuj</string>
     <string name="insert_date">Data</string>
     <string name="insert_serial">Nr seryjny</string>
     <string name="insert_time">Godzina</string>

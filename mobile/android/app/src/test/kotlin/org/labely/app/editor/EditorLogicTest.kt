@@ -178,4 +178,19 @@ class EditorLogicTest {
         assertNull(scannedCode("MICRO_QR_CODE", null, "x"))
         assertNull(scannedCode("QR_CODE", null, ""))
     }
+
+    @Test
+    fun aDragOnThePdfPreviewIsACrop() {
+        // Any direction, as fractions of the 200 × 400 px preview.
+        assertEquals(PageCrop(0.25, 0.25, 0.75, 0.5), cropFromDrag(50f, 100f, 150f, 200f, 200f, 400f))
+        assertEquals(PageCrop(0.25, 0.25, 0.75, 0.5), cropFromDrag(150f, 200f, 50f, 100f, 200f, 400f))
+        // Clamped to the page.
+        assertEquals(PageCrop(0.5, 0.0, 1.0, 1.0), cropFromDrag(100f, -30f, 900f, 4000f, 200f, 400f))
+        // Too small to be meant, and a preview that is not laid out yet.
+        assertNull(cropFromDrag(50f, 100f, 52f, 300f, 200f, 400f))
+        assertNull(cropFromDrag(0f, 0f, 10f, 10f, 0f, 0f))
+        assertTrue(PageCrop.Whole.whole)
+        assertFalse(PageCrop(0.0, 0.0, 0.5, 1.0).whole)
+        assertEquals(0.5, PageCrop(0.25, 0.0, 0.75, 1.0).width, 1e-9)
+    }
 }

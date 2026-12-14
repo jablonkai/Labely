@@ -12,9 +12,11 @@ name = "labely"
 path = "src/main.rs"
 
 [features]
-default = ["ble", "serial"]
+default = ["ble", "serial", "pdf"]
 ble = ["labely-printers/ble"]
 serial = ["labely-printers/serial"]
+# PDF import; about 5 MB of the binary (ADR-0053).
+pdf = ["labely-printers/pdf"]
 
 [dependencies]
 labely-core.workspace = true

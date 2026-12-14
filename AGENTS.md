@@ -5,7 +5,7 @@ How coding agents build and test Labely, and how AI agents drive it.
 ## Build and test
 
 ```sh
-cargo xtask ci           # fmt, layers, i18n-check, clippy (default and all features), tests
+cargo xtask ci           # fmt, layers, i18n-check, clippy (default, all and no `pdf` feature), tests
 cargo test -p labely-core          # the command engine
 cargo test -p labely-mcp           # MCP end to end (stdio and HTTP)
 cargo test -p labely-studio        # egui_kittest UI tests

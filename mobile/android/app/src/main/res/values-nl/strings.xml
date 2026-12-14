@@ -414,6 +414,11 @@
     <string name="image_fit_cover">Kader vullen</string>
     <string name="image_fit_stretch">Uitrekken</string>
     <string name="insert_code_from_image">Code uit afbeelding</string>
+    <string name="insert_pdf_page">PDF-pagina</string>
+    <string name="pdf_import_title">PDF-pagina importeren</string>
+    <string name="pdf_page_of">Pagina %1$d van %2$d</string>
+    <string name="pdf_crop_hint">Sleep over de pagina om het deel te selecteren dat wordt geïmporteerd.</string>
+    <string name="pdf_import">Importeren</string>
     <string name="insert_date">Datum</string>
     <string name="insert_serial">Volgnr.</string>
     <string name="insert_time">Tijd</string>

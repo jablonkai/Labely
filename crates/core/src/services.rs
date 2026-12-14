@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::document::{Document, ElementId, MediaType};
+use crate::document::{Crop, Document, ElementId, MediaType};
 use crate::raster::{Bitmap1, Gray4};
 
 /// Render settings.
@@ -123,6 +123,57 @@ pub struct GrayImage {
     pub data: Vec<u8>,
 }
 
+/// Largest PDF file the importer reads, bytes.
+pub const MAX_PDF_BYTES: usize = 32 * 1024 * 1024;
+/// Longest side of a rasterised PDF page, pixels.
+pub const MAX_PDF_SIDE_PX: u32 = 8192;
+/// Most pixels of a rasterised PDF page (A4 at 300 dpi is 8.7 million).
+pub const MAX_PDF_PIXELS: u64 = 16_000_000;
+/// Longest page side the importer accepts, mm (200 inches, the PDF implementation limit).
+pub const MAX_PDF_PAGE_MM: f64 = 5080.0;
+
+/// What [`Renderer::rasterise_pdf`] draws.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PdfRequest {
+    /// 0-based page index.
+    pub page: usize,
+    /// Part of the page to draw, as fractions of the page as displayed (after its rotation
+    /// and crop box); the whole page if absent.
+    pub crop: Option<Crop>,
+    /// Size of the output in pixels; `None` reads the page count and size only.
+    pub pixels: Option<(u32, u32)>,
+}
+
+/// One rasterised PDF page, or just its facts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PdfRaster {
+    /// Pages in the file.
+    pub pages: usize,
+    /// Size of the requested page as displayed, mm.
+    pub page_width_mm: f64,
+    pub page_height_mm: f64,
+    /// 8-bit gray PNG of the requested part on white, when pixels were asked for.
+    pub png: Option<Vec<u8>>,
+}
+
+#[derive(Debug, Error, Clone, PartialEq)]
+pub enum PdfError {
+    #[error("this renderer cannot read PDF files")]
+    Unsupported,
+    #[error("the PDF is password-protected")]
+    Encrypted,
+    #[error("not a readable PDF: {0}")]
+    Invalid(String),
+    #[error("page {page} does not exist; the PDF has {pages}")]
+    NoSuchPage {
+        /// 1-based.
+        page: usize,
+        pages: usize,
+    },
+    #[error("{0}")]
+    TooLarge(String),
+}
+
 /// Rasteriser.
 pub trait Renderer: Send + Sync {
     fn render(&self, doc: &Document, opts: &RenderOptions) -> Result<RenderOutput, RenderError>;
@@ -166,6 +217,12 @@ pub trait Renderer: Send + Sync {
     /// Names of the built-in icons, with their category.
     fn icons(&self) -> Vec<IconInfo> {
         Vec::new()
+    }
+    /// Read a PDF and draw one page, or a part of it (ADR-0053). The file is untrusted
+    /// input: implementations bound the output size and return an error, never panic.
+    fn rasterise_pdf(&self, bytes: &[u8], req: &PdfRequest) -> Result<PdfRaster, PdfError> {
+        let _ = (bytes, req);
+        Err(PdfError::Unsupported)
     }
     /// Decode every barcode and 2D code in an image file's bytes (PNG, JPEG, BMP, WebP).
     fn decode_image(&self, bytes: &[u8]) -> Result<Vec<DecodedCode>, RenderError> {

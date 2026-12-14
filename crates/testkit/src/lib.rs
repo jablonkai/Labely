@@ -1,6 +1,7 @@
 //! labely-testkit: dev-only fakes for `labely-core` services.
 //!
 //! - [`FakeRenderer`]: deterministic, no fonts; every visible element becomes a filled box.
+//!   It reads just enough of a PDF for `pdf.page`: see [`fake_pdf`].
 //! - [`FakeDeviceHub`]: one fake printer (`test.fake`, 203 dpi, 384 dots) that records jobs.
 //! - [`test_session`] / [`test_kit`]: a `Session` wired with both.
 
@@ -10,8 +11,9 @@ use labely_core::commands::interpolate;
 use labely_core::document::{Document, ElementKind, MediaType, TextFit};
 use labely_core::services::{
     CutMode, DecodedCode, DeviceError, DeviceHub, DeviceInfo, DeviceSettings, DeviceStatus,
-    JobControl, ModelInfo, PagePlane, PagePlanes, PaperInfo, PrintReport, PrintRequest,
-    RenderError, RenderIssue, RenderOptions, RenderOutput, Renderer, Services,
+    JobControl, ModelInfo, PagePlane, PagePlanes, PaperInfo, PdfError, PdfRaster, PdfRequest,
+    PrintReport, PrintRequest, RenderError, RenderIssue, RenderOptions, RenderOutput, Renderer,
+    Services,
 };
 use labely_core::{Bitmap1, Session};
 
@@ -36,6 +38,8 @@ pub struct FakeRenderer {
     memo: Mutex<Vec<(Bitmap1, Vec<DecodedCode>)>>,
     /// Binding values of every render, in order.
     values: Mutex<Vec<std::collections::BTreeMap<String, String>>>,
+    /// Every PDF request, in order.
+    pdf_requests: Mutex<Vec<PdfRequest>>,
 }
 
 impl FakeRenderer {
@@ -46,6 +50,11 @@ impl FakeRenderer {
     /// Binding values passed to each render so far, oldest first.
     pub fn rendered_values(&self) -> Vec<std::collections::BTreeMap<String, String>> {
         lock(&self.values).clone()
+    }
+
+    /// PDF requests so far, oldest first.
+    pub fn pdf_requests(&self) -> Vec<PdfRequest> {
+        lock(&self.pdf_requests).clone()
     }
 
     /// Forget the recorded binding values.
@@ -192,6 +201,48 @@ impl Renderer for FakeRenderer {
             .collect()
     }
 
+    /// Reads a [`fake_pdf`]: one `/MediaBox [0 0 w h]` per page, `/Encrypt` for a
+    /// password. The raster is black on the left half of the page and white on the right.
+    fn rasterise_pdf(&self, bytes: &[u8], req: &PdfRequest) -> Result<PdfRaster, PdfError> {
+        lock(&self.pdf_requests).push(req.clone());
+        let s = String::from_utf8_lossy(bytes);
+        if !s.starts_with("%PDF-") {
+            return Err(PdfError::Invalid("no %PDF- header".into()));
+        }
+        if s.contains("/Encrypt") {
+            return Err(PdfError::Encrypted);
+        }
+        let boxes: Vec<(f64, f64)> = s
+            .split("/MediaBox [0 0 ")
+            .skip(1)
+            .filter_map(|rest| {
+                let mut n = rest.split([' ', ']']).map(str::parse::<f64>);
+                Some((n.next()?.ok()?, n.next()?.ok()?))
+            })
+            .collect();
+        let &(wpt, hpt) = boxes.get(req.page).ok_or(PdfError::NoSuchPage {
+            page: req.page + 1,
+            pages: boxes.len(),
+        })?;
+        let png = req.pixels.map(|(w, h)| {
+            let (left, right) = req.crop.as_ref().map_or((0.0, 1.0), |c| (c.left, c.right));
+            let mut b = Bitmap1::new(w, h);
+            for x in 0..w {
+                let at = left + (f64::from(x) + 0.5) / f64::from(w) * (right - left);
+                for y in 0..h {
+                    b.set(x, y, at < 0.5);
+                }
+            }
+            png_1bit(&b)
+        });
+        Ok(PdfRaster {
+            pages: boxes.len(),
+            page_width_mm: wpt * MM_PER_PT,
+            page_height_mm: hpt * MM_PER_PT,
+            png,
+        })
+    }
+
     /// "Decodes" UTF-8 bytes of the form `format:text` (one code per line).
     fn decode_image(&self, bytes: &[u8]) -> Result<Vec<DecodedCode>, RenderError> {
         let s =
@@ -235,6 +286,16 @@ fn code(
             text: data.to_owned(),
         });
     }
+}
+
+/// A stand-in PDF for [`FakeRenderer`]: one page per `(width, height)` in points. Not a
+/// valid PDF; the real rasteriser is tested in `labely-render`.
+pub fn fake_pdf(pages_pt: &[(f64, f64)]) -> Vec<u8> {
+    let mut s = String::from("%PDF-1.4\n");
+    for (w, h) in pages_pt {
+        s.push_str(&format!("<< /Type /Page /MediaBox [0 0 {w} {h}] >>\n"));
+    }
+    s.into_bytes()
 }
 
 /// Minimal 1-bit grayscale PNG (stored deflate blocks). Black dots are 0.

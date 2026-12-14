@@ -20,6 +20,7 @@ cmd-element-add-text = Tekst
 cmd-element-add-barcode = Kod kreskowy
 cmd-element-add-code2d = Kod QR / 2D
 cmd-element-add-image = Obraz…
+cmd-element-add-pdf-page = Strona PDF…
 cmd-element-add-rect = Prostokąt
 cmd-element-add-ellipse = Elipsa
 cmd-element-add-line = Linia
@@ -722,3 +723,12 @@ settings-roots = Dozwolone foldery
 settings-roots-hint = Agenci mogą odczytywać i zapisywać pliki tylko tutaj.
 settings-about-more = Labely – informacje
 settings-grid = Siatka
+
+# PDF import dialog (ADR-0053)
+pdf-title = Importuj stronę PDF
+pdf-page-of = Strona { $page } z { $pages }
+pdf-prev = Poprzednia strona
+pdf-next = Następna strona
+pdf-crop-hint = Przeciągnij po stronie, aby zaznaczyć część do zaimportowania.
+pdf-selection = Zaznaczenie: { $width } × { $height } mm
+pdf-import = Importuj

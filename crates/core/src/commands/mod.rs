@@ -12,6 +12,7 @@ pub mod images;
 pub mod jobs;
 pub mod meta;
 pub mod paper;
+pub mod pdf;
 pub mod render;
 pub mod selection;
 pub mod table;

@@ -16,6 +16,7 @@ mod jobs;
 mod lazy_print;
 mod niimblue;
 mod paper;
+mod pdf;
 mod phase2;
 mod schema;
 mod sheet;

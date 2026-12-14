@@ -403,6 +403,53 @@ struct ParityTests {
         #expect(app.message == nil)
     }
 
+    /// Issue #217: a PDF page, cropped, becomes an image fitted to the label.
+    @Test func importsAPdfPageWithACrop() async throws {
+        let ed = try await editor()
+        await ed.addText("x").value
+        await ed.attachCsv("Name\nApple\nPear\n").value
+        // Two 50 × 30 mm pages, one per record, from the export.
+        let file = try #require(await ed.export(format: .pdf, dpi: 203, allRecords: true).first)
+
+        let first = try #require(await ed.openPdf(file))
+        #expect(first.pages == 2 && first.page == 1)
+        #expect(abs(first.widthMm - 50) < 0.01 && abs(first.heightMm - 30) < 0.01)
+        #expect(first.image.width == PdfPage.previewPixels)
+        let second = try #require(await ed.pdfPage(first.data, page: 2))
+        #expect(second.page == 2)
+
+        let before = ed.doc?.elements.count ?? 0
+        await ed.addPdfPage(second, crop: PageCrop(left: 0, top: 0, right: 0.5, bottom: 1)).value
+        let image = try #require(ed.selected)
+        #expect(ed.doc?.elements.count == before + 1 && image.type == "image")
+        // 25 × 30 mm at its true size, centred on the 50 × 30 mm label.
+        #expect(abs(image.widthMm - 25) < 0.01 && abs(image.heightMm - 30) < 0.01 && abs(image.xMm - 12.5) < 0.01)
+        #expect(app.message == nil)
+
+        // Not a PDF, and a page the file does not have: reported, nothing added.
+        let bad = dir.appendingPathComponent("bad.pdf")
+        try Data("nope".utf8).write(to: bad)
+        #expect(await ed.openPdf(bad) == nil)
+        #expect(app.message != nil)
+        app.message = nil
+        #expect(await ed.pdfPage(first.data, page: 3) == nil)
+        #expect(app.message != nil)
+        #expect(ed.doc?.elements.count == before + 1)
+    }
+
+    @Test func aDragOnThePdfPreviewIsACrop() {
+        let size = CGSize(width: 200, height: 400)
+        let crop = PageCrop(left: 0.25, top: 0.25, right: 0.75, bottom: 0.5)
+        #expect(PageCrop.fromDrag(CGPoint(x: 50, y: 100), CGPoint(x: 150, y: 200), in: size) == crop)
+        #expect(PageCrop.fromDrag(CGPoint(x: 150, y: 200), CGPoint(x: 50, y: 100), in: size) == crop)
+        // Clamped to the page.
+        #expect(PageCrop.fromDrag(CGPoint(x: 100, y: -30), CGPoint(x: 900, y: 4000), in: size) == PageCrop(left: 0.5, top: 0, right: 1, bottom: 1))
+        // Too small to be meant, and a preview that is not laid out yet.
+        #expect(PageCrop.fromDrag(CGPoint(x: 50, y: 100), CGPoint(x: 52, y: 300), in: size) == nil)
+        #expect(PageCrop.fromDrag(.zero, CGPoint(x: 10, y: 10), in: .zero) == nil)
+        #expect(PageCrop.whole.isWhole && crop.width == 0.5)
+    }
+
     @Test func exportsIntoTheDataDir() async throws {
         let ed = try await editor()
         await ed.addText("x").value

@@ -10,8 +10,8 @@ use serde_json::Value;
 
 use crate::command::{Command, CommandError, CommandKind, CommandMeta, Ctx, ErrorCode};
 use crate::commands::{
-    arrange, data, decor, device, doc, element, export, history, images, jobs, meta, paper, render,
-    selection, table, template, variable,
+    arrange, data, decor, device, doc, element, export, history, images, jobs, meta, paper, pdf,
+    render, selection, table, template, variable,
 };
 use crate::schema::{output_schema, params_schema};
 
@@ -320,6 +320,7 @@ fn builtin_entries() -> Vec<Entry> {
         Entry::of::<element::AddBarcode>().in_menu("insert", Some("B")),
         Entry::of::<element::AddCode2d>().in_menu("insert", Some("Q")),
         Entry::of::<element::AddImage>().in_menu("insert", Some("I")),
+        Entry::of::<pdf::AddPdfPage>().in_menu("insert", None),
         Entry::of::<element::AddRect>().in_menu("insert", Some("R")),
         Entry::of::<element::AddEllipse>().in_menu("insert", Some("E")),
         Entry::of::<element::AddLine>().in_menu("insert", Some("L")),
@@ -331,6 +332,7 @@ fn builtin_entries() -> Vec<Entry> {
         Entry::of::<decor::FontList>(),
         Entry::of::<decor::FontAdd>(),
         Entry::of::<decor::CodeDecode>(),
+        Entry::of::<pdf::PdfPage>(),
         Entry::of::<element::SetProps>(),
         Entry::of::<element::Move>(),
         Entry::of::<element::Resize>(),

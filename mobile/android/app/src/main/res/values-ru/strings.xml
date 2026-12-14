@@ -426,6 +426,11 @@
     <string name="image_fit_cover">Заполнить</string>
     <string name="image_fit_stretch">Растянуть</string>
     <string name="insert_code_from_image">Код с изображения</string>
+    <string name="insert_pdf_page">Страница PDF</string>
+    <string name="pdf_import_title">Импорт страницы PDF</string>
+    <string name="pdf_page_of">Страница %1$d из %2$d</string>
+    <string name="pdf_crop_hint">Проведите по странице, чтобы выделить импортируемую часть.</string>
+    <string name="pdf_import">Импортировать</string>
     <string name="insert_date">Дата</string>
     <string name="insert_serial">Порядковый №</string>
     <string name="insert_time">Время</string>

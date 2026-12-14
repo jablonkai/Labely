@@ -166,6 +166,8 @@ pub enum Dialog {
     Device(crate::paper::DeviceView),
     Print,
     Export(dialogs::ExportForm),
+    /// Import a PDF page as an image (ADR-0053).
+    PdfImport(crate::pdf_import::PdfForm),
     About,
     /// Close a document that has unsaved changes?
     ConfirmClose(String),
@@ -455,6 +457,8 @@ pub struct LabelyApp {
     pub(crate) mcp: Option<McpHost>,
     /// Template thumbnails by reference (`None`: could not render).
     pub(crate) thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
+    /// Page preview of the PDF import dialog.
+    pub(crate) pdf_preview: Option<crate::pdf_import::Preview>,
     pending: VecDeque<McpCall>,
     /// Printer I/O running off the UI thread.
     pub devices: crate::devices::DeviceWork,
@@ -528,6 +532,7 @@ impl LabelyApp {
             smooth: None,
             mcp: None,
             thumbs: Default::default(),
+            pdf_preview: None,
             pending: VecDeque::new(),
             devices: Default::default(),
             agent_roots,
