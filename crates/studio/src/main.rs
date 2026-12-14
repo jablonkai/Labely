@@ -1,4 +1,4 @@
-//! `labely-studio [FILE] [--no-mcp] [--mcp-port N] [--agent-root DIR]… [--lang CODE]`
+//! `labely-studio [FILE|LINK] [--no-mcp] [--mcp-port N] [--agent-root DIR]… [--lang CODE]`
 
 // A release build on Windows is a GUI program, so the installed app opens no console window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -33,11 +33,13 @@ fn parse_args() -> Result<StudioOptions, String> {
             }
             "-h" | "--help" => {
                 println!(
-                    "labely-studio [FILE] [--no-mcp] [--mcp-port N] [--agent-root DIR]... [--lang {}]",
+                    "labely-studio [FILE|labely://LINK] [--no-mcp] [--mcp-port N] [--agent-root DIR]... [--lang {}]",
                     labely_i18n::Lang::codes()
                 );
                 std::process::exit(0);
             }
+            // A `labely://` link the system opens the studio with (Windows, Linux).
+            l if labely_studio::share::is_link(l) => labely_studio::share::queue_link(l.to_owned()),
             f if !f.starts_with('-') => o.open = Some(PathBuf::from(f)),
             other => return Err(format!("unknown option {other}")),
         }
@@ -48,6 +50,8 @@ fn parse_args() -> Result<StudioOptions, String> {
 #[cfg(target_os = "macos")]
 mod mac_menu;
 #[cfg(target_os = "macos")]
+mod mac_open_url;
+#[cfg(target_os = "macos")]
 mod mac_terminate;
 
 fn main() -> Result<(), String> {
@@ -56,6 +60,9 @@ fn main() -> Result<(), String> {
         .with_writer(std::io::stderr)
         .init();
     let opts = parse_args()?;
+    // `labely://` links from the system, also the one that launches the studio (ADR-0057).
+    #[cfg(target_os = "macos")]
+    mac_open_url::install();
     #[cfg_attr(target_os = "macos", allow(unused_mut))]
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Labely")
@@ -90,6 +97,8 @@ fn main() -> Result<(), String> {
         Box::new(move |cc| {
             #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
             let mut app = LabelyApp::new(Some(&cc.egui_ctx), opts);
+            #[cfg(target_os = "macos")]
+            mac_open_url::set_context(&cc.egui_ctx);
             #[cfg(target_os = "macos")]
             if let Err(e) = mac_menu::install(&app.i18n, &cc.egui_ctx) {
                 tracing::warn!("no application menu: {e}");

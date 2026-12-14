@@ -16,6 +16,7 @@ pub mod paper;
 pub mod pdf;
 pub mod render;
 pub mod selection;
+pub mod share;
 pub mod table;
 pub mod template;
 pub mod variable;

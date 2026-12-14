@@ -593,6 +593,131 @@ expression: r
       "undoable": false
     },
     {
+      "description": "Encode the document (default: active) as a `labely://open#v1.…` link that doc.open_link opens: compact .labely JSON, deflated, base64url. Returns {url, bytes, fits_link, fits_qr, link_limit, qr_limit}. url is absent over link_limit (16 KiB); a QR code holds up to qr_limit (1370) bytes. Embedded images rarely fit: share the file instead. qr_png: true adds qr_png_base64.",
+      "id": "doc.share_link",
+      "journal": false,
+      "kind": "query",
+      "label": "Share as link",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "bytes": {
+            "description": "Length of the link in bytes.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fits_link": {
+            "description": "The link is at most `link_limit` bytes: it can be shared as text.",
+            "type": "boolean"
+          },
+          "fits_qr": {
+            "description": "The link is at most `qr_limit` bytes: it can be shared as a QR code.",
+            "type": "boolean"
+          },
+          "link_limit": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "qr_limit": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "qr_png_base64": {
+            "description": "The QR code as a 1-bit PNG with its quiet zone, when `qr_png` was asked and it fits.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "The `labely://open#v1.…` link; absent when it is longer than `link_limit`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "url",
+          "bytes",
+          "fits_link",
+          "fits_qr",
+          "link_limit",
+          "qr_limit",
+          "qr_png_base64"
+        ],
+        "title": "ShareLinkOutput",
+        "type": "object"
+      },
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "doc_id": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "qr_png": {
+            "default": null,
+            "description": "Also draw the link as a QR code PNG (default false); only when it fits a QR code.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "title": "ShareLinkParams",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Open a `labely://open#v1.…` link (doc.share_link) as a new unsaved document and make it active; it never touches a file. The link is checked like a .labely file. Returns {doc_id, name}.",
+      "id": "doc.open_link",
+      "journal": true,
+      "kind": "edit",
+      "label": "Open link",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "doc_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc_id",
+          "name"
+        ],
+        "title": "OpenOutput",
+        "type": "object"
+      },
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "description": "A `labely://open#v1.…` link from doc.share_link (or its `v1.…` part).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "OpenLinkParams",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
       "description": "List the open documents in the order they were opened: doc_id, name, path, dirty and which one is active.",
       "id": "doc.list",
       "journal": false,

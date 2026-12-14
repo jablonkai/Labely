@@ -10,6 +10,7 @@
   "category": "Productivity",
   "licenseFile": "LICENSE-MIT",
   "binaries": [{ "path": "labely-studio", "main": true }],
+  "deepLinkProtocols": [{ "schemes": ["labely"], "name": "Labely label link" }],
   "icons": [
     "crates/studio/packaging/icons/32x32.png",
     "crates/studio/packaging/icons/128x128.png",

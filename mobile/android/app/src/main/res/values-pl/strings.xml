@@ -273,6 +273,12 @@
     <string name="export_resolution">Rozdzielczość</string>
     <string name="export_dpi">%1$d dpi</string>
     <string name="export_done">Wyeksportowano</string>
+    <string name="share_link">Udostępnij jako link</string>
+    <string name="share_qr">Udostępnij jako kod QR</string>
+    <string name="share_qr_sub">Zeskanuj go w Labely na innym telefonie, aby otworzyć etykietę.</string>
+    <string name="share_no_qr">Link jest za długi na kod QR. Udostępnij zamiast tego link.</string>
+    <string name="share_too_large">Etykieta jest za duża na link. Powiększają ją obrazy. Udostępnij zamiast tego plik.</string>
+    <string name="share_opened">Otwarto z linku. Zostanie zapisana jako nowa etykieta.</string>
     <string name="export_sheet">Arkusz etykiet</string>
     <string name="export_sheet_sub">Kilka etykiet na jednej stronie, do drukarki biurowej</string>
     <string name="export_sheet_page">Rozmiar strony</string>

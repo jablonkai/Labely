@@ -20,6 +20,7 @@ mod paper;
 mod pdf;
 mod phase2;
 mod schema;
+mod share;
 mod sheet;
 mod shell;
 mod tail;

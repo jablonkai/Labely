@@ -263,6 +263,12 @@
     <string name="export_resolution">Resolutie</string>
     <string name="export_dpi">%1$d dpi</string>
     <string name="export_done">Geëxporteerd</string>
+    <string name="share_link">Delen als link</string>
+    <string name="share_qr">Delen als QR-code</string>
+    <string name="share_qr_sub">Scan hem met Labely op een andere telefoon om het label te openen.</string>
+    <string name="share_no_qr">De link is te lang voor een QR-code. Deel in plaats daarvan de link.</string>
+    <string name="share_too_large">Het label is te groot voor een link. Afbeeldingen maken het groot. Deel in plaats daarvan het bestand.</string>
+    <string name="share_opened">Geopend vanuit een link. Het wordt als nieuw label bewaard.</string>
     <string name="export_sheet">Vel met labels</string>
     <string name="export_sheet_sub">Meerdere labels op één pagina, voor een kantoorprinter</string>
     <string name="export_sheet_page">Paginaformaat</string>

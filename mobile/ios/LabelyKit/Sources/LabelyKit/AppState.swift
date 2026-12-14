@@ -43,6 +43,8 @@ public enum Notice: Sendable, Equatable {
     case failure(ErrorText)
     case printerLost
     case calibrated
+    /// A share link opened as a new label (ADR-0057).
+    case linkOpened
 }
 
 /// Everything the screens show, read from the engine, as `AppState` on Android (ADR-0027).

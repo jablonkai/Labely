@@ -108,6 +108,22 @@ enum Cmd {
         #[command(flatten)]
         sheet: SheetOpts,
     },
+    /// Print a `labely://` share link of a document (ADR-0057): it opens the label in
+    /// another Labely. Fails when the document is too large for a link.
+    Share {
+        file: PathBuf,
+        /// Also write the link as a QR code PNG; fails when the link is too long for one.
+        #[arg(long, value_name = "PNG")]
+        qr: Option<PathBuf>,
+    },
+    /// Save the document of a `labely://` share link as a `.labely` file.
+    OpenLink {
+        /// The link (`-` reads it from stdin).
+        url: String,
+        /// `.labely` file to write.
+        #[arg(short, long)]
+        output: PathBuf,
+    },
     /// Check a document for printing problems.
     Check {
         file: PathBuf,
@@ -549,6 +565,49 @@ fn run(cli: Cli) -> Result<()> {
                 p["record"] = json!(r);
             }
             let env = ctx.exec(if pdf { "export.pdf" } else { "export.png" }, p)?;
+            ctx.show(&env)?;
+        }
+        Cmd::Share { file, qr } => {
+            ctx.open(&file)?;
+            let env = ctx.exec("doc.share_link", json!({ "qr_png": qr.is_some() }))?;
+            let r = &env["result"];
+            let Some(url) = r["url"].as_str() else {
+                bail!(
+                    "{} is too large for a link ({} bytes, at most {}); share the file instead",
+                    file.display(),
+                    r["bytes"],
+                    r["link_limit"]
+                );
+            };
+            if let Some(out) = &qr {
+                let Some(b64) = r["qr_png_base64"].as_str() else {
+                    bail!(
+                        "the link is too long for a QR code ({} bytes, at most {}); share the link or the file",
+                        r["bytes"],
+                        r["qr_limit"]
+                    );
+                };
+                let png = base64::engine::general_purpose::STANDARD.decode(b64)?;
+                std::fs::write(out, png).with_context(|| format!("writing {}", out.display()))?;
+            }
+            if ctx.json {
+                ctx.show(&env)?;
+            } else {
+                println!("{url}");
+            }
+        }
+        Cmd::OpenLink { url, output } => {
+            let url = if url == "-" {
+                let mut text = String::new();
+                std::io::stdin()
+                    .read_to_string(&mut text)
+                    .context("reading the link from stdin")?;
+                text
+            } else {
+                url
+            };
+            ctx.exec("doc.open_link", json!({ "url": url.trim() }))?;
+            let env = ctx.exec("doc.save", json!({ "path": output }))?;
             ctx.show(&env)?;
         }
         Cmd::Check { file, dpi } => {

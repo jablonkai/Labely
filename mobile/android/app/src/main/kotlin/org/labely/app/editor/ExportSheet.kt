@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,7 +24,11 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -46,7 +52,8 @@ import org.labely.app.ui.theme.Type
 /**
  * M12 · Exportálás: PNG or PDF, resolution, and with data the current record or all. The engine
  * writes into its `exports/` folder; Share hands the files to the share sheet, Export to the
- * system's "save to" picker (a folder when there are several files).
+ * system's "save to" picker (a folder when there are several files). "Share as link" sends the
+ * label as a `labely://` link, "Share as QR code" shows the link's QR code here (ADR-0057).
  */
 @Composable
 fun ExportSheet(ed: EditorState, onDismiss: () -> Unit) {
@@ -59,6 +66,10 @@ fun ExportSheet(ed: EditorState, onDismiss: () -> Unit) {
     var sheetOn by rememberSaveable { mutableStateOf(false) }
     var sheet by rememberSaveable(stateSaver = listSaver<SheetOptions, Any>(save = { it.toList() }, restore = { SheetOptions.fromList(it) })) { mutableStateOf(SheetOptions()) }
     var busy by remember { mutableStateOf(false) }
+    // The share link's QR code, shown in the sheet once asked for (ADR-0057).
+    var qr by remember { mutableStateOf<ImageBitmap?>(null) }
+    val tooLarge = stringResource(R.string.share_too_large)
+    val noQr = stringResource(R.string.share_no_qr)
     val count = ed.recordCount
     val exported = stringResource(R.string.export_done)
 
@@ -93,6 +104,23 @@ fun ExportSheet(ed: EditorState, onDismiss: () -> Unit) {
         }
     }
 
+    /** Encode the label as a link; [then] gets it unless it is too large for one. */
+    fun share(withQr: Boolean, then: (ShareLink) -> Unit) = app.scope.launch {
+        busy = true
+        try {
+            app.report {
+                val link = ed.shareLink(withQr)
+                when {
+                    link.url == null -> app.message = tooLarge
+                    withQr && link.qrPng == null -> app.message = noQr
+                    else -> then(link)
+                }
+            }
+        } finally {
+            busy = false
+        }
+    }
+
     Sheet(stringResource(R.string.export), onDismiss) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FormatTile(Ic.Image, "PNG", format == ExportFormat.Png, Modifier.weight(1f)) { format = ExportFormat.Png }
@@ -116,6 +144,38 @@ fun ExportSheet(ed: EditorState, onDismiss: () -> Unit) {
             pluralStringResource(R.plurals.export_files, files, files) + " · " + if (files > 1) names[0].replace("-1.png", "-{n}.png") else names[0],
             style = Type.caption,
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SecondaryButton(
+                stringResource(R.string.share_link),
+                { share(false) { link -> shareText(context, link.url.orEmpty()) } },
+                Modifier.weight(1f).height(52.dp),
+                Ic.Link,
+                enabled = !busy,
+            )
+            SecondaryButton(
+                stringResource(R.string.share_qr),
+                {
+                    share(true) { link ->
+                        val png = link.qrPng ?: return@share
+                        qr = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size)?.asImageBitmap()
+                    }
+                },
+                Modifier.weight(1f).height(52.dp),
+                Ic.Qr,
+                enabled = !busy,
+            )
+        }
+        qr?.let { bitmap ->
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Image(
+                    bitmap,
+                    contentDescription = stringResource(R.string.share_qr),
+                    modifier = Modifier.size(240.dp).clip(RoundedCornerShape(12.dp)),
+                    filterQuality = FilterQuality.None,
+                )
+                Text(stringResource(R.string.share_qr_sub), style = Type.caption)
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SecondaryButton(
                 stringResource(R.string.export_share),

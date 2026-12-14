@@ -3,6 +3,7 @@ package org.labely.app
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -54,6 +55,7 @@ import kotlinx.coroutines.SupervisorJob
 import org.labely.app.ble.AndroidBle
 import org.labely.app.editor.EditorScreen
 import org.labely.app.editor.LabelSheet
+import org.labely.app.editor.isShareLink
 import org.labely.app.engine.Engine
 import org.labely.app.ui.history.HistoryScreen
 import org.labely.app.ui.home.HomeScreen
@@ -98,6 +100,20 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(dark) { edgeToEdge(dark) }
             LabelyTheme(dark) { App(state) }
         }
+        // A share link that started the app; not again when the activity is recreated.
+        if (savedInstanceState == null) openLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openLink(intent)
+    }
+
+    /** Open the `labely://open#…` link of a VIEW intent as a new label (ADR-0057). */
+    private fun openLink(intent: Intent?) {
+        val url = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
+        url?.takeIf(::isShareLink)?.let { (application as LabelyApplication).state.openLink(it) }
     }
 
     override fun onStart() {

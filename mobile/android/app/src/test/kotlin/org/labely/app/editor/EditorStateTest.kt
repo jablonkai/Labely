@@ -468,6 +468,44 @@ class EditorStateTest {
     // ---- helpers ----
 
     /** A new 50 × 30 mm label, open in the editor. */
+    // ---- share links (ADR-0057) ----
+
+    @Test
+    fun aShareLinkOpensAsANewSavedLabel() {
+        val ed = editor()
+        onMain { ed.setLabelProps("name" to "Shared").join() }
+        val link = onMain { ed.shareLink(qr = true) }
+        val url = link.url!!
+        assertTrue(url, isShareLink(url))
+        assertTrue(link.fitsQr)
+        assertTrue(link.qrPng!!.size > 8)
+        assertEquals(url.length, link.bytes)
+
+        onMain { app.openLink(url).join() }
+        val opened = app.editor!!
+        assertNotSame(ed, opened)
+        assertEquals("Shared", opened.doc?.name)
+        assertEquals(ed.doc?.label, opened.doc?.label)
+        val path = opened.doc?.path
+        assertNotNull("saved as a new file", path)
+        assertTrue(path != ed.doc?.path)
+
+        // A damaged link leaves the open label and says why.
+        app.message = null
+        onMain { app.openLink("labely://open#v1.AAAA").join() }
+        assertEquals(opened, app.editor)
+        assertNotNull(app.message)
+    }
+
+    @Test
+    fun shareLinksAreToldApart() {
+        assertTrue(isShareLink("labely://open#v1.abc"))
+        assertTrue(isShareLink(" LABELY://Open#v1.abc "))
+        assertFalse(isShareLink("labely://open"))
+        assertFalse(isShareLink("https://example.com/#v1.abc"))
+        assertFalse(isShareLink(null))
+    }
+
     private fun editor(): EditorState {
         onMain { app.newLabel(50.0, 30.0).join() }
         return app.editor!!

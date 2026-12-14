@@ -268,6 +268,12 @@
     <string name="export_resolution">Risoluzione</string>
     <string name="export_dpi">%1$d dpi</string>
     <string name="export_done">Esportato</string>
+    <string name="share_link">Condividi come link</string>
+    <string name="share_qr">Condividi come codice QR</string>
+    <string name="share_qr_sub">Scansionalo con Labely su un altro telefono per aprire l’etichetta.</string>
+    <string name="share_no_qr">Il link è troppo lungo per un codice QR. Condividi invece il link.</string>
+    <string name="share_too_large">L’etichetta è troppo grande per un link. Le immagini la ingrandiscono. Condividi invece il file.</string>
+    <string name="share_opened">Aperto da un link. Viene salvato come nuova etichetta.</string>
     <string name="export_sheet">Foglio di etichette</string>
     <string name="export_sheet_sub">Più etichette su una pagina, per una stampante da ufficio</string>
     <string name="export_sheet_page">Formato pagina</string>
