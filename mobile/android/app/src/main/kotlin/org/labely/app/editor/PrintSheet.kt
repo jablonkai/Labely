@@ -115,7 +115,10 @@ fun PrintSheet(ed: EditorState, onDismiss: () -> Unit) {
             }
         }
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.canvas).padding(24.dp), contentAlignment = Alignment.Center) {
-            LabelImage(ed.preview, doc.label.widthMm, doc.label.heightMm, Modifier.fillMaxWidth(0.75f))
+            // A label as long as its content is shown as it is printed, at its own length.
+            val printed = ed.printed
+            val heightMm = printed?.let { doc.label.widthMm * it.height / it.width.coerceAtLeast(1) } ?: doc.label.heightMm
+            LabelImage(printed ?: ed.preview, doc.label.widthMm, heightMm, Modifier.fillMaxWidth(0.75f))
         }
         if (records > 1) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {

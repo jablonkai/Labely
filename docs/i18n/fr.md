@@ -53,5 +53,6 @@ Because `one` also matches 0, never hard-code `1` in a `one` branch: write
 | calibrate | calibrer / calibrage | RFID tag | puce RFID |
 | lid | capot | finding (check) | constat |
 | spreadsheet | feuille de calcul | canvas | canevas |
+| margin (blank space) | marge | length (of a label) | longueur |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, mm, dpi) stay as they are.

@@ -1741,3 +1741,109 @@ fn hide_when_empty_leaves_the_element_out() {
     assert_eq!(with, draw(&d, "A-1").bitmap);
     assert!(with.count_black() > 0);
 }
+
+// ---------------------------------------------------------------- fitted length (ADR-0050)
+
+/// A continuous 40 mm tape whose length is fitted to the content: 5–100 mm, 2 mm margin.
+fn tape(height_mm: f64) -> Doc {
+    let mut d = Doc::new(40.0, height_mm);
+    d.doc.label.media = MediaType::Continuous;
+    d.doc.label.fit_length = Some(FitLength {
+        min_mm: 5.0,
+        max_mm: 100.0,
+        margin_mm: 2.0,
+    });
+    d
+}
+
+fn fitted(d: &Doc, values: &[(&str, &str)]) -> labely_core::fit::Rendered {
+    let mut opts = RenderOptions::at_dpi(203);
+    for (k, v) in values {
+        opts.values.insert((*k).into(), (*v).into());
+    }
+    labely_core::fit::render_label(&LabelRenderer::new(), &d.doc, &opts, true, 0).expect("render")
+}
+
+#[test]
+fn fitted_length_ends_a_margin_after_the_last_printed_dot() {
+    let mut d = tape(60.0);
+    let s = "{{name}}\n{{line2|skipline}}\n{{city}}";
+    d.add(1.0, 1.0, 38.0, 50.0, 0.0, ElementKind::Text(text(s, 10.0)));
+    let three = fitted(
+        &d,
+        &[("name", "Ada"), ("line2", "Suite 4"), ("city", "London")],
+    );
+    let two = fitted(&d, &[("name", "Ada"), ("line2", ""), ("city", "London")]);
+    let margin = (2.0f64 * 203.0 / 25.4).round() as u32;
+    for r in [&three, &two] {
+        let b = &r.out.bitmap;
+        assert_eq!(b.last_black_row().unwrap() + 1 + margin, b.height());
+        let fit = r.fit.unwrap();
+        assert!(!fit.cut);
+        assert!((fit.length_mm - f64::from(b.height()) * 25.4 / 203.0).abs() < 1e-9);
+        // The gray stage has the size of the page, as a grayscale print needs it.
+        let g = r.gray.as_ref().unwrap();
+        assert_eq!((g.width, g.height), (b.width(), b.height()));
+        assert_eq!(g.data.len(), (g.width * g.height) as usize);
+    }
+    // The dropped line makes the label one line shorter: about 10 pt.
+    let line = three.out.bitmap.height() - two.out.bitmap.height();
+    assert!((20..=45).contains(&line), "{line} rows");
+
+    // The fitted label is the start of the label at its fixed length.
+    let mut fixed = Doc::new(40.0, 60.0);
+    fixed.doc.pages = d.doc.pages.clone();
+    let mut opts = RenderOptions::at_dpi(203);
+    for (k, v) in [("name", "Ada"), ("line2", ""), ("city", "London")] {
+        opts.values.insert(k.into(), v.into());
+    }
+    let whole = LabelRenderer::new()
+        .render(&fixed.doc, &opts)
+        .unwrap()
+        .bitmap;
+    assert_eq!(whole.with_height(two.out.bitmap.height()), two.out.bitmap);
+}
+
+#[test]
+fn fitted_length_follows_text_turned_along_the_feed() {
+    // A 50 × 8 mm box turned 90°: it runs from 2 to 52 mm along the feed, text from the top.
+    let draw = |s: &str| {
+        let mut d = tape(20.0);
+        d.add(
+            -15.0,
+            23.0,
+            50.0,
+            8.0,
+            90.0,
+            ElementKind::Text(text(s, 12.0)),
+        );
+        fitted(&d, &[]).out.bitmap.height()
+    };
+    let (short, long) = (draw("A1"), draw("Server rack A1"));
+    assert!(short < long, "{short} < {long}");
+    // Longer than the 20 mm design, shorter than the box.
+    assert!(long > 160 && long < 416, "{long}");
+    // A blank label has the minimum length.
+    assert_eq!(draw(""), 40);
+}
+
+#[test]
+fn fitted_length_stops_at_the_maximum_and_ignores_other_media() {
+    let mut d = tape(30.0);
+    d.add(2.0, 2.0, 36.0, 150.0, 0.0, rect(0.0, true, 0.0));
+    let r = fitted(&d, &[]);
+    assert_eq!(
+        r.out.bitmap.height(),
+        (100.0f64 * 203.0 / 25.4).round() as u32
+    );
+    assert!(r.fit.unwrap().cut);
+
+    d.doc.label.media = MediaType::Gap;
+    let r = fitted(&d, &[]);
+    assert_eq!(
+        r.out.bitmap.height(),
+        (30.0f64 * 203.0 / 25.4).round() as u32
+    );
+    assert!(r.fit.is_none());
+    assert_eq!(r.out.bitmap, render(&d.doc, 203).bitmap);
+}

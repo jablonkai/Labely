@@ -3547,3 +3547,59 @@ fn inspector_hide_when_empty_switch() {
     h.run();
     assert!(!switch(&h));
 }
+
+/// Issue #214: the label tab fits the length to the content on a continuous roll, and the
+/// print raster comes at the fitted length while the canvas keeps the design.
+#[test]
+fn label_tab_fits_the_length_on_continuous_media() {
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 50, "height_mm": 30}));
+    app.run(
+        "element.add_rect",
+        json!({"x_mm": 5, "y_mm": 2, "width_mm": 10, "height_mm": 8, "fill": true}),
+    );
+    app.select(&[]);
+    let mut h = harness(app);
+    h.run();
+    let switch = |h: &Harness<'static, LabelyApp>| {
+        h.query_by_role_and_label(egui::accesskit::Role::CheckBox, "Fit length to content")
+            .is_some()
+    };
+    // Gap labels have a fixed length.
+    assert!(!switch(&h));
+    h.state_mut()
+        .run("doc.set_label", json!({"media": "continuous"}));
+    h.run();
+    assert!(switch(&h));
+    assert!(h.query_by_label("Longest label").is_none());
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Fit length to content")
+        .scroll_to_me();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Fit length to content")
+        .click();
+    h.run();
+    let fit =
+        |h: &Harness<'static, LabelyApp>| h.state().session.doc(None).unwrap().label.fit_length;
+    let on = fit(&h).expect("switched on");
+    assert_eq!((on.min_mm, on.max_mm, on.margin_mm), (10.0, 300.0, 2.0));
+    for label in [
+        "Shortest label",
+        "Longest label",
+        "Margin after the content",
+    ] {
+        assert!(h.query_by_label(label).is_some(), "{label}");
+    }
+
+    // The preview shows what is printed: 10 mm of content and 2 mm of margin at 203 dpi.
+    h.state_mut().ui.show_preview = true;
+    h.run();
+    let rows = h.state().raster().expect("a raster").size[1];
+    assert_eq!(rows, 96, "12 mm at 203 dpi");
+    assert_eq!(h.state().session.doc(None).unwrap().label.height_mm, 30.0);
+
+    h.state_mut()
+        .run("doc.set_label", json!({"fit_length": false}));
+    h.run();
+    assert!(fit(&h).is_none());
+    assert_eq!(h.state().raster().expect("a raster").size[1], 240);
+}

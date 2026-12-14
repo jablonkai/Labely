@@ -115,13 +115,16 @@ class Engine(dataDir: String, ble: NativeBle?) : AutoCloseable {
 
     /**
      * The print raster of the document with data record [record] (1-based) filled in, and with
-     * [variables] in place of the document's values, as a print with them comes out.
+     * [variables] in place of the document's values, as a print with them comes out. Without
+     * [fitted], a label whose length follows its content is drawn at the length of the design,
+     * as the canvas lays it out.
      */
-    suspend fun preview(dpi: Int, docId: String, record: Int?, variables: Map<String, String> = emptyMap()): ImageBitmap {
+    suspend fun preview(dpi: Int, docId: String, record: Int?, variables: Map<String, String> = emptyMap(), fitted: Boolean = true): ImageBitmap {
         val b64 = call(
             "render.preview",
             "doc_id" to docId, "dpi" to dpi, "record" to record,
             "variables" to variables.takeIf { it.isNotEmpty() }?.let { JSONObject(it) },
+            "fit_length" to false.takeIf { !fitted },
         ).getString("png_base64")
         return withContext(dispatcher) {
             val png = Base64.getDecoder().decode(b64)

@@ -1238,6 +1238,48 @@ fn every_stream_model_prints_on_the_simulator() {
     }
 }
 
+/// Labels fitted to their content (ADR-0050) come as pages of different lengths in one job
+/// on continuous media: every stream language sends each page with its own row count.
+#[test]
+fn continuous_pages_reach_the_printer_at_their_own_length() {
+    let registry = Registry::builtin();
+    let models: Vec<_> = registry
+        .models()
+        .iter()
+        .filter(|m| m.driver != "niimbot" && m.media.contains(&MediaType::Continuous))
+        .collect();
+    assert!(!models.is_empty());
+    for model in models {
+        let (sim, mut drv) = connect_stream(&model.id);
+        let page = |h: u32| {
+            let mut b = Bitmap1::new(96, h);
+            for y in 0..h {
+                b.set(y % 96, y, true);
+            }
+            b
+        };
+        let lengths = [96u32, 320, 40];
+        let job = PrintRequest {
+            pages: Arc::new(MemoryPages::new(
+                lengths.iter().map(|h| page(*h)).collect(),
+                PagePlanes::None,
+            )),
+            copies: 1,
+            density: model.density.default,
+            media: MediaType::Continuous,
+            cut: None,
+        };
+        drv.print(&job, &JobControl::new())
+            .unwrap_or_else(|e| panic!("{}: {e}", model.id));
+        let pages = sim.pages().unwrap_or_else(|e| panic!("{}: {e}", model.id));
+        let got: Vec<u32> = pages.iter().map(|p| p.0.height()).collect();
+        assert_eq!(got, lengths, "{}", model.id);
+        for ((sent, _), h) in pages.iter().zip(lengths) {
+            assert_eq!(sent, &prepare_for_head(&page(h), model), "{}", model.id);
+        }
+    }
+}
+
 /// Issue #89 for the stream languages: the `left` label printers get the page unturned.
 #[test]
 fn left_stream_model_page_reaches_the_printer_unturned() {

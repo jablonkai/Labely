@@ -63,6 +63,7 @@ noun agrees.
 | canvas | tela | engine | mecanismo |
 | agent / assistant | agente / assistente | settings | Configurações |
 | check (label) / finding | verificação / ocorrência | width / height (short) | L / A |
+| margin (blank space) | margem | length (of a label) | comprimento |
 
 Product names, units and codes (Labely, QR, EAN, BLE, RFID, PDF, CSV, MCP, mm, dpi, pt) stay
 as they are, and so do `Bluetooth`, `Wi-Fi`, `firmware`, `hardware`, `status` and `patch

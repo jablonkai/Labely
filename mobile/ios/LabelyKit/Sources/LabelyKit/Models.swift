@@ -42,6 +42,31 @@ public struct LabelInfo: Sendable, Equatable {
     public let printerModel: String?
     public let density: Int?
     public var cornerRadiusMm = 0.0
+    /// The length follows the content on continuous paper (`fit_length`); nil when it is fixed.
+    public var fit: FitLength?
+
+    /// Whether each label is printed as long as its content: the fit is set and the paper is
+    /// continuous.
+    public var fitsLength: Bool { fit != nil && media == "continuous" }
+}
+
+/// How a continuous label follows its content: between `minMm` and `maxMm`, `marginMm` after
+/// the last printed dot.
+public struct FitLength: Sendable, Equatable {
+    public let minMm: Double
+    public let maxMm: Double
+    public let marginMm: Double
+
+    public init(minMm: Double, maxMm: Double, marginMm: Double) {
+        self.minMm = minMm
+        self.maxMm = maxMm
+        self.marginMm = marginMm
+    }
+
+    static func from(_ j: JSON?) -> FitLength? {
+        guard let j, let min = j["min_mm"]?.double, let max = j["max_mm"]?.double else { return nil }
+        return FitLength(minMm: min, maxMm: max, marginMm: j["margin_mm"]?.double ?? 0)
+    }
 }
 
 /// One element of the document, with the raw JSON for kind-specific properties.
@@ -133,7 +158,8 @@ public struct Doc: Sendable, Equatable {
                 media: l["media"]?.string ?? "gap",
                 printerModel: model?.isEmpty == false ? model : nil,
                 density: l["density"]?.int,
-                cornerRadiusMm: l["corner_radius_mm"]?.double ?? 0
+                cornerRadiusMm: l["corner_radius_mm"]?.double ?? 0,
+                fit: FitLength.from(l["fit_length"])
             ),
             elements: (page?["elements"]?.objects ?? []).compactMap(Element.from),
             variables: variables,

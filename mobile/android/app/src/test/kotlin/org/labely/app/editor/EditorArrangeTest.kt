@@ -221,6 +221,30 @@ class EditorArrangeTest {
         assertTrue(app.modelIds.isNotEmpty())
     }
 
+    /** Issue #214: the label settings fit the length to the content on continuous paper. */
+    @Test
+    fun labelLengthFollowsTheContentOnContinuousPaper() {
+        val ed = editor()
+        assertEquals(null, ed.doc!!.label.fit)
+        onMain { ed.setLabelProps("media" to "continuous", "fit_length" to true).join() }
+        assertEquals(org.labely.app.engine.FitLength(10.0, 300.0, 2.0), ed.doc!!.label.fit)
+        onMain { ed.setLabelProps("fit_max_mm" to 120.0).join() }
+        onMain { ed.setLabelProps("fit_margin_mm" to 0.0).join() }
+        assertEquals(org.labely.app.engine.FitLength(10.0, 120.0, 0.0), ed.doc!!.label.fit)
+        // The design keeps its length; only what is printed follows the content. The canvas
+        // draws the design, the print sheet the label at its own length.
+        assertEquals(30.0, ed.doc!!.label.heightMm, 1e-6)
+        assertTrue(ed.doc!!.label.fitsLength && ed.preview != null && ed.printed != null)
+        // Gap paper keeps the setting and ignores it.
+        onMain { ed.setLabelProps("media" to "gap").join() }
+        assertTrue(ed.doc!!.label.fit != null && !ed.doc!!.label.fitsLength && ed.printed == null)
+        onMain { ed.setLabelProps("media" to "continuous").join() }
+        assertTrue(ed.printed != null)
+        onMain { ed.setLabelProps("fit_length" to false).join() }
+        assertEquals(null, ed.doc!!.label.fit)
+        assertEquals(null, ed.printed)
+    }
+
     @Test
     fun tableCellsRowsAndColumnsAreEdited() {
         val ed = editor()

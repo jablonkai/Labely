@@ -53,8 +53,12 @@ public final class EditorState: Identifiable {
     public nonisolated var id: String { docId }
 
     public private(set) var doc: Doc?
-    /// The print raster of the previewed record.
+    /// The print raster of the previewed record, at the length of the design: the canvas lays
+    /// the elements out on it.
     public internal(set) var preview: CGImage?
+    /// The label as it is printed when its length follows the content (`fit_length`): the
+    /// print sheet shows it. Nil when the length is fixed; `preview` is then what is printed.
+    public internal(set) var printed: CGImage?
     /// The attached data source, if any (`EditorData.swift`).
     public internal(set) var data: DataInfo?
     /// The previewed record, 1-based.
@@ -116,7 +120,7 @@ public final class EditorState: Identifiable {
     func refresh() async throws {
         let d = try Doc.from(try await engine.call("doc.get", ["doc_id": JSON(docId)]))
         try await refreshData()
-        preview = try await render()
+        show(try await rasters(d.label))
         doc = d
         let kept = selection.filter { id in d.elements.contains { $0.id == id } }
         if kept != selection { selection = kept }
@@ -125,16 +129,26 @@ public final class EditorState: Identifiable {
 
     /// The print raster: of the previewed record when data is attached, else of the label.
     /// With the print sheet's `answers`, the raster a print with them gives.
-    func render() async throws -> CGImage {
+    func render(fitted: Bool = false) async throws -> CGImage {
         let hasData = (data?.rowCount ?? 0) > 0
         let variables = jobVariables
-        if !variables.isEmpty {
-            return try await engine.preview(dpi: Self.previewDpi, docId: docId, record: hasData ? record : nil, variables: variables)
-        }
-        if hasData {
-            return try await engine.preview(dpi: Self.previewDpi, docId: docId, record: record)
+        if !variables.isEmpty || hasData || fitted {
+            return try await engine.preview(dpi: Self.previewDpi, docId: docId, record: hasData ? record : nil, variables: variables, fitted: fitted)
         }
         return try await engine.render(dpi: Self.previewDpi, docId: docId)
+    }
+
+    /// The raster of the design for `preview`, and the one for `printed` when the length of
+    /// `label` follows its content.
+    func rasters(_ label: LabelInfo?) async throws -> (design: CGImage, printed: CGImage?) {
+        let design = try await render()
+        guard label?.fitsLength == true else { return (design, nil) }
+        return (design, try await render(fitted: true))
+    }
+
+    func show(_ rasters: (design: CGImage, printed: CGImage?)) {
+        preview = rasters.design
+        printed = rasters.printed
     }
 
     // MARK: - Variables asked at print time
@@ -166,8 +180,8 @@ public final class EditorState: Identifiable {
         let shown = answers
         let task = Task {
             await app.report {
-                let image = try await render()
-                if answers == shown { preview = image }
+                let images = try await rasters(doc?.label)
+                if answers == shown { show(images) }
             }
         }
         answerTask = task

@@ -93,6 +93,26 @@ files. Check a record with `data.preview_record {"record": 2}` or `render.previe
 
 The serial is the label's position in the job, so `records: "5-9"` numbers them from `start`.
 
+### Tape labels as long as their text
+
+A 12 mm continuous tape with one line of text along the feed. Each label ends 3 mm after its
+text, between 15 and 150 mm (ADR-0050):
+
+```json
+{"steps": [
+  {"id": "doc.new", "params": {"width_mm": 12, "height_mm": 60, "media": "continuous"}},
+  {"id": "doc.set_label", "params": {"fit_length": true, "fit_min_mm": 15, "fit_max_mm": 150,
+    "fit_margin_mm": 3}},
+  {"id": "data.attach_csv", "params": {"text": "name\nRouter\nPatch panel B rack 4\n"}},
+  {"id": "element.add_text", "params": {"x_mm": -64, "y_mm": 69, "width_mm": 140, "height_mm": 8,
+    "rotation_deg": 90, "text": "{{name}}", "font_size_pt": 16}}
+]}
+```
+
+The box is 140 mm long so the longest name fits; turned 90° about its centre it runs from 3 to
+143 mm along the tape. `render.preview {"record": 1}` and `{"record": 2}` return rasters of
+different `height_dots`, and `print.submit {}` feeds each label at its own length.
+
 ## Best-before label with a date offset
 
 ```json

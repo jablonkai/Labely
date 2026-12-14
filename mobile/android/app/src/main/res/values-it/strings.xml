@@ -172,6 +172,11 @@
     <string name="width">Larghezza</string>
     <string name="height">Altezza</string>
     <string name="paper_type">Tipo di carta</string>
+    <string name="label_fit_length">Adatta la lunghezza al contenuto</string>
+    <string name="label_fit_length_sub">Ogni etichetta è lunga quanto il suo contenuto</string>
+    <string name="label_fit_min">Etichetta più corta</string>
+    <string name="label_fit_max">Etichetta più lunga</string>
+    <string name="label_fit_margin">Margine dopo il contenuto</string>
     <string name="orientation">Orientamento</string>
     <string name="landscape">Orizzontale</string>
     <string name="portrait">Verticale</string>

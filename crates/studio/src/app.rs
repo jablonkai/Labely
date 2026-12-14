@@ -410,6 +410,8 @@ pub struct Raster {
     pub dpi: u32,
     /// Binding values it was rendered with.
     pub values: std::collections::BTreeMap<String, String>,
+    /// Rendered at the length fitted to the content (ADR-0050), as it is printed.
+    pub fitted: bool,
     pub texture: egui::TextureHandle,
     pub size: [usize; 2],
 }

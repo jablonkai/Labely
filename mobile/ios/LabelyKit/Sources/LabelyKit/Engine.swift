@@ -89,10 +89,13 @@ public final class Engine: Sendable {
 
     /// The 1-bit print raster of page 0 with the bindings filled from `record` (1-based), and
     /// with `variables` in place of the document's values, as a print with them comes out.
-    public func preview(dpi: Int, docId: String, record: Int?, variables: [String: String] = [:]) async throws -> CGImage {
+    /// Without `fitted`, a label whose length follows its content is drawn at the length of
+    /// the design, as the canvas lays it out.
+    public func preview(dpi: Int, docId: String, record: Int?, variables: [String: String] = [:], fitted: Bool = true) async throws -> CGImage {
         let r = try await call("render.preview", [
             "doc_id": JSON(docId), "dpi": JSON(dpi), "record": JSON(record),
             "variables": variables.isEmpty ? nil : .object(variables.mapValues { JSON($0) }),
+            "fit_length": fitted ? nil : false,
         ])
         guard let png = r["png_base64"]?.string.flatMap({ Data(base64Encoded: $0) }) else {
             throw CommandFailure(code: "internal", message: "render.preview returned no image", hint: nil)

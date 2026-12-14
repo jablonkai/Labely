@@ -798,7 +798,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Write one label as a 1-bit PNG: the exact print raster at `dpi` (default: the model's, else 203), for `page` and data `record` (1-based, default 1). `variables` gives variable values for this export only.",
+      "description": "Write one label as a 1-bit PNG: the exact print raster at `dpi` (default: the model's, else 203), for `page` and data `record` (1-based, default 1). `variables` gives variable values for this export only. A label with fit_length (doc.set_label) is exported at its fitted length.",
       "id": "export.png",
       "journal": false,
       "kind": "edit",
@@ -904,7 +904,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Write labels to a PDF, one page per label sized to the label in mm, each the exact 1-bit print raster at `dpi`. With data: one label per record (`records` like `1,3,5-7`, default all); without: `count` labels (default 1) with serials advancing. `variables` gives variable values for this export only.",
+      "description": "Write labels to a PDF, one page per label sized to the label in mm, each the exact 1-bit print raster at `dpi`. With data: one label per record (`records` like `1,3,5-7`, default all); without: `count` labels (default 1) with serials advancing. `variables` gives variable values for this export only. With fit_length (doc.set_label) every page is as long as its own label.",
       "id": "export.pdf",
       "journal": false,
       "kind": "edit",
@@ -1496,6 +1496,37 @@ expression: r
                     "minimum": 0,
                     "type": [
                       "integer",
+                      "null"
+                    ]
+                  },
+                  "fit_length": {
+                    "additionalProperties": false,
+                    "description": "Fit the length to the content of each label on `continuous` media (ADR-0050);\n`height_mm` is then the length of the design only. Ignored on other media.",
+                    "properties": {
+                      "margin_mm": {
+                        "default": 0.0,
+                        "description": "Blank feed after the last printed dot, mm.",
+                        "format": "double",
+                        "type": "number"
+                      },
+                      "max_mm": {
+                        "description": "Longest label, mm; content after it is cut off.",
+                        "format": "double",
+                        "type": "number"
+                      },
+                      "min_mm": {
+                        "description": "Shortest label, mm.",
+                        "format": "double",
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "min_mm",
+                      "max_mm",
+                      "margin_mm"
+                    ],
+                    "type": [
+                      "object",
                       "null"
                     ]
                   },
@@ -2545,7 +2576,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Change label stock settings; only the given fields change. Sizes in mm. printer_model \"\" and density 0 clear those fields.",
+      "description": "Change label stock settings; only the given fields change. Sizes in mm. printer_model \"\" and density 0 clear those fields. fit_length: true makes a `continuous` label as long as its content, per record: it ends fit_margin_mm (default 2) after the last printed dot, between fit_min_mm (default 10) and fit_max_mm (default 300). Preview, export and print use the fitted length; height_mm stays the length of the design.",
       "id": "doc.set_label",
       "journal": true,
       "kind": "edit",
@@ -2570,6 +2601,37 @@ expression: r
                 "minimum": 0,
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "fit_length": {
+                "additionalProperties": false,
+                "description": "Fit the length to the content of each label on `continuous` media (ADR-0050);\n`height_mm` is then the length of the design only. Ignored on other media.",
+                "properties": {
+                  "margin_mm": {
+                    "default": 0.0,
+                    "description": "Blank feed after the last printed dot, mm.",
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "max_mm": {
+                    "description": "Longest label, mm; content after it is cut off.",
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "min_mm": {
+                    "description": "Shortest label, mm.",
+                    "format": "double",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "min_mm",
+                  "max_mm",
+                  "margin_mm"
+                ],
+                "type": [
+                  "object",
                   "null"
                 ]
               },
@@ -2644,6 +2706,41 @@ expression: r
             "default": null,
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "fit_length": {
+            "default": null,
+            "description": "Fit the length to the content of each label: true switches it on, false off. Only\nfor `continuous` media. The label then ends `fit_margin_mm` after its last printed\ndot, per record, and `height_mm` is the length of the design only.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "fit_margin_mm": {
+            "default": null,
+            "description": "Blank feed after the last printed dot of a fitted label, mm (default 2).",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fit_max_mm": {
+            "default": null,
+            "description": "Longest fitted label, mm (default 300); content after it is cut off.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fit_min_mm": {
+            "default": null,
+            "description": "Shortest fitted label, mm (default 10).",
+            "format": "double",
+            "type": [
+              "number",
               "null"
             ]
           },
@@ -2728,6 +2825,37 @@ expression: r
                 "minimum": 0,
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "fit_length": {
+                "additionalProperties": false,
+                "description": "Fit the length to the content of each label on `continuous` media (ADR-0050);\n`height_mm` is then the length of the design only. Ignored on other media.",
+                "properties": {
+                  "margin_mm": {
+                    "default": 0.0,
+                    "description": "Blank feed after the last printed dot, mm.",
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "max_mm": {
+                    "description": "Longest label, mm; content after it is cut off.",
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "min_mm": {
+                    "description": "Shortest label, mm.",
+                    "format": "double",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "min_mm",
+                  "max_mm",
+                  "margin_mm"
+                ],
+                "type": [
+                  "object",
                   "null"
                 ]
               },
@@ -2976,6 +3104,37 @@ expression: r
                 "minimum": 0,
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "fit_length": {
+                "additionalProperties": false,
+                "description": "Fit the length to the content of each label on `continuous` media (ADR-0050);\n`height_mm` is then the length of the design only. Ignored on other media.",
+                "properties": {
+                  "margin_mm": {
+                    "default": 0.0,
+                    "description": "Blank feed after the last printed dot, mm.",
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "max_mm": {
+                    "description": "Longest label, mm; content after it is cut off.",
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "min_mm": {
+                    "description": "Shortest label, mm.",
+                    "format": "double",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "min_mm",
+                  "max_mm",
+                  "margin_mm"
+                ],
+                "type": [
+                  "object",
                   "null"
                 ]
               },
@@ -3322,7 +3481,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Find print problems. Rules: out_of_bounds, in_margin (with margin_mm), outside_printable, label_too_wide, dpi_mismatch, density_out_of_range, paper_mismatch (the printer's RFID paper: size when the barcode is linked in the paper library, else media), binding_missing, binding_empty, nothing_drawn (rect or ellipse without stroke and fill), render_failed, text_overflow, text_shrunk (< 5 pt is a warning), encode_failed, module_too_narrow (< 2 dots), quiet_zone, code_unreadable (render, decode, compare), bad_asset, font_fallback, low_contrast. Returns {ok, dpi, issues:[{rule, severity, element_id?, message, hint}]}; ok is false when any issue has severity error.",
+      "description": "Find print problems. Rules: out_of_bounds, in_margin (with margin_mm), outside_printable, label_too_wide, dpi_mismatch, density_out_of_range, paper_mismatch (the printer's RFID paper: size when the barcode is linked in the paper library, else media), binding_missing, binding_empty, nothing_drawn (rect or ellipse without stroke and fill), render_failed, text_overflow, text_shrunk (< 5 pt is a warning), encode_failed, module_too_narrow (< 2 dots), quiet_zone, code_unreadable (render, decode, compare), bad_asset, font_fallback, low_contrast, length_cut (a label with fit_length needs more than fit_max_mm). Returns {ok, dpi, issues:[{rule, severity, element_id?, message, hint}]}; ok is false when any issue has severity error.",
       "id": "doc.check",
       "journal": false,
       "kind": "query",
@@ -12908,7 +13067,7 @@ expression: r
       "undoable": true
     },
     {
-      "description": "Render a page to the exact 1-bit print raster and return it as base64 PNG with its size in dots. dpi defaults to the label's printer model (else 203). Bindings are filled from `record` (1-based, default 1), serials and variables; `variables` gives variable values for this preview only.",
+      "description": "Render a page to the exact 1-bit print raster and return it as base64 PNG with its size in dots. dpi defaults to the label's printer model (else 203). Bindings are filled from `record` (1-based, default 1), serials and variables; `variables` gives variable values for this preview only. A label with fit_length (doc.set_label) comes at the length fitted to that record (see height_dots), or at the length of the design with fit_length: false.",
       "id": "render.preview",
       "journal": false,
       "kind": "query",
@@ -12964,6 +13123,14 @@ expression: r
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "fit_length": {
+            "default": null,
+            "description": "For a label whose length follows its content (`fit_length` in `doc.set_label`): true\n(default) renders it at the fitted length, as it is printed; false at `height_mm`,\nthe length of the design, as an editor lays it out.",
+            "type": [
+              "boolean",
               "null"
             ]
           },
@@ -14207,7 +14374,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Render and print at the connected model's dpi: one label per data record (`records` like `1,3,5-7`, default all) or `count` labels without data, with bindings and serials filled in. copies 1–999 (default 1) or per record from `copies_column`; density defaults to the label's, else the model's. Jobs go through the print queue; by default the command waits until the job has printed, `wait: false` returns {job_id} at once. offset_x_mm/offset_y_mm (±10) move the print, mirror flips it for transparent media, rotate_180 turns it for the other output direction. grayscale prints 16 gray levels instead of dithered dots, on models with `gray`. cut picks the cut after each label from the model's `cut` list. Elements whose color is red print red on models with `red` and black on the others. `variables` gives variable values for this job only, without changing the document. Run doc.check first.",
+      "description": "Render and print at the connected model's dpi: one label per data record (`records` like `1,3,5-7`, default all) or `count` labels without data, with bindings and serials filled in. copies 1–999 (default 1) or per record from `copies_column`; density defaults to the label's, else the model's. Jobs go through the print queue; by default the command waits until the job has printed, `wait: false` returns {job_id} at once. offset_x_mm/offset_y_mm (±10) move the print, mirror flips it for transparent media, rotate_180 turns it for the other output direction. grayscale prints 16 gray levels instead of dithered dots, on models with `gray`. cut picks the cut after each label from the model's `cut` list. Elements whose color is red print red on models with `red` and black on the others. `variables` gives variable values for this job only, without changing the document. A label with fit_length (doc.set_label) is fed at the length fitted to each record. Run doc.check first.",
       "id": "print.submit",
       "journal": false,
       "kind": "device",

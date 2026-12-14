@@ -54,6 +54,7 @@ a count (no selector), keep it plain and use the plural noun.
 | font | fuente | border (element) | marco |
 | delete / remove / clear | eliminar / quitar / borrar | spreadsheet / sheet | hoja de cálculo / hoja |
 | agent / assistant | agente / asistente | lid / battery | tapa / batería |
+| margin (blank space) | margen | length (of a label) | longitud |
 
 Product names, units and codes (Labely, Bluetooth, Wi-Fi, QR, EAN, BLE, RFID, PDF, PNG, CSV,
 MCP, USB, mm, dpi, pt) stay as they are, and so do keyboard shortcuts and command ids.

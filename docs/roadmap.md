@@ -169,6 +169,9 @@ Ideas parked until everything above is done.
   - Mobile BLE link for Phomemo and Marklife, the USB printer class and the Marklife P50.
     The model picker for `usb:` and `tcp:` is in code; no such printer was here to try it.
   - C1 tube printing, speed and print mode.
+  - The length fitted to the content on continuous media (ADR-0050, #214) is in code and has
+    run on the simulators only: no continuous-roll printer (ESC/POS, TSPL, Phomemo) was here.
+    Open: that each printer feeds exactly the rows it gets, and the shortest label it takes.
 
 - **Mobile parity.** Done in code on Android and iOS (ADR-0042): data merge, the barcode
   screen, export, printer settings, pinch zoom, resize handles and images. Nothing ran on a

@@ -171,6 +171,11 @@
     <string name="width">Breite</string>
     <string name="height">Höhe</string>
     <string name="paper_type">Papiertyp</string>
+    <string name="label_fit_length">Länge an Inhalt anpassen</string>
+    <string name="label_fit_length_sub">Jedes Etikett wird so lang wie sein Inhalt</string>
+    <string name="label_fit_min">Kürzestes Etikett</string>
+    <string name="label_fit_max">Längstes Etikett</string>
+    <string name="label_fit_margin">Rand nach dem Inhalt</string>
     <string name="orientation">Ausrichtung</string>
     <string name="landscape">Querformat</string>
     <string name="portrait">Hochformat</string>

@@ -11,6 +11,7 @@ pub mod datetime;
 pub mod document;
 pub mod envelope;
 pub mod file;
+pub mod fit;
 pub mod jobs;
 pub mod paper;
 pub mod pdf;

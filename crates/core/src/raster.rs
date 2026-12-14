@@ -74,6 +74,23 @@ impl Bitmap1 {
         }
     }
 
+    /// The last row with a black dot; `None` for an all-white bitmap.
+    pub fn last_black_row(&self) -> Option<u32> {
+        if self.stride == 0 {
+            return None;
+        }
+        let byte = self.data.iter().rposition(|b| *b != 0)?;
+        u32::try_from(byte / self.stride).ok()
+    }
+
+    /// The first `height` rows; rows past the end are white.
+    #[must_use]
+    pub fn with_height(mut self, height: u32) -> Self {
+        self.data.resize(self.stride * height as usize, 0);
+        self.height = height;
+        self
+    }
+
     /// Number of black dots.
     pub fn count_black(&self) -> u64 {
         self.data.iter().map(|b| u64::from(b.count_ones())).sum()
@@ -304,6 +321,21 @@ mod tests {
         assert_eq!((r.width(), r.height()), (2, 3));
         assert!(r.get(1, 2));
         assert_eq!(r.count_black(), 1);
+    }
+
+    #[test]
+    fn last_row_and_height() {
+        let mut b = Bitmap1::new(10, 6);
+        assert_eq!(b.last_black_row(), None);
+        b.set(9, 1, true);
+        b.set(0, 3, true);
+        assert_eq!(b.last_black_row(), Some(3));
+        let short = b.clone().with_height(2);
+        assert_eq!((short.height(), short.count_black()), (2, 1));
+        assert_eq!(short.last_black_row(), Some(1));
+        let long = b.with_height(9);
+        assert_eq!((long.height(), long.count_black()), (9, 2));
+        assert!(long.get(0, 3) && !long.get(0, 8));
     }
 
     #[test]

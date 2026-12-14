@@ -264,7 +264,11 @@ struct PrintSheet: View {
     /// The preview; with data, the arrows step through the records.
     private func preview(_ doc: Doc, _ rows: Int) -> some View {
         VStack(spacing: 10) {
-            LabelImage(image: ed.preview, widthMm: doc.label.widthMm, heightMm: doc.label.heightMm)
+            // A label as long as its content is shown as it is printed, at its own length.
+            LabelImage(
+                image: ed.printed ?? ed.preview, widthMm: doc.label.widthMm,
+                heightMm: ed.printed.map { doc.label.widthMm * Double($0.height) / Double(max($0.width, 1)) } ?? doc.label.heightMm
+            )
                 .containerRelativeFrame(.horizontal) { w, _ in w * 0.6 }
                 .scaleEffect(x: mirror ? -1 : 1, y: 1)
                 .rotationEffect(.degrees(rotate180 ? 180 : 0))

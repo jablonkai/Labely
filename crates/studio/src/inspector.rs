@@ -716,6 +716,42 @@ pub fn label_tab(app: &mut LabelyApp, ui: &mut Ui, doc: &Document) {
     if pick != media {
         edits.push(("media".into(), json!(pick)));
     }
+    // A continuous roll has no label edge, so the length can follow the content (ADR-0050).
+    if doc.label.media == labely_core::document::MediaType::Continuous {
+        let fit = doc.label.fit_length;
+        let mut on = fit.is_some();
+        let row = ui.scope(|ui| switch_row(ui, &app.i18n.t("prop-fit-length"), &mut on));
+        row.response
+            .on_hover_text(app.i18n.t("prop-fit-length-hint"));
+        if row.inner {
+            edits.push(("fit_length".into(), json!(on)));
+        }
+        if let Some(fit) = fit {
+            for (param, key, v) in [
+                ("fit_min_mm", "prop-fit-min", fit.min_mm),
+                ("fit_max_mm", "prop-fit-max", fit.max_mm),
+                ("fit_margin_mm", "prop-fit-margin", fit.margin_mm),
+            ] {
+                let mut v = v;
+                let changed = ui
+                    .horizontal(|ui| {
+                        let lbl = ui
+                            .label(RichText::new(app.i18n.t(key)).color(theme::pal().text2))
+                            .id;
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            field(ui, "", &mut v, Some(units), "", 96.0)
+                                .labelled_by(lbl)
+                                .changed()
+                        })
+                        .inner
+                    })
+                    .inner;
+                if changed {
+                    edits.push((param.into(), json!(v.max(0.0))));
+                }
+            }
+        }
+    }
     label_colors(app, ui);
     divider(ui);
 

@@ -171,6 +171,11 @@
     <string name="width">Szélesség</string>
     <string name="height">Magasság</string>
     <string name="paper_type">Papírtípus</string>
+    <string name="label_fit_length">Hossz igazítása a tartalomhoz</string>
+    <string name="label_fit_length_sub">Minden címke olyan hosszú, mint a tartalma</string>
+    <string name="label_fit_min">Legrövidebb címke</string>
+    <string name="label_fit_max">Leghosszabb címke</string>
+    <string name="label_fit_margin">Margó a tartalom után</string>
     <string name="orientation">Tájolás</string>
     <string name="landscape">Fekvő</string>
     <string name="portrait">Álló</string>

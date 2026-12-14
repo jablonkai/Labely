@@ -38,7 +38,7 @@ Hints:
 | `doc.list` | query | → docs (doc_id, name, path, dirty, active) in open order |
 | `doc.activate` | edit | doc_id (not undoable) |
 | `doc.get` | query | doc_id |
-| `doc.set_label` | edit | name, width_mm, height_mm, corner_radius_mm, media, printer_model, density |
+| `doc.set_label` | edit | name, width_mm, height_mm, corner_radius_mm, media, printer_model, density, fit_length (continuous media: the length follows the content), fit_min_mm, fit_max_mm, fit_margin_mm |
 | `doc.rotate_label` | edit | direction (cw/ccw), rotate_content (default true) |
 | `doc.check` | query | dpi, margin_mm, address, doc_id |
 | `paper.list` | query | query (id, name, `50x30`, barcode), model, media, custom → papers [{id, name, width_mm, height_mm, corner_radius_mm, media, custom, barcodes}] |
@@ -97,7 +97,7 @@ Hints:
 | `data.find_record` | query | value (trimmed, exact), column (default: any) → first record (1-based), matches |
 | `data.set_serial` | edit | name (default `serial`), start, step, digits, prefix, suffix |
 | `data.remove_serial` | edit | name |
-| `render.preview` | query | dpi, page, record, variables (values for this preview only) |
+| `render.preview` | query | dpi, page, record, variables (values for this preview only), fit_length (false: a fitted label at the length of its design) |
 | `device.scan` | device | timeout_ms |
 | `device.list` | device | |
 | `device.models` | device | |
@@ -234,11 +234,32 @@ table out of every label on which all its bindings are empty (after `default`). 
 caption such as `Tel: {{phone}}` or for a barcode of an optional column. An element without
 bindings is never hidden by it.
 
+## Length fitted to the content
+
+On `continuous` media `doc.set_label {fit_length: true}` makes every label as long as its
+content (ADR-0050): it ends `fit_margin_mm` (default 2) after its last printed dot, and is
+never shorter than `fit_min_mm` (default 10) or longer than `fit_max_mm` (default 300).
+`fit_length: false` switches it off. On other media it is refused, and a file that has it is
+printed at its fixed length.
+
+- The length is measured per label on the print raster, so data records, serials, job
+  `variables`, `hide_when_empty` and `skipline` change it. `render.preview {record}` and
+  `export.png` return the fitted raster (see `height_dots`), `export.pdf` sizes each page to
+  its label, and `print.submit` feeds each label at its own length.
+- `height_mm` stays the length of the design and is what the editors draw
+  (`render.preview {fit_length: false}`). Elements may lie past it, up to `fit_max_mm`.
+- Text is drawn inside its box. For a line of text along the tape, turn the box
+  (`rotation_deg: 90`), make it as long as the longest text and leave the text start-aligned:
+  the label ends after the text.
+- A frame or a filled shape counts as content for its whole height.
+- `doc.check` reports `length_cut` when the first label needs more than `fit_max_mm`.
+- Not tried on a continuous-roll printer yet; it runs on the simulators.
+
 ## `doc.check` rules
 
 | Rule | Severity | Meaning |
 |---|---|---|
-| `out_of_bounds` | warning | The element extends outside the label. |
+| `out_of_bounds` | warning | The element extends outside the label. With `fit_length`, the label's end is `fit_max_mm`. |
 | `in_margin` | warning | The element is inside `margin_mm` of the edge. Checked only when `margin_mm` is given. |
 | `outside_printable` | warning | The element is outside the model's printable head width. |
 | `label_too_wide` | error | The label is wider than the model's print width. |
@@ -260,5 +281,6 @@ bindings is never hidden by it.
 | `bad_asset` | error | The image is missing or undecodable, the icon is unknown, or the table is inconsistent. |
 | `font_fallback` | info | The requested font is unavailable. |
 | `low_contrast` | warning | The dithered image is under 2 % or over 98 % black. |
+| `length_cut` | warning | A label with `fit_length` needs more than `fit_max_mm` for its first record: it is cut off there. |
 
 Paper size is not compared yet, because that needs the label paper database (Phase 3).

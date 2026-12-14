@@ -253,6 +253,51 @@ pub struct LabelSpec {
     /// Preferred density; the model default is used when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub density: Option<u8>,
+    /// Fit the length to the content of each label on `continuous` media (ADR-0050);
+    /// `height_mm` is then the length of the design only. Ignored on other media.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit_length: Option<FitLength>,
+}
+
+/// How the length of a continuous label follows its content: the label ends `margin_mm`
+/// after the last printed dot, and is never shorter than `min_mm` or longer than `max_mm`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FitLength {
+    /// Shortest label, mm.
+    pub min_mm: f64,
+    /// Longest label, mm; content after it is cut off.
+    pub max_mm: f64,
+    /// Blank feed after the last printed dot, mm.
+    #[serde(default)]
+    pub margin_mm: f64,
+}
+
+impl FitLength {
+    /// `min_mm` of a fit that is switched on without one.
+    pub const DEFAULT_MIN_MM: f64 = 10.0;
+    /// `max_mm` of a fit that is switched on without one.
+    pub const DEFAULT_MAX_MM: f64 = 300.0;
+    /// `margin_mm` of a fit that is switched on without one.
+    pub const DEFAULT_MARGIN_MM: f64 = 2.0;
+}
+
+impl Default for FitLength {
+    fn default() -> Self {
+        Self {
+            min_mm: Self::DEFAULT_MIN_MM,
+            max_mm: Self::DEFAULT_MAX_MM,
+            margin_mm: Self::DEFAULT_MARGIN_MM,
+        }
+    }
+}
+
+impl LabelSpec {
+    /// The length fit in force: set, and the media is continuous.
+    pub fn active_fit(&self) -> Option<FitLength> {
+        self.fit_length
+            .filter(|_| self.media == MediaType::Continuous)
+    }
 }
 
 impl Default for LabelSpec {
@@ -264,6 +309,7 @@ impl Default for LabelSpec {
             media: MediaType::Gap,
             printer_model: None,
             density: None,
+            fit_length: None,
         }
     }
 }
