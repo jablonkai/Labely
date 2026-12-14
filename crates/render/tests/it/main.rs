@@ -48,6 +48,7 @@ impl Doc {
             rotation_deg: rot,
             locked: false,
             hidden: false,
+            hide_when_empty: false,
             flip_h: false,
             flip_v: false,
             color: Default::default(),
@@ -1642,4 +1643,101 @@ fn red_plane_follows_z_order() {
         assert_eq!(out.bitmap.get(at(x), y), ink, "ink at {x} mm");
         assert_eq!(r.get(at(x), y), is_red, "red at {x} mm");
     }
+}
+
+#[test]
+fn binding_modifiers_render_like_the_text_they_give() {
+    let draw = |s: &str, line2: &str| {
+        let mut d = Doc::new(40.0, 20.0);
+        d.add(1.0, 1.0, 38.0, 18.0, 0.0, ElementKind::Text(text(s, 10.0)));
+        let mut opts = RenderOptions::at_dpi(203);
+        opts.values.insert("name".into(), "Ada".into());
+        opts.values.insert("line2".into(), line2.into());
+        opts.values.insert("qty".into(), "7".into());
+        LabelRenderer::new()
+            .render(&d.doc, &opts)
+            .expect("render")
+            .bitmap
+    };
+    // `skipline` drops the empty line, so the last line moves up.
+    assert_eq!(
+        draw("{{name|upper}}\n{{line2|skipline}}\n{{qty:03}}", ""),
+        draw("ADA\n007", "")
+    );
+    assert_eq!(
+        draw("{{name}}\n{{line2|skipline}}\n{{qty}}", "Suite 4"),
+        draw("Ada\nSuite 4\n7", "")
+    );
+    assert_ne!(draw("{{name}}\n{{line2}}\n{{qty}}", ""), draw("Ada\n7", ""));
+    assert_eq!(draw("{{line2|default=n/a}}", " "), draw("n/a", ""));
+}
+
+#[test]
+fn skipline_keeps_the_spans_in_place() {
+    let draw = |s: &str, start: usize, end: usize| {
+        let mut d = Doc::new(40.0, 20.0);
+        let p = TextProps {
+            spans: vec![TextSpan {
+                start,
+                end,
+                bold: Some(true),
+                ..Default::default()
+            }],
+            ..text(s, 10.0)
+        };
+        d.add(1.0, 1.0, 38.0, 18.0, 0.0, ElementKind::Text(p));
+        let mut opts = RenderOptions::at_dpi(203);
+        opts.values.insert("line2".into(), String::new());
+        LabelRenderer::new()
+            .render(&d.doc, &opts)
+            .expect("render")
+            .bitmap
+    };
+    // The bold span covers "Budapest" after the dropped line, as written and as printed.
+    let written = "Ada\n{{line2|skipline}}\nBudapest";
+    let from = written.chars().count() - 8;
+    assert_eq!(draw(written, from, from + 8), draw("Ada\nBudapest", 4, 12));
+}
+
+#[test]
+fn hide_when_empty_leaves_the_element_out() {
+    let mut d = Doc::new(40.0, 20.0);
+    let code = d.add(
+        2.0,
+        2.0,
+        36.0,
+        10.0,
+        0.0,
+        barcode("{{sku}}", Symbology1d::Code128),
+    );
+    let label = d.add(
+        2.0,
+        13.0,
+        36.0,
+        6.0,
+        0.0,
+        ElementKind::Text(text("SKU {{sku}}", 10.0)),
+    );
+    let draw = |d: &Doc, sku: &str| {
+        let mut opts = RenderOptions::at_dpi(203);
+        opts.values.insert("sku".into(), sku.into());
+        LabelRenderer::new().render(&d.doc, &opts).expect("render")
+    };
+    // Without the option an empty code is an encode failure and the caption prints.
+    let out = draw(&d, "");
+    assert!(!out.issues.is_empty());
+    assert!(out.bitmap.count_black() > 0);
+    for id in [code, label] {
+        d.doc.element_mut(id).expect("el").hide_when_empty = true;
+    }
+    let out = draw(&d, " ");
+    assert!(out.issues.is_empty(), "{:?}", out.issues);
+    assert_eq!(out.bitmap.count_black(), 0);
+    // With a value both print as without the option.
+    let with = draw(&d, "A-1").bitmap;
+    for id in [code, label] {
+        d.doc.element_mut(id).expect("el").hide_when_empty = false;
+    }
+    assert_eq!(with, draw(&d, "A-1").bitmap);
+    assert!(with.count_black() > 0);
 }

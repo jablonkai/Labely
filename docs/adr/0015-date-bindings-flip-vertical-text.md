@@ -11,7 +11,8 @@ print), flip/mirror and vertical text. ADR-0008 already reserves `{{now:fmt}}` a
 - **Dates are bindings, not an element kind.** `{{now[±N unit][:strftime]}}` works in any text,
   barcode or 2D-code string, alongside column and serial bindings (ADR-0014). Units: s, m, h, d,
   w, M, y; months clamp to the month end. The default format is `%Y-%m-%d`. The studio's
-  Insert → Date and Insert → Time add a text element with a date binding.
+  Insert → Date and Insert → Time add a text element with a date binding. (ADR-0049 adds
+  modifiers after the format, e.g. `{{now:%b|upper}}`.)
 - **Clock.** Local time from `chrono` (`clock` feature) at render time, so every print shows the
   current time. The `now` variable pins the clock for previews and tests.
 - **Validation.** An invalid offset or format is left as literal text when rendering, and

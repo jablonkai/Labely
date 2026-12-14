@@ -373,6 +373,7 @@
     <string name="group">Gruppieren</string>
     <string name="grouped">gruppiert</string>
     <string name="hide">Ausblenden</string>
+    <string name="hide_when_empty">Ausblenden, wenn leer</string>
     <string name="history_clear">Löschen</string>
     <string name="history_clear_body">Alle Einträge des Druckverlaufs werden gelöscht.</string>
     <string name="history_clear_title">Verlauf löschen?</string>

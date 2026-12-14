@@ -159,6 +159,12 @@ extension EditorState {
         batch(ids.map { ("element.set_props", ["id": .int($0), "props": ["hidden": JSON(hidden)]]) })
     }
 
+    /// Leave the elements out of a label on which all their bindings are empty.
+    @discardableResult
+    public func setHideWhenEmpty(_ ids: [Int64], _ on: Bool) -> Task<Void, Never> {
+        batch(ids.map { ("element.set_props", ["id": .int($0), "props": ["hide_when_empty": JSON(on)]]) })
+    }
+
     /// Name the element; an empty name removes it.
     @discardableResult
     public func rename(_ e: Element, to name: String) -> Task<Void, Never> {

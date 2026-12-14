@@ -24,13 +24,13 @@ fn bindable(app: &LabelyApp, doc: &Document) -> bool {
 
 /// Whether any element uses `{{column}}`.
 fn is_bound(doc: &Document, column: &str) -> bool {
-    let needle = format!("{{{{{column}}}}}");
     doc.elements().any(|e| {
         serde_json::to_value(&e.kind).is_ok_and(|v| {
             ["text", "data"]
                 .iter()
                 .filter_map(|k| v.get(*k).and_then(Value::as_str))
-                .any(|s| s.contains(&needle))
+                .flat_map(labely_core::binding::tokens)
+                .any(|t| t.inner == column || labely_core::binding::key(t.inner) == column)
         })
     })
 }

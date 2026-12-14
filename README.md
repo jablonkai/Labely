@@ -12,6 +12,8 @@ server for AI agents, and Android and iOS apps.
   lines.
 - Data merge from CSV and spreadsheets (`.csv`, `.tsv`, `.xlsx`, `.xls`, `.ods`), serial
   numbers, and scan-to-print record lookup.
+- Binding modifiers for optional data: a default value, number padding and decimals, upper
+  and lower case, lines dropped when empty, and elements hidden when their data is empty.
 - Variables asked for at print time: the print dialog shows a field for each, and the value
   is used for that print only (`--var name=value` on the command line).
 - Print queue and history, multiple printers, copies (also per record, from a column),

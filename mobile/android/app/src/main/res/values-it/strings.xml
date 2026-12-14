@@ -379,6 +379,7 @@
     <string name="group">Raggruppa</string>
     <string name="grouped">raggruppato</string>
     <string name="hide">Nascondi</string>
+    <string name="hide_when_empty">Nascondi se vuoto</string>
     <string name="history_clear">Cancella</string>
     <string name="history_clear_body">Tutte le voci della cronologia di stampa verranno eliminate.</string>
     <string name="history_clear_title">Cancellare la cronologia?</string>

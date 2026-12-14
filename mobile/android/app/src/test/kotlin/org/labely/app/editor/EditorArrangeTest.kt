@@ -119,6 +119,11 @@ class EditorArrangeTest {
         onMain { ed.setHidden(listOf(a, b), true).join() }
         assertTrue(ed.el(a).hidden && ed.el(b).hidden)
         onMain { ed.setHidden(listOf(a, b), false).join() }
+        assertFalse(ed.el(a).hideWhenEmpty)
+        onMain { ed.setHideWhenEmpty(listOf(a), true).join() }
+        assertTrue(ed.el(a).hideWhenEmpty && !ed.el(b).hideWhenEmpty)
+        onMain { ed.setHideWhenEmpty(listOf(a), false).join() }
+        assertFalse(ed.el(a).hideWhenEmpty)
         onMain { ed.reorder("front", listOf(a)).join() }
         assertEquals(listOf(b, a), ed.doc!!.elements.map { it.id })
         onMain { ed.reorder("back", listOf(a)).join() }

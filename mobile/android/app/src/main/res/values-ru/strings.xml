@@ -385,6 +385,7 @@
     <string name="group">Сгруппировать</string>
     <string name="grouped">в группе</string>
     <string name="hide">Скрыть</string>
+    <string name="hide_when_empty">Скрывать, если пусто</string>
     <string name="history_clear">Очистить</string>
     <string name="history_clear_body">Все записи истории печати будут удалены.</string>
     <string name="history_clear_title">Очистить историю?</string>

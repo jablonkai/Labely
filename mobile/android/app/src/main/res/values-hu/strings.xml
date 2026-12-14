@@ -373,6 +373,7 @@
     <string name="group">Csoportosítás</string>
     <string name="grouped">csoportban</string>
     <string name="hide">Elrejtés</string>
+    <string name="hide_when_empty">Elrejtés, ha üres</string>
     <string name="history_clear">Törlés</string>
     <string name="history_clear_body">A nyomtatási előzmények minden bejegyzése törlődik.</string>
     <string name="history_clear_title">Törlöd az előzményeket?</string>

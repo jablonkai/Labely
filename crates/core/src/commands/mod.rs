@@ -49,7 +49,10 @@ pub(crate) fn job_doc(
     if variables.is_empty() {
         return Ok(doc);
     }
-    let bound = bound_names(&doc);
+    // A variable counts as used through `{{name}}` and through `{{name|upper}}` alike.
+    let mut bound = bound_names(&doc);
+    let keys: Vec<String> = bound.iter().map(|n| crate::binding::key(n)).collect();
+    bound.extend(keys);
     let mut unused = Vec::new();
     for name in variables.keys() {
         if name.trim().is_empty()
@@ -127,21 +130,25 @@ pub(crate) fn binding_values_at(
     if let (Some(d), Some(r)) = (&doc.data, row) {
         values.extend(d.record(r));
     }
-    let names = bound_names(doc);
-    if names.iter().any(|n| crate::datetime::is_date_binding(n)) {
+    // A date binding is a value under its own text, without the modifiers at its end.
+    let dates: Vec<String> = bound_names(doc)
+        .iter()
+        .map(|n| crate::binding::key(n))
+        .filter(|k| crate::datetime::is_date_binding(k))
+        .collect();
+    if !dates.is_empty() {
         let now = now.unwrap_or_else(|| crate::datetime::clock(doc));
-        for n in names {
-            if crate::datetime::is_date_binding(&n)
-                && let Ok(v) = crate::datetime::eval(&n, now)
-            {
-                values.insert(n, v);
+        for k in dates {
+            if let Ok(v) = crate::datetime::eval(&k, now) {
+                values.insert(k, v);
             }
         }
     }
     values
 }
 
-/// Every `{{name}}` used in the bindable strings (text, barcode and 2D-code data).
+/// Every `{{name}}` used in the bindable strings (text, barcode and 2D-code data), as
+/// written: with its modifiers (`qty:03|default=1`). [`crate::binding::key`] gives the name.
 pub fn bound_names(doc: &Document) -> Vec<String> {
     use crate::document::ElementKind;
     let mut out: Vec<String> = Vec::new();
@@ -152,30 +159,15 @@ pub fn bound_names(doc: &Document) -> Vec<String> {
             ElementKind::Code2d(c) => &c.data,
             ElementKind::Table(t) => {
                 for c in t.cells.iter().flatten() {
-                    collect_names(&c.text, &mut out);
+                    crate::binding::names(&c.text, &mut out);
                 }
                 continue;
             }
             _ => continue,
         };
-        collect_names(s, &mut out);
+        crate::binding::names(s, &mut out);
     }
     out
-}
-
-fn collect_names(s: &str, out: &mut Vec<String>) {
-    {
-        let mut rest = s;
-        while let Some(start) = rest.find("{{") {
-            let after = &rest[start + 2..];
-            let Some(end) = after.find("}}") else { break };
-            let name = after[..end].trim();
-            if !name.is_empty() && !out.iter().any(|n| n == name) {
-                out.push(name.to_owned());
-            }
-            rest = &after[end + 2..];
-        }
-    }
 }
 
 /// Render options for the first label: record 1 when data is attached, serials at start.
@@ -237,30 +229,15 @@ pub fn parse_records(spec: &str, count: usize) -> Result<Vec<usize>, String> {
     Ok(out)
 }
 
-/// Substitute `{{name}}` from `values`; unknown names are left as is.
+/// Substitute `{{name}}` from `values` and apply the binding modifiers (ADR-0049); unknown
+/// names are left as is.
 pub fn interpolate(text: &str, values: &BTreeMap<String, String>) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find("{{") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        match after.find("}}") {
-            Some(end) => {
-                let name = after[..end].trim();
-                match values.get(name) {
-                    Some(v) => out.push_str(v),
-                    None => out.push_str(&rest[start..start + 2 + end + 2]),
-                }
-                rest = &after[end + 2..];
-            }
-            None => {
-                out.push_str(&rest[start..]);
-                rest = "";
-            }
-        }
-    }
-    out.push_str(rest);
-    out
+    crate::binding::interpolate(text, |name| values.get(name).map(String::as_str))
+}
+
+/// Whether `e` is left out of the label that shows `values` (`hide_when_empty`).
+pub fn hidden_when_empty(e: &crate::Element, values: &BTreeMap<String, String>) -> bool {
+    crate::binding::hides_element(e, |name| values.get(name).map(String::as_str))
 }
 
 pub(crate) fn check_dpi(dpi: u32) -> Result<u32, CommandError> {

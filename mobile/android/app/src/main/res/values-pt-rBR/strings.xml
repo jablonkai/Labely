@@ -379,6 +379,7 @@
     <string name="group">Agrupar</string>
     <string name="grouped">agrupado</string>
     <string name="hide">Ocultar</string>
+    <string name="hide_when_empty">Ocultar se vazio</string>
     <string name="history_clear">Limpar</string>
     <string name="history_clear_body">Todas as entradas do histórico de impressões serão excluídas.</string>
     <string name="history_clear_title">Limpar histórico?</string>

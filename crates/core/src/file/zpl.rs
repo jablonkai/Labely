@@ -563,6 +563,7 @@ impl Zpl {
             rotation_deg: rot.rem_euclid(360.0),
             locked: false,
             hidden: false,
+            hide_when_empty: false,
             flip_h: false,
             flip_v: false,
             color: Default::default(),

@@ -81,7 +81,11 @@ impl Renderer for FakeRenderer {
             .then(|| Bitmap1::new(w as u32, h as u32));
         let mut issues = Vec::new();
         let mut codes = Vec::new();
-        for e in page.elements.iter().filter(|e| !e.hidden) {
+        for e in page
+            .elements
+            .iter()
+            .filter(|e| !e.hidden && !labely_core::commands::hidden_when_empty(e, &opts.values))
+        {
             let x0 = mm_to_dots(e.x_mm, opts.dpi);
             let y0 = mm_to_dots(e.y_mm, opts.dpi);
             let x1 = mm_to_dots(e.x_mm + e.width_mm, opts.dpi).max(x0 + 1);
@@ -669,6 +673,7 @@ mod tests {
             rotation_deg: 0.0,
             locked: false,
             hidden: false,
+            hide_when_empty: false,
             flip_h: false,
             flip_v: false,
             color: Default::default(),

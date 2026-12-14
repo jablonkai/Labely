@@ -3504,3 +3504,46 @@ fn unreadable_recovery_copy_is_skipped() {
     assert!(app.ui.status.is_none());
     assert!(app.recovery.found().is_empty());
 }
+
+/// Issue #213: the inspector sets `hide_when_empty` on elements that can hold a binding.
+#[test]
+fn inspector_hide_when_empty_switch() {
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 50, "height_mm": 30}));
+    let text = app
+        .run(
+            "element.add_text",
+            json!({"x_mm": 2, "y_mm": 2, "width_mm": 40, "height_mm": 8, "text": "Tel: {{phone}}"}),
+        )
+        .created[0];
+    let rect = app
+        .run(
+            "element.add_rect",
+            json!({"x_mm": 2, "y_mm": 12, "width_mm": 10, "height_mm": 8}),
+        )
+        .created[0];
+    app.select(&[text]);
+    let mut h = harness(app);
+    h.run();
+    let on = |h: &Harness<'static, LabelyApp>| {
+        let doc = h.state().session.doc(None).unwrap();
+        doc.element(text).unwrap().hide_when_empty
+    };
+    assert!(!on(&h));
+    let switch = |h: &Harness<'static, LabelyApp>| {
+        h.query_by_role_and_label(egui::accesskit::Role::CheckBox, "Hide when empty")
+            .is_some()
+    };
+    assert!(switch(&h));
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Hide when empty")
+        .scroll_to_me();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Hide when empty")
+        .click();
+    h.run();
+    assert!(on(&h));
+    // A shape holds no binding, so it has no such switch.
+    h.state_mut().select(&[rect]);
+    h.run();
+    assert!(!switch(&h));
+}

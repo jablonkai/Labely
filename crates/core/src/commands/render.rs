@@ -336,12 +336,49 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
         };
         let mut names = Vec::new();
         collect_bindings(&v, &mut names);
-        for name in names {
+        for written in names {
+            // A name that exists as written wins (a column `Price: EUR`); else the text
+            // after the name is modifiers (ADR-0049).
+            let known = |n: &str| {
+                doc.data
+                    .as_ref()
+                    .is_some_and(|d| d.columns.iter().any(|c| c == n))
+                    || doc.serials.contains_key(n)
+                    || doc.variables.contains_key(n)
+            };
+            let mut name = written.clone();
+            // An empty value is dealt with: a default, a dropped line or a hidden element.
+            let mut empty_ok = e.hide_when_empty;
+            if !known(&written) {
+                match crate::binding::Binding::parse(&written) {
+                    Ok(b) => {
+                        empty_ok |= b.default.is_some() || b.skip_line;
+                        name = b.key;
+                    }
+                    Err(why) => {
+                        let base = written.split([':', '|']).next().unwrap_or_default().trim();
+                        // With an unknown name too, the report below is the useful one.
+                        if known(base) || crate::datetime::is_date_binding(base) {
+                            issues.push(CheckIssue::new(
+                                "binding_invalid",
+                                Severity::Error,
+                                Some(e.id),
+                                format!("element {} uses {{{{{written}}}}}: {why}", e.id.0),
+                                "use {{name:05}}, {{name:.2}}, {{name|default=text}}, \
+                                 {{name|upper}}, {{name|lower}} or {{name|skipline}}",
+                            ));
+                            continue;
+                        }
+                    }
+                }
+            }
             if let Some(d) = doc.data.as_ref().filter(|d| d.columns.contains(&name)) {
                 let empty: Vec<usize> = (0..d.rows.len())
                     .filter(|&r| d.cell(r, &name).is_some_and(|c| c.trim().is_empty()))
                     .collect();
-                if let Some(first) = empty.first() {
+                if let Some(first) = empty.first()
+                    && !empty_ok
+                {
                     issues.push(CheckIssue::new(
                         "binding_empty",
                         Severity::Info,
@@ -387,14 +424,17 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
                     "attach data, set it with variable.set or data.set_serial, or fix the name",
                 )),
                 // A variable asked for at print time gets its value in the print form.
-                Some(val) if val.is_empty() && !doc.ask_at_print.contains_key(&name) => issues
-                    .push(CheckIssue::new(
+                Some(val)
+                    if val.is_empty() && !empty_ok && !doc.ask_at_print.contains_key(&name) =>
+                {
+                    issues.push(CheckIssue::new(
                         "binding_empty",
                         Severity::Info,
                         Some(e.id),
                         format!("variable `{name}` used by element {} is empty", e.id.0),
                         "give it a value with variable.set",
-                    )),
+                    ))
+                }
                 Some(_) => {}
             }
         }
@@ -630,7 +670,11 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
         let Some(page) = doc.pages.get(page_idx) else {
             continue;
         };
-        for e in page.elements.iter().filter(|e| !e.hidden) {
+        for e in page
+            .elements
+            .iter()
+            .filter(|e| !e.hidden && !super::hidden_when_empty(e, &opts.values))
+        {
             let data = match &e.kind {
                 ElementKind::Barcode(b) => &b.data,
                 ElementKind::Code2d(c) => &c.data,
@@ -666,18 +710,7 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
 /// Collect `{{name}}` binding names from every string in `v`.
 fn collect_bindings(v: &serde_json::Value, out: &mut Vec<String>) {
     match v {
-        serde_json::Value::String(s) => {
-            let mut rest = s.as_str();
-            while let Some(start) = rest.find("{{") {
-                let after = &rest[start + 2..];
-                let Some(end) = after.find("}}") else { break };
-                let name = after[..end].trim().to_owned();
-                if !name.is_empty() && !out.contains(&name) {
-                    out.push(name);
-                }
-                rest = &after[end + 2..];
-            }
-        }
+        serde_json::Value::String(s) => crate::binding::names(s, out),
         serde_json::Value::Array(a) => a.iter().for_each(|x| collect_bindings(x, out)),
         serde_json::Value::Object(m) => m.values().for_each(|x| collect_bindings(x, out)),
         _ => {}

@@ -134,6 +134,12 @@ class EditorLogicTest {
         assertNull(boundColumn("Price", columns))
         assertEquals("649 Ft", unbound("{{Price}} Ft", "Price", "649"))
         assertEquals("$1", unbound("{{Price}}", "Price", "$1"))
+        // Binding modifiers (ADR-0049): the column is the name before them.
+        assertEquals("Price", boundColumn("{{Price:.2|default=0}}", columns))
+        assertEquals("Name", boundColumn("{{ Name | upper }}", columns))
+        assertNull(boundColumn("{{now:%Y|upper}}", columns))
+        assertEquals("a:b", bindingKey("a:b", listOf("a:b")))
+        assertEquals("649 Ft {{Name}}", unbound("{{Price:.2}} Ft {{Name}}", "Price", "649"))
     }
 
     @Test

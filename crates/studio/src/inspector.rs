@@ -628,6 +628,16 @@ pub fn arrange_section(app: &mut LabelyApp, ui: &mut Ui, e: &Element, edits: &mu
             edits.push((key.into(), json!(on)));
         }
     }
+    // Only where a `{{binding}}` can stand: text, codes, images and tables.
+    if !labely_core::binding::bindable_strings(e).is_empty() {
+        let mut on = e.hide_when_empty;
+        let row = ui.scope(|ui| switch_row(ui, &app.i18n.t("prop-hide-when-empty"), &mut on));
+        row.response
+            .on_hover_text(app.i18n.t("prop-hide-when-empty-hint"));
+        if row.inner {
+            edits.push(("hide_when_empty".into(), json!(on)));
+        }
+    }
 }
 
 // ---------- label tab ----------

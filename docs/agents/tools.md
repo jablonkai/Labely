@@ -70,7 +70,7 @@ Hints:
 | `font.list` | query | → fonts (family names for font_family) |
 | `font.add` | ui | path (TTF/OTF/TTC) → added, fonts; loads the file for this session |
 | `code.decode` | query | path or data_base64 → codes [{kind, symbology, text}] |
-| `element.set_props` | edit | id, props (any frame or kind property, plus flip_h, flip_v, color `black`/`red` (red prints red on models with `red`); text `spans` [{start, end, bold, italic, underline, font_size_pt}]; image `crop` {left, top, right, bottom} in 0–1; `mirror: null` unlinks a mirror copy) |
+| `element.set_props` | edit | id, props (any frame or kind property, plus hide_when_empty (leave the element out of a label on which all its bindings are empty), flip_h, flip_v, color `black`/`red` (red prints red on models with `red`); text `spans` [{start, end, bold, italic, underline, font_size_pt}]; image `crop` {left, top, right, bottom} in 0–1; `mirror: null` unlinks a mirror copy) |
 | `element.move` / `.resize` / `.rotate` | edit | id, x_mm, y_mm / width_mm, height_mm / rotation_deg |
 | `element.delete` | edit | ids |
 | `element.duplicate` | edit | id, dx_mm, dy_mm |
@@ -203,6 +203,37 @@ binding yields. `data.attach_images` fills such a column with one asset key per 
 The clock is the local time unless the `now` variable is set (`YYYY-MM-DD[ HH:MM[:SS]]`), which
 pins it. Pin it for reproducible previews and tests.
 
+### Binding modifiers
+
+A binding is `{{name[:format][|modifier]…}}` (ADR-0049). The set is fixed and small; there are
+no expressions or conditions.
+
+| Written | Effect | Example (value → output) |
+|---|---|---|
+| `{{qty:05}}` | Number format: pad with zeros to 5 characters. | `42` → `00042` |
+| `{{price:.2}}`, `{{price:08.2}}` | Number format: round to 2 decimals (half away from zero); with padding. | `3.14159` → `3.14`, `00003.14` |
+| `{{phone\|default=n/a}}` | Text used when the value is empty. | (empty) → `n/a` |
+| `{{name\|upper}}`, `{{name\|lower}}` | Letter case. | `Ada` → `ADA`, `ada` |
+| `{{line2\|skipline}}` | Drop the line of the text the binding stands in when the value is empty. | `A\n{{line2\|skipline}}\nB` → `A\nB` |
+
+- Empty means nothing but white space. Modifiers combine in any order
+  (`{{qty:03|default=0|upper}}`) and always apply as default, then format, then case; each can
+  be given once.
+- A number format changes plain decimal numbers (`-12`, `3.50`) only; other text passes through.
+- A line with several `skipline` bindings is dropped when all of them are empty. Text of the
+  line outside bindings does not keep it, so `Tel: {{phone|skipline}}` goes as a whole.
+- A date binding keeps `:` for its strftime format and takes the modifiers after it:
+  `{{now:%b %Y|upper}}`.
+- A name that exists as written wins: with a column called `Price: EUR`, `{{Price: EUR}}` is
+  that column. Such a name cannot take modifiers.
+- An unknown name stays on the label as written, also with modifiers, and so does a binding
+  whose modifiers do not parse. `doc.check` reports the second as `binding_invalid`.
+
+`element.set_props {props: {hide_when_empty: true}}` leaves a text, barcode, 2D code, image or
+table out of every label on which all its bindings are empty (after `default`). Use it for a
+caption such as `Tel: {{phone}}` or for a barcode of an optional column. An element without
+bindings is never hidden by it.
+
 ## `doc.check` rules
 
 | Rule | Severity | Meaning |
@@ -214,9 +245,9 @@ pins it. Pin it for reproducible previews and tests.
 | `dpi_mismatch` | warning | The check dpi differs from the model's dpi. |
 | `density_out_of_range` | error | The density is outside the model's range. |
 | `paper_mismatch` | warning | The printer's RFID paper differs from the label: size and media when its barcode is linked to a paper, else media only. The hint names the `paper.apply` id. |
-| `binding_invalid` | error | A date binding has a bad offset or format, e.g. `{{now+3q}}`. |
+| `binding_invalid` | error | A date binding has a bad offset or format, e.g. `{{now+3q}}`, or a binding of a known name has an unknown modifier or a bad number format, e.g. `{{qty\|title}}`, `{{qty:abc}}`. |
 | `binding_missing` | warning | A `{{name}}` matches no data column, serial or variable. |
-| `binding_empty` | info | A bound variable is empty, or a bound column is empty in some records. |
+| `binding_empty` | info | A bound variable is empty, or a bound column is empty in some records. Not reported when the binding has `default` or `skipline`, or the element has `hide_when_empty`. |
 | `data_empty` | warning | The attached data source has no records. |
 | `nothing_drawn` | warning | A visible rect or ellipse has `stroke_mm: 0` and `fill: false`, so it prints nothing. |
 | `render_failed` | error | The page could not be rendered. |

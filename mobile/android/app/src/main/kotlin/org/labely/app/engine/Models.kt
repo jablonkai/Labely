@@ -82,6 +82,9 @@ data class Element(
     val flipH: Boolean get() = raw.optBoolean("flip_h")
     val flipV: Boolean get() = raw.optBoolean("flip_v")
 
+    /** Left out of a label on which all its `{{bindings}}` are empty. */
+    val hideWhenEmpty: Boolean get() = raw.optBoolean("hide_when_empty")
+
     /** Prints red on a two-colour printer (`color` is `red`). */
     val red: Boolean get() = raw.optString("color") == "red"
 

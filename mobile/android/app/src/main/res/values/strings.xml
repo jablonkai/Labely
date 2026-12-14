@@ -373,6 +373,7 @@
     <string name="group">Group</string>
     <string name="grouped">grouped</string>
     <string name="hide">Hide</string>
+    <string name="hide_when_empty">Hide when empty</string>
     <string name="history_clear">Clear</string>
     <string name="history_clear_body">Every entry of the print history is deleted.</string>
     <string name="history_clear_title">Clear history?</string>
