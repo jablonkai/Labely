@@ -711,6 +711,44 @@ fn ci() -> Result<()> {
         &[],
     )?;
     cargo(&["test", "--workspace", "--all-features"], &[])?;
+    // Without the `pdf` feature (ADR-0053) the crates still build, and PDF import answers
+    // `disabled`. The workspace runs above turn it on, so this needs runs of its own.
+    cargo(
+        &[
+            "clippy",
+            "-p",
+            "labely-render",
+            "-p",
+            "labely-printers",
+            "-p",
+            "labely-cli",
+            "-p",
+            "labely-studio",
+            "-p",
+            "labely-ffi",
+            "--no-default-features",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
+        &[],
+    )?;
+    cargo(
+        &["test", "-p", "labely-render", "--no-default-features"],
+        &[],
+    )?;
+    cargo(
+        &[
+            "test",
+            "-p",
+            "labely-cli",
+            "--no-default-features",
+            "--test",
+            "pdf_import",
+        ],
+        &[],
+    )?;
     Ok(())
 }
 

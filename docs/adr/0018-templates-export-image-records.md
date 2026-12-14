@@ -57,6 +57,7 @@ import for non-members; Labely keeps everything local and unlimited.
 - Not done in this slice, with reasons:
   - PDF import (split a PDF into page images) needs a PDF rasteriser; no small, permissive,
     pure-Rust one fits yet. Images exported from a PDF viewer can be attached instead.
+    Update (#217): `hayro` fits now; ADR-0053 adds `pdf.page` and `element.add_pdf_page`.
   - The read-only importer for the vendor's template JSON waits for sample files; the format
     is only known from symbol names (feature matrix, UNCERTAIN).
   - Local font files (TTF/OTF) are left for a later slice.

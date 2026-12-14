@@ -394,6 +394,44 @@ class EditorStateTest {
         assertEquals(s.copy(autoOffLevel = level, soundPower = !s.soundPower!!, soundBluetooth = !s.soundBluetooth!!), app.printerSettings)
     }
 
+    // ---- PDF import (#217) ----
+
+    @Test
+    fun aPdfPageBecomesAnImageCroppedAndFittedToTheLabel() {
+        // A two-page PDF from the export: one 50 × 30 mm page per record.
+        val ed = editor()
+        onMain {
+            ed.attachDataNow("products.csv", "Name\nApple\nPear\n".toByteArray())
+            ed.addText("Text").join()
+        }
+        val file = onMain { ed.export(ExportFormat.Pdf, 203, all = true) }.single()
+        val data = java.util.Base64.getEncoder().encodeToString(file.readBytes())
+
+        val page = onMain { ed.pdfPage(data, 2) }
+        assertEquals(2, page.pages)
+        assertEquals(2, page.page)
+        assertEquals(50.0, page.widthMm, 0.01)
+        assertEquals(30.0, page.heightMm, 0.01)
+        assertEquals(PDF_PREVIEW_PX, page.image.width)
+
+        // The left half of page 2: 25 × 30 mm, centred on the 50 × 30 mm label.
+        val before = ed.doc!!.elements.size
+        onMain { ed.addPdfPage(data, 2, PageCrop(0.0, 0.0, 0.5, 1.0)).join() }
+        val image = ed.selected!!
+        assertEquals(before + 1, ed.doc!!.elements.size)
+        assertEquals("image", image.type)
+        assertEquals(25.0, image.widthMm, 0.01)
+        assertEquals(30.0, image.heightMm, 0.01)
+        assertEquals(12.5, image.xMm, 0.01)
+        assertEquals("threshold", image.dither)
+
+        // A file that is not a PDF is reported, and nothing is added.
+        app.message = null
+        onMain { ed.addPdfPage(java.util.Base64.getEncoder().encodeToString("nope".toByteArray()), 1).join() }
+        assertNotNull(app.message)
+        assertEquals(before + 1, ed.doc!!.elements.size)
+    }
+
     // ---- helpers ----
 
     /** A new 50 × 30 mm label, open in the editor. */

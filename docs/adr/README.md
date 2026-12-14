@@ -54,3 +54,4 @@
 | [0050](0050-fit-length-to-content.md) | Length fitted to the content on continuous media | proposed |
 | [0051](0051-watch-folder-and-http-print.md) | Watch folder and local HTTP print endpoint | proposed |
 | [0052](0052-pdf-export-on-sheets.md) | PDF export multi-up on sheets | proposed |
+| [0053](0053-pdf-page-import.md) | PDF page import with a crop | proposed |

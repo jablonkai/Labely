@@ -27,6 +27,8 @@ server for AI agents, and Android and iOS apps.
   token-protected local HTTP endpoint (`POST /print`) in the studio.
 - Export to PDF and PNG, also multi-up on A4 or Letter sticker sheets for an office printer.
   Opens NiimBlue JSON labels and a subset of ZPL.
+- PDF pages as images, with a page picker and a crop: cut the shipping label out of an A4 PDF
+  and print it on a roll.
 - An open JSON document format (`.labely`), with undo and redo for every change.
 - Unsaved documents are autosaved and offered again after a crash.
 - UI in English, German, Spanish, French, Hungarian, Italian, Dutch, Polish, Brazilian

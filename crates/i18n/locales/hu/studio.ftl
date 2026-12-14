@@ -20,6 +20,7 @@ cmd-element-add-text = Szöveg
 cmd-element-add-barcode = Vonalkód
 cmd-element-add-code2d = QR / 2D kód
 cmd-element-add-image = Kép…
+cmd-element-add-pdf-page = PDF-oldal…
 cmd-element-add-rect = Téglalap
 cmd-element-add-ellipse = Ellipszis
 cmd-element-add-line = Vonal
@@ -667,3 +668,12 @@ settings-roots = Engedélyezett mappák
 settings-roots-hint = Az ügynökök csak itt olvashatnak és írhatnak fájlokat.
 settings-about-more = A Labelyről
 settings-grid = Rács
+
+# PDF import dialog (ADR-0053)
+pdf-title = PDF-oldal importálása
+pdf-page-of = { $page }. oldal, összesen { $pages }
+pdf-prev = Előző oldal
+pdf-next = Következő oldal
+pdf-crop-hint = Húzással jelöld ki az oldalon az importálandó részt.
+pdf-selection = Kijelölés: { $width } × { $height } mm
+pdf-import = Importálás

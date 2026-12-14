@@ -147,6 +147,18 @@ fun EditorScreen(ed: EditorState, onClose: () -> Unit) {
             }
         }
     }
+    // A PDF page as an image: the sheet opens once the first page could be read.
+    var pdf by remember { mutableStateOf<PdfImport?>(null) }
+    val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            app.scope.launch {
+                app.report {
+                    val data = java.util.Base64.getEncoder().encodeToString(readPicked(context, uri).second)
+                    pdf = PdfImport(data, ed.pdfPage(data, 1))
+                }
+            }
+        }
+    }
     // "Code from image": the barcodes and 2D codes of a photo become elements.
     val pickCode = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -246,6 +258,7 @@ fun EditorScreen(ed: EditorState, onClose: () -> Unit) {
     ed.codeSheet?.let { id -> CodeSheet(ed, id, onBinding = { sheet = Sheet.Binding }) { ed.codeSheet = null } }
     ed.tableSheet?.let { id -> TableSheet(ed, id) { ed.tableSheet = null } }
     found?.let { codes -> FoundCodesSheet(ed, codes) { found = null } }
+    pdf?.let { picked -> PdfSheet(ed, picked) { pdf = null } }
     if (scanning) {
         ScanSheet({ scanning = false }) { code ->
             scanning = false
@@ -260,6 +273,7 @@ fun EditorScreen(ed: EditorState, onClose: () -> Unit) {
             onIcon = { sheet = Sheet.Icons },
             onBorder = { sheet = Sheet.Border },
             onCodeImage = { pickCode.launch(visual) },
+            onPdf = { pickPdf.launch(arrayOf("application/pdf")) },
             onDismiss = close,
         )
         Sheet.Layers -> LayersSheet(ed, close)

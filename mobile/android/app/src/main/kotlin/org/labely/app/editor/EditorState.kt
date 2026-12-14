@@ -1,10 +1,12 @@
 package org.labely.app.editor
 
+import android.graphics.BitmapFactory
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +56,12 @@ data class PrintOptions(
     /** Values of the variables asked at print time, for this job only. */
     val variables: Map<String, String> = emptyMap(),
 )
+
+/** One page of a PDF (`pdf.page`): the file's page count, the page's size and its preview. */
+class PdfPage(val pages: Int, val page: Int, val widthMm: Double, val heightMm: Double, val image: ImageBitmap)
+
+/** Longest side of the PDF page preview, pixels. */
+const val PDF_PREVIEW_PX = 1024
 
 /** A barcode or 2D code `code.decode` found in a picture. */
 data class FoundCode(val kind: String, val symbology: String, val text: String)
@@ -486,6 +494,30 @@ class EditorState(val app: AppState, val docId: String) {
             select = true,
         )
     }
+
+    /** Page [page] (1-based) of the PDF [data] (base64): its size and a preview (`pdf.page`). */
+    suspend fun pdfPage(data: String, page: Int): PdfPage {
+        val r = engine.call("pdf.page", "data_base64" to data, "page" to page, "max_px" to PDF_PREVIEW_PX)
+        val image = withContext(Dispatchers.Default) {
+            val png = Base64.getDecoder().decode(r.getString("png_base64"))
+            BitmapFactory.decodeByteArray(png, 0, png.size).asImageBitmap()
+        }
+        return PdfPage(r.getInt("pages"), r.getInt("page"), r.getDouble("page_width_mm"), r.getDouble("page_height_mm"), image)
+    }
+
+    /**
+     * Place page [page] of the PDF [data] (base64), or the [crop] part of it, as an image. The
+     * engine rasterises it for the label's printer and fits it into the label.
+     */
+    fun addPdfPage(data: String, page: Int, crop: PageCrop = PageCrop.Whole): Job = exec(
+        "element.add_pdf_page",
+        json(
+            "data_base64" to data,
+            "page" to page,
+            "crop" to if (crop.whole) null else json("left" to crop.left, "top" to crop.top, "right" to crop.right, "bottom" to crop.bottom),
+        ),
+        select = true,
+    )
 
     /** Move and size an element in one command, so a handle drag is one undo step. */
     fun resize(id: Long, f: Frame) = setProps(id, "x_mm" to f.xMm, "y_mm" to f.yMm, "width_mm" to f.widthMm, "height_mm" to f.heightMm)

@@ -16,6 +16,7 @@ pub mod mcp_host;
 pub mod menu;
 pub mod panels;
 pub mod paper;
+pub mod pdf_import;
 pub mod prefs;
 pub mod printers;
 pub mod recovery;

@@ -414,6 +414,11 @@
     <string name="image_fit_cover">Füllen</string>
     <string name="image_fit_stretch">Strecken</string>
     <string name="insert_code_from_image">Code aus Bild</string>
+    <string name="insert_pdf_page">PDF-Seite</string>
+    <string name="pdf_import_title">PDF-Seite importieren</string>
+    <string name="pdf_page_of">Seite %1$d von %2$d</string>
+    <string name="pdf_crop_hint">Auf der Seite ziehen, um den zu importierenden Bereich auszuwählen.</string>
+    <string name="pdf_import">Importieren</string>
     <string name="insert_date">Datum</string>
     <string name="insert_serial">Seriennr.</string>
     <string name="insert_time">Uhrzeit</string>

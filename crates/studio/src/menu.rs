@@ -582,9 +582,16 @@ pub fn invoke(app: &mut LabelyApp, id: &str) {
             app.ui.dialog = Some(Dialog::NewDoc(NewDocForm::default()));
         }
         "doc.open" => {
-            if let Some(path) = pick_file(app, &["labely", "json", "zpl"])
-                && app.run_reporting("doc.open", json!({ "path": path })).ok
-            {
+            let Some(path) = pick_file(app, &["labely", "json", "zpl", "pdf"]) else {
+                return;
+            };
+            // A PDF is not a document: its page goes onto the open label (ADR-0053).
+            let is_pdf = path
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("pdf"));
+            if is_pdf && app.session.doc(None).is_some() {
+                crate::pdf_import::open(app, &path);
+            } else if app.run_reporting("doc.open", json!({ "path": path })).ok {
                 app.ui.fit_pending = true;
             }
         }
@@ -721,6 +728,11 @@ pub fn invoke(app: &mut LabelyApp, id: &str) {
             if let Some(mut p) = add_defaults(app, id) {
                 p["path"] = json!(path);
                 add(app, id, p);
+            }
+        }
+        "element.add_pdf_page" => {
+            if let Some(path) = pick_file(app, &["pdf"]) {
+                crate::pdf_import::open(app, &path);
             }
         }
         _ if id.starts_with("element.add_") => {
@@ -883,12 +895,14 @@ pub fn insert_bound_text(app: &mut LabelyApp, text: &str) {
     }
 }
 
-fn add(app: &mut LabelyApp, id: &str, p: Value) {
+/// Run an `element.add_*` command and select what it made; false when it failed.
+pub(crate) fn add(app: &mut LabelyApp, id: &str, p: Value) -> bool {
     let env = app.run_reporting(id, p);
     if env.ok {
         let created = env.created.clone();
         app.select(&created);
     }
+    env.ok
 }
 
 /// Attach a CSV or spreadsheet; a spreadsheet is remembered so the data panel can switch

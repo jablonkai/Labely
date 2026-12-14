@@ -177,6 +177,9 @@ Ideas parked until everything above is done.
     printer that goes to sleep between files, and the tests on Windows outside CI.
   - The PDF export multi-up on A4, Letter and custom sheets (ADR-0052, #216) is in code and
     its files were read back in the tests. Open: a sheet printed on an office printer.
+  - PDF page import with a crop (ADR-0053, #217) is in code on every frontend, rasterised by
+    `hayro`. Open: a carrier's real label PDFs, the import sheets on a phone, and the first
+    Linux and Windows builds, which CI makes.
 
 - **Mobile parity.** Done in code on Android and iOS (ADR-0042): data merge, the barcode
   screen, export, printer settings, pinch zoom, resize handles and images. Nothing ran on a

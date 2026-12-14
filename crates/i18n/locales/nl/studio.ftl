@@ -20,6 +20,7 @@ cmd-element-add-text = Tekst
 cmd-element-add-barcode = Streepjescode
 cmd-element-add-code2d = QR-/2D-code
 cmd-element-add-image = Afbeelding…
+cmd-element-add-pdf-page = PDF-pagina…
 cmd-element-add-rect = Rechthoek
 cmd-element-add-ellipse = Ellips
 cmd-element-add-line = Lijn
@@ -691,3 +692,12 @@ settings-roots = Toegestane mappen
 settings-roots-hint = Agents kunnen alleen hier bestanden lezen en schrijven.
 settings-about-more = Over Labely
 settings-grid = Raster
+
+# PDF import dialog (ADR-0053)
+pdf-title = PDF-pagina importeren
+pdf-page-of = Pagina { $page } van { $pages }
+pdf-prev = Vorige pagina
+pdf-next = Volgende pagina
+pdf-crop-hint = Sleep over de pagina om het deel te selecteren dat wordt geïmporteerd.
+pdf-selection = Selectie: { $width } × { $height } mm
+pdf-import = Importeren

@@ -420,6 +420,11 @@
     <string name="image_fit_cover">Riempi</string>
     <string name="image_fit_stretch">Allunga</string>
     <string name="insert_code_from_image">Codice da immagine</string>
+    <string name="insert_pdf_page">Pagina PDF</string>
+    <string name="pdf_import_title">Importa pagina PDF</string>
+    <string name="pdf_page_of">Pagina %1$d di %2$d</string>
+    <string name="pdf_crop_hint">Trascina sulla pagina per selezionare la parte da importare.</string>
+    <string name="pdf_import">Importa</string>
     <string name="insert_date">Data</string>
     <string name="insert_serial">N. di serie</string>
     <string name="insert_time">Ora</string>

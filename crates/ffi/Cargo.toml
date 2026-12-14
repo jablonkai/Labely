@@ -12,7 +12,9 @@ crate-type = ["lib", "cdylib"]
 name = "labely_ffi"
 
 [features]
-default = []
+default = ["pdf"]
+# PDF import; about 5 MB of the library per ABI (ADR-0053).
+pdf = ["labely-printers/pdf"]
 # Builds the `uniffi-bindgen` binary that generates the Kotlin and Swift sources.
 bindgen = ["uniffi/cli"]
 

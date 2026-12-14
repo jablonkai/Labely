@@ -15,6 +15,24 @@ use labely_core::services::{RenderError, RenderIssue, RenderOptions, RenderOutpu
 use labely_render::LabelRenderer;
 
 mod check;
+#[cfg(feature = "pdf")]
+mod pdf;
+
+/// Without the `pdf` feature the renderer says it cannot read PDF files (ADR-0053).
+#[cfg(not(feature = "pdf"))]
+#[test]
+fn without_the_pdf_feature_pdfs_are_unsupported() {
+    use labely_core::services::{PdfError, PdfRequest};
+    let req = PdfRequest {
+        page: 0,
+        crop: None,
+        pixels: Some((10, 10)),
+    };
+    assert_eq!(
+        LabelRenderer::new().rasterise_pdf(b"%PDF-1.7\n", &req),
+        Err(PdfError::Unsupported)
+    );
+}
 
 // ---------------------------------------------------------------- helpers
 

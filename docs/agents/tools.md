@@ -63,6 +63,7 @@ Hints:
 | `element.add_barcode` | edit | frame\*, data, symbology, human_readable, text_size_pt |
 | `element.add_code2d` | edit | frame\*, data, symbology, ecc |
 | `element.add_image` | edit | frame\*, path or data_base64, mime, fit, dither, threshold, brightness, contrast, invert |
+| `element.add_pdf_page` | edit | path or data_base64 (PDF), page (1-based, default 1), crop {left, top, right, bottom}, x_mm, y_mm, width_mm, height_mm (all optional), rotation_deg, name, dpi, fit, dither (default threshold), threshold, brightness, contrast, invert → id, pages, page, x_mm, y_mm, width_mm, height_mm, width_px, height_px, dpi |
 | `element.add_rect` | edit | frame\*, stroke_mm, fill, corner_radius_mm |
 | `element.add_ellipse` | edit | frame\*, stroke_mm, fill |
 | `element.add_line` | edit | frame\*, stroke_mm, dash_mm |
@@ -74,6 +75,7 @@ Hints:
 | `font.list` | query | → fonts (family names for font_family) |
 | `font.add` | ui | path (TTF/OTF/TTC) → added, fonts; loads the file for this session |
 | `code.decode` | query | path or data_base64 → codes [{kind, symbology, text}] |
+| `pdf.page` | query | path or data_base64 (PDF, ≤ 32 MiB), page (1-based, default 1), crop {left, top, right, bottom} (fractions of the page), max_px (preview side, default 1024, ≤ 2048, 0 = none) → pages, page, page_width_mm, page_height_mm, width_mm, height_mm, png_base64, width_px, height_px |
 | `element.set_props` | edit | id, props (any frame or kind property, plus hide_when_empty (leave the element out of a label on which all its bindings are empty), flip_h, flip_v, color `black`/`red` (red prints red on models with `red`); text `spans` [{start, end, bold, italic, underline, font_size_pt}]; image `crop` {left, top, right, bottom} in 0–1; `mirror: null` unlinks a mirror copy) |
 | `element.move` / `.resize` / `.rotate` | edit | id, x_mm, y_mm / width_mm, height_mm / rotation_deg |
 | `element.delete` | edit | ids |
@@ -282,6 +284,35 @@ Letter or custom pages, for sticker sheets in an office printer (ADR-0052):
 - `records`, `count` and `variables` work as without a sheet. A `fit_length` label has its
   design length on a sheet (a warning says so).
 - The result has `pages` (sheets), `labels` and `sheet`, the layout with the defaults filled in.
+
+## A PDF page as an image (`pdf.page`, `element.add_pdf_page`)
+
+A PDF page, or a part of it, is placed as an image element (ADR-0053): a shipping label cut
+out of an A4 page. Look at the page first, then import the part:
+
+```json
+{"id": "pdf.page", "params": {"path": "parcel.pdf", "page": 1, "max_px": 800}}
+{"id": "element.add_pdf_page", "params": {"path": "parcel.pdf", "page": 1,
+  "crop": {"left": 0.02, "top": 0.02, "right": 0.5, "bottom": 0.52}}}
+```
+
+- **Crop.** `left`, `top`, `right` and `bottom` are fractions 0–1 of the page as a viewer
+  shows it (after its rotation), from the top-left corner, with `left < right` and
+  `top < bottom`. `pdf.page` returns the page size in mm and a gray PNG of the page (or of a
+  `crop`, to check it), so `10 mm from the left of a 210 mm page` is `10 / 210`.
+- **Frame.** Without `width_mm` and `height_mm` the part is placed at its true size, shrunk to
+  fit the label, and centred. With one of them the other follows the aspect ratio.
+- **Sharpness.** The part is rasterised for its frame at `dpi` (default: the label's printer
+  model, else 203), one pixel per printer dot, and converted with `dither: "threshold"`. Use a
+  dithering mode for a page that is a photo.
+- **Limits and errors.** 32 MiB per file, 8192 px a side and 16 million px per raster; a
+  file whose streams decode to more than 128 MiB each or 512 MiB in all, or with an image
+  over 50 million px, is refused as too large. A
+  password-protected, damaged or oversized file and a page that does not exist give
+  `bad_params` with `param` and a `hint`. A build without the `pdf` feature answers
+  `disabled`.
+- The result is an ordinary image element: `element.set_props` changes its dither, threshold
+  or crop afterwards, and one `history.undo` removes it.
 
 ## `doc.check` rules
 

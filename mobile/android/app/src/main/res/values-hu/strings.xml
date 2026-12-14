@@ -414,6 +414,11 @@
     <string name="image_fit_cover">Kitölt</string>
     <string name="image_fit_stretch">Nyújt</string>
     <string name="insert_code_from_image">Kód képről</string>
+    <string name="insert_pdf_page">PDF-oldal</string>
+    <string name="pdf_import_title">PDF-oldal importálása</string>
+    <string name="pdf_page_of">%1$d. oldal, összesen %2$d</string>
+    <string name="pdf_crop_hint">Húzással jelöld ki az oldalon az importálandó részt.</string>
+    <string name="pdf_import">Importálás</string>
     <string name="insert_date">Dátum</string>
     <string name="insert_serial">Sorszám</string>
     <string name="insert_time">Idő</string>

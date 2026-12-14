@@ -11,6 +11,8 @@
 mod codes;
 mod dither;
 mod icons;
+#[cfg(feature = "pdf")]
+pub mod pdf;
 mod shapes;
 mod text;
 
@@ -150,6 +152,22 @@ impl Renderer for LabelRenderer {
 
     fn decode_image(&self, bytes: &[u8]) -> Result<Vec<DecodedCode>, RenderError> {
         codes::decode_image(bytes).map_err(RenderError::Other)
+    }
+
+    fn rasterise_pdf(
+        &self,
+        bytes: &[u8],
+        req: &labely_core::services::PdfRequest,
+    ) -> Result<labely_core::services::PdfRaster, labely_core::services::PdfError> {
+        #[cfg(feature = "pdf")]
+        {
+            pdf::rasterise(bytes, req)
+        }
+        #[cfg(not(feature = "pdf"))]
+        {
+            let _ = (bytes, req);
+            Err(labely_core::services::PdfError::Unsupported)
+        }
     }
 }
 

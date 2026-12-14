@@ -332,3 +332,30 @@ fun gtinCheckDigit(symbology: String, data: String): Int? {
     val sum = data.take(len - 1).reversed().withIndex().sumOf { (i, c) -> (c - '0') * if (i % 2 == 0) 3 else 1 }
     return (10 - sum % 10) % 10
 }
+
+/** The part of a PDF page to import, as fractions of the page from its top-left corner. */
+data class PageCrop(val left: Double, val top: Double, val right: Double, val bottom: Double) {
+    val width: Double get() = right - left
+    val height: Double get() = bottom - top
+    val whole: Boolean get() = this == Whole
+
+    companion object {
+        val Whole = PageCrop(0.0, 0.0, 1.0, 1.0)
+    }
+}
+
+/** Smallest side of a dragged crop, as a fraction of the page. */
+const val MIN_PAGE_CROP = 0.02
+
+/**
+ * The crop a drag from ([x0], [y0]) to ([x1], [y1]) selects on a preview of [width] × [height]
+ * pixels, in any direction and clamped to the page; `null` while it is too small to mean one.
+ */
+fun cropFromDrag(x0: Float, y0: Float, x1: Float, y1: Float, width: Float, height: Float): PageCrop? {
+    if (width <= 0f || height <= 0f) return null
+    fun fraction(v: Float, full: Float) = (v / full).toDouble().coerceIn(0.0, 1.0)
+    val (ax, bx) = fraction(x0, width) to fraction(x1, width)
+    val (ay, by) = fraction(y0, height) to fraction(y1, height)
+    val crop = PageCrop(minOf(ax, bx), minOf(ay, by), maxOf(ax, bx), maxOf(ay, by))
+    return crop.takeIf { it.width >= MIN_PAGE_CROP && it.height >= MIN_PAGE_CROP }
+}

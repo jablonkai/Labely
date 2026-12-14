@@ -1,6 +1,7 @@
 import LabelyKit
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Insert an element; it is centred on the label and selected.
 struct InsertSheet: View {
@@ -16,6 +17,9 @@ struct InsertSheet: View {
     @State private var kind = Photo.image
     @State private var photo: PhotosPickerItem?
     @State private var icons = false
+    @State private var pickingPdf = false
+    /// The first page of the picked PDF: the import sheet is open.
+    @State private var pdf: PdfPage?
 
     var body: some View {
         let basics: [(Icon, String, () -> Void)] = [
@@ -36,6 +40,7 @@ struct InsertSheet: View {
             (.clock, L("insert_time"), { ed.addBoundText(BoundText.time); onDismiss() }),
             (.hash, L("insert_serial"), { ed.addBoundText(BoundText.serial); onDismiss() }),
             (.scan, L("insert_code_from_image"), { kind = .code; picking = true }),
+            (.file, L("insert_pdf_page"), { pickingPdf = true }),
         ]
         SheetBody(title: L("tool_insert"), onClose: onDismiss) {
             grid(basics)
@@ -63,6 +68,19 @@ struct InsertSheet: View {
                     ed.addImage(data)
                     onDismiss()
                 }
+            }
+        }
+        .fileImporter(isPresented: $pickingPdf, allowedContentTypes: [.pdf]) { result in
+            guard case .success(let url) = result else { return }
+            Task {
+                // A file that cannot be read is reported; the insert sheet stays.
+                pdf = await ed.openPdf(url)
+            }
+        }
+        .sheet(item: $pdf) { first in
+            PdfSheet(ed: ed, first: first) {
+                pdf = nil
+                onDismiss()
             }
         }
         .sheet(isPresented: $icons) {

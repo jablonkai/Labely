@@ -160,7 +160,18 @@ impl Command for DocOpen {
             );
         }
         let path = ctx.check_path("path", &p.path, false)?;
-        let (doc, saved_path) = match file::open(&path, p.dpi).map_err(file_error)? {
+        let opened = file::open(&path, p.dpi).map_err(|e| {
+            let err = file_error(e);
+            let is_pdf = path
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("pdf"));
+            if is_pdf {
+                err.with_hint("a PDF page is placed as an image: element.add_pdf_page")
+            } else {
+                err
+            }
+        })?;
+        let (doc, saved_path) = match opened {
             file::Opened::Labely(doc) => {
                 if p.dpi.is_some() {
                     ctx.warn("`dpi` applies only to NiimBlue and ZPL files and was ignored");

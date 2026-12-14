@@ -3641,3 +3641,119 @@ fn label_tab_fits_the_length_on_continuous_media() {
     assert!(fit(&h).is_none());
     assert_eq!(h.state().raster().expect("a raster").size[1], 240);
 }
+
+/// Answers every "open" dialog with one file.
+#[cfg(feature = "pdf")]
+#[derive(Debug)]
+struct OpenPicker(std::path::PathBuf);
+
+#[cfg(feature = "pdf")]
+impl labely_studio::files::FilePicker for OpenPicker {
+    fn open(&self, _exts: &[&str]) -> Option<std::path::PathBuf> {
+        Some(self.0.clone())
+    }
+
+    fn open_many(&self, _exts: &[&str]) -> Option<Vec<std::path::PathBuf>> {
+        None
+    }
+
+    fn save(&self, _: &str, _: &[&str], _: &str) -> Option<std::path::PathBuf> {
+        None
+    }
+}
+
+/// Issue #217: Insert → PDF page… shows the pages, takes a crop and places the image.
+#[cfg(feature = "pdf")]
+#[test]
+fn pdf_import_dialog_picks_a_page_and_a_crop() {
+    use labely_studio::app::Dialog;
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().canonicalize().unwrap().join("two.pdf");
+    let mut app = LabelyApp::new(
+        None,
+        StudioOptions {
+            file_picker: Some(std::sync::Arc::new(OpenPicker(file.clone()))),
+            ..options()
+        },
+    );
+    // A PDF of two 30 × 15 mm pages, made by the export.
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 15}));
+    app.run(
+        "element.add_rect",
+        json!({"x_mm": 1, "y_mm": 1, "width_mm": 10, "height_mm": 10, "fill": true}),
+    );
+    app.run("data.attach_csv", json!({"text": "name\nA\nB\n"}));
+    assert!(app.run("export.pdf", json!({"path": file})).ok);
+    app.run("doc.new", json!({"width_mm": 40, "height_mm": 30}));
+
+    labely_studio::menu::invoke(&mut app, "element.add_pdf_page");
+    let mut h = harness(app);
+    h.run();
+    assert!(h.query_by_label("Import PDF page").is_some());
+    assert!(h.query_by_label("Page 1 of 2").is_some());
+    assert!(h.query_by_label("Selection: 30 × 15 mm").is_some());
+    h.get_by_label("›").click();
+    h.run();
+    assert!(h.query_by_label("Page 2 of 2").is_some());
+
+    // The left half, as a drag on the preview sets it.
+    match &mut h.state_mut().ui.dialog {
+        Some(Dialog::PdfImport(f)) => f.crop = [0.0, 0.0, 0.5, 1.0],
+        other => panic!("no import dialog: {other:?}"),
+    }
+    h.run();
+    assert!(h.query_by_label("Selection: 15 × 15 mm").is_some());
+    h.get_by_label("Reset crop").click();
+    h.run();
+    assert!(h.query_by_label("Selection: 30 × 15 mm").is_some());
+    match &mut h.state_mut().ui.dialog {
+        Some(Dialog::PdfImport(f)) => f.crop = [0.0, 0.0, 0.5, 1.0],
+        other => panic!("no import dialog: {other:?}"),
+    }
+    h.run();
+    h.get_by_label("Import").click();
+    h.run();
+    assert!(h.state().ui.dialog.is_none(), "{:?}", h.state().ui.status);
+
+    let app = h.state();
+    let doc = app.session.doc(None).unwrap();
+    let image = doc.elements().next().expect("the page as an element");
+    assert!(matches!(image.kind, labely_core::ElementKind::Image(_)));
+    // True size, centred on the 40 × 30 mm label, and selected.
+    assert!((image.width_mm - 15.0).abs() < 0.05 && (image.height_mm - 15.0).abs() < 0.05);
+    assert!((image.x_mm - 12.5).abs() < 0.05 && (image.y_mm - 7.5).abs() < 0.05);
+    assert_eq!(app.selection(), [image.id]);
+}
+
+/// File → Open on a PDF goes to the import dialog while a label is open; a broken file is
+/// reported and opens nothing.
+#[cfg(feature = "pdf")]
+#[test]
+fn opening_a_pdf_offers_the_import() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().canonicalize().unwrap().join("broken.pdf");
+    std::fs::write(&file, b"%PDF-1.7\nnot really").unwrap();
+    let mut app = LabelyApp::new(
+        None,
+        StudioOptions {
+            file_picker: Some(std::sync::Arc::new(OpenPicker(file.clone()))),
+            ..options()
+        },
+    );
+    app.run("doc.new", json!({"width_mm": 40, "height_mm": 30}));
+    labely_studio::menu::invoke(&mut app, "doc.open");
+    assert!(app.ui.dialog.is_none());
+    assert!(app.ui.status.as_ref().is_some_and(|s| s.error));
+
+    app.run(
+        "element.add_rect",
+        json!({"x_mm": 1, "y_mm": 1, "width_mm": 10, "height_mm": 10}),
+    );
+    assert!(app.run("export.pdf", json!({"path": file})).ok);
+    labely_studio::menu::invoke(&mut app, "doc.open");
+    assert!(matches!(
+        app.ui.dialog,
+        Some(labely_studio::app::Dialog::PdfImport(_))
+    ));
+}
