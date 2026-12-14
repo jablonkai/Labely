@@ -113,9 +113,16 @@ class Engine(dataDir: String, ble: NativeBle?) : AutoCloseable {
             BitmapFactory.decodeByteArray(png, 0, png.size).asImageBitmap()
         }
 
-    /** The print raster of the document with data record [record] (1-based) filled in. */
-    suspend fun preview(dpi: Int, docId: String, record: Int): ImageBitmap {
-        val b64 = call("render.preview", "doc_id" to docId, "dpi" to dpi, "record" to record).getString("png_base64")
+    /**
+     * The print raster of the document with data record [record] (1-based) filled in, and with
+     * [variables] in place of the document's values, as a print with them comes out.
+     */
+    suspend fun preview(dpi: Int, docId: String, record: Int?, variables: Map<String, String> = emptyMap()): ImageBitmap {
+        val b64 = call(
+            "render.preview",
+            "doc_id" to docId, "dpi" to dpi, "record" to record,
+            "variables" to variables.takeIf { it.isNotEmpty() }?.let { JSONObject(it) },
+        ).getString("png_base64")
         return withContext(dispatcher) {
             val png = Base64.getDecoder().decode(b64)
             BitmapFactory.decodeByteArray(png, 0, png.size).asImageBitmap()

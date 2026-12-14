@@ -472,6 +472,8 @@
     <string name="paper_use_size">Use this size</string>
     <string name="paste">Paste</string>
     <string name="print_advanced">Advanced</string>
+    <string name="print_ask">Fill in before printing</string>
+    <string name="print_ask_hint">Used for this print only. The label is not changed.</string>
     <string name="print_cancel">Cancel printing</string>
     <string name="print_count">Labels</string>
     <string name="print_count_sub">Serial numbers advance with each label</string>

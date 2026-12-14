@@ -484,6 +484,8 @@
     <string name="paper_use_size">Użyj tego rozmiaru</string>
     <string name="paste">Wklej</string>
     <string name="print_advanced">Zaawansowane</string>
+    <string name="print_ask">Uzupełnij przed drukowaniem</string>
+    <string name="print_ask_hint">Tylko dla tego wydruku. Etykieta nie zostanie zmieniona.</string>
     <string name="print_cancel">Anuluj drukowanie</string>
     <string name="print_count">Etykiety</string>
     <string name="print_count_sub">Numery seryjne rosną z każdą etykietą</string>

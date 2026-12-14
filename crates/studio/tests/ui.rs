@@ -2130,6 +2130,78 @@ fn palette_adds_by_click_and_by_drag() {
     );
 }
 
+/// A variable asked at print time is a field of the print dialog (issue #212): what is typed
+/// reaches the preview and the job, and the document stays as it was.
+#[test]
+fn print_dialog_asks_for_variables() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = LabelyApp::new(
+        None,
+        StudioOptions {
+            history_dir: Some(dir.path().join("history")),
+            ..options()
+        },
+    );
+    app.run(
+        "doc.new",
+        json!({"name": "Asked", "width_mm": 30, "height_mm": 20}),
+    );
+    app.run(
+        "element.add_text",
+        json!({"x_mm": 2, "y_mm": 2, "width_mm": 26, "height_mm": 10, "text": "{{lot}}"}),
+    );
+    let env = app.run(
+        "variable.set",
+        json!({"name": "lot", "value": "", "ask_at_print": true, "prompt": "Lot number"}),
+    );
+    assert!(env.ok, "{:?}", env.error);
+    app.run("variable.set", json!({"name": "plain", "value": "x"}));
+    let before = app.session.doc(None).unwrap().clone();
+    let journal = app.run("history.journal", json!({})).result;
+    let out = dir.path().join("out");
+    app.ui.print.address = format!("fake:{}", out.display());
+    // An answer left from an earlier job is dropped when the dialog opens.
+    app.ui.print.variables.insert("lot".into(), "old".into());
+    labely_studio::dialogs::open_print(&mut app);
+    let mut h = harness(app);
+    h.run();
+    assert!(h.query_by_label("Fill in before printing").is_some());
+    assert!(h.query_by_label("plain").is_none(), "only the asked ones");
+    assert_eq!(h.state().raster().unwrap().values["lot"], "");
+    let field = h.get_by_label("Lot number");
+    field.focus();
+    field.type_text("L-42");
+    h.run();
+    assert_eq!(h.state().ui.print.variables["lot"], "L-42");
+    assert_eq!(
+        h.state().raster().unwrap().values["lot"],
+        "L-42",
+        "the preview shows it"
+    );
+    h.get_by_label("Print 1 label").click();
+    settle_devices(&mut h);
+    h.run_steps(3);
+    let job = h.state().session.jobs().list()[0].id.clone();
+    h.state().session.jobs().wait(&job, None).unwrap();
+    // The same job by command, and one with the document's own value.
+    let address = h.state().ui.print.address.clone();
+    let app = h.state_mut();
+    assert!(
+        app.run(
+            "print.submit",
+            json!({"address": address, "variables": {"lot": "L-42"}})
+        )
+        .ok
+    );
+    assert!(app.run("print.submit", json!({"address": address})).ok);
+    let page = |n: u32| std::fs::read(out.join(format!("job-000{n}/page-01.png"))).unwrap();
+    assert_eq!(page(1), page(2), "the typed value was printed");
+    assert_ne!(page(1), page(3));
+    // Nothing of it reached the document or its history.
+    assert_eq!(*app.session.doc(None).unwrap(), before);
+    assert_eq!(app.run("history.journal", json!({})).result, journal);
+}
+
 #[test]
 fn print_dialog_takes_copies_from_a_column() {
     let dir = tempfile::tempdir().unwrap();

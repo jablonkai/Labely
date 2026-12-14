@@ -478,6 +478,8 @@
     <string name="paper_use_size">Usa questa dimensione</string>
     <string name="paste">Incolla</string>
     <string name="print_advanced">Avanzate</string>
+    <string name="print_ask">Da compilare prima della stampa</string>
+    <string name="print_ask_hint">Usato solo per questa stampa. L’etichetta non viene modificata.</string>
     <string name="print_cancel">Annulla stampa</string>
     <string name="print_count">Etichette</string>
     <string name="print_count_sub">I numeri di serie avanzano a ogni etichetta</string>

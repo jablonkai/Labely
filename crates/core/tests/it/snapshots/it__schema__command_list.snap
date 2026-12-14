@@ -798,7 +798,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Write one label as a 1-bit PNG: the exact print raster at `dpi` (default: the model's, else 203), for `page` and data `record` (1-based, default 1).",
+      "description": "Write one label as a 1-bit PNG: the exact print raster at `dpi` (default: the model's, else 203), for `page` and data `record` (1-based, default 1). `variables` gives variable values for this export only.",
       "id": "export.png",
       "journal": false,
       "kind": "edit",
@@ -885,6 +885,14 @@ expression: r
               "integer",
               "null"
             ]
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "Variable values for this job only, by name. They replace the document's values in\nthe bindings and leave the document as it is; meant for the variables marked\n`ask_at_print` (see `variable.set`).",
+            "type": "object"
           }
         },
         "required": [
@@ -896,7 +904,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Write labels to a PDF, one page per label sized to the label in mm, each the exact 1-bit print raster at `dpi`. With data: one label per record (`records` like `1,3,5-7`, default all); without: `count` labels (default 1) with serials advancing.",
+      "description": "Write labels to a PDF, one page per label sized to the label in mm, each the exact 1-bit print raster at `dpi`. With data: one label per record (`records` like `1,3,5-7`, default all); without: `count` labels (default 1) with serials advancing. `variables` gives variable values for this export only.",
       "id": "export.pdf",
       "journal": false,
       "kind": "edit",
@@ -976,6 +984,14 @@ expression: r
               "string",
               "null"
             ]
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "Variable values for this job only, by name. They replace the document's values in\nthe bindings and leave the document as it is; meant for the variables marked\n`ask_at_print` (see `variable.set`).",
+            "type": "object"
           }
         },
         "required": [
@@ -1382,6 +1398,24 @@ expression: r
             "additionalProperties": false,
             "description": "The full `.labely` document. Units are mm.",
             "properties": {
+              "ask_at_print": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "description": "How a variable is asked for at print time.",
+                  "properties": {
+                    "label": {
+                      "description": "Label of the field; the variable name when absent.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "description": "Variables asked for at print time, by name: the print forms show one field for\neach, and the value typed there is used for that job only.",
+                "type": "object"
+              },
               "assets": {
                 "additionalProperties": {
                   "additionalProperties": false,
@@ -11851,7 +11885,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Set a document variable; `{{name}}` in text, barcode and 2D-code data is replaced by its value when rendering and printing.",
+      "description": "Set a document variable; `{{name}}` in text, barcode and 2D-code data is replaced by its value when rendering and printing. With `ask_at_print` the print forms ask for it (labelled `prompt`) and use the answer for that job only; agents pass such values as `variables` to print.submit, export.* and render.preview.",
       "id": "variable.set",
       "journal": true,
       "kind": "edit",
@@ -11859,11 +11893,22 @@ expression: r
       "output_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "ask_at_print": {
+            "description": "Whether the print forms ask for this variable.",
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
           "previous": {
             "description": "Previous value, if the variable existed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prompt": {
+            "description": "Label of its field in the print form, when it has one.",
             "type": [
               "string",
               "null"
@@ -11876,7 +11921,9 @@ expression: r
         "required": [
           "name",
           "value",
-          "previous"
+          "previous",
+          "ask_at_print",
+          "prompt"
         ],
         "title": "SetOutput",
         "type": "object"
@@ -11885,6 +11932,14 @@ expression: r
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "ask_at_print": {
+            "default": null,
+            "description": "Ask for this variable when printing: the print forms show a field for it, filled\nwith `value`, and what is typed there is used for that job only. Unchanged when\nabsent (a new variable is not asked for).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "doc_id": {
             "default": null,
             "type": [
@@ -11895,6 +11950,14 @@ expression: r
           "name": {
             "description": "Variable name, used as `{{name}}` in text and code data.",
             "type": "string"
+          },
+          "prompt": {
+            "default": null,
+            "description": "Label of the field in the print form; the variable name when empty. Unchanged when\nabsent. Needs a variable that is asked for.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "value": {
             "type": "string"
@@ -12817,7 +12880,7 @@ expression: r
       "undoable": true
     },
     {
-      "description": "Render a page to the exact 1-bit print raster and return it as base64 PNG with its size in dots. dpi defaults to the label's printer model (else 203). Bindings are filled from `record` (1-based, default 1), serials and variables.",
+      "description": "Render a page to the exact 1-bit print raster and return it as base64 PNG with its size in dots. dpi defaults to the label's printer model (else 203). Bindings are filled from `record` (1-based, default 1), serials and variables; `variables` gives variable values for this preview only.",
       "id": "render.preview",
       "journal": false,
       "kind": "query",
@@ -12895,6 +12958,14 @@ expression: r
               "integer",
               "null"
             ]
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "Variable values for this job only, by name. They replace the document's values in\nthe bindings and leave the document as it is; meant for the variables marked\n`ask_at_print` (see `variable.set`).",
+            "type": "object"
           }
         },
         "title": "PreviewParams",
@@ -14108,7 +14179,7 @@ expression: r
       "undoable": false
     },
     {
-      "description": "Render and print at the connected model's dpi: one label per data record (`records` like `1,3,5-7`, default all) or `count` labels without data, with bindings and serials filled in. copies 1–999 (default 1) or per record from `copies_column`; density defaults to the label's, else the model's. Jobs go through the print queue; by default the command waits until the job has printed, `wait: false` returns {job_id} at once. offset_x_mm/offset_y_mm (±10) move the print, mirror flips it for transparent media, rotate_180 turns it for the other output direction. grayscale prints 16 gray levels instead of dithered dots, on models with `gray`. cut picks the cut after each label from the model's `cut` list. Elements whose color is red print red on models with `red` and black on the others. Run doc.check first.",
+      "description": "Render and print at the connected model's dpi: one label per data record (`records` like `1,3,5-7`, default all) or `count` labels without data, with bindings and serials filled in. copies 1–999 (default 1) or per record from `copies_column`; density defaults to the label's, else the model's. Jobs go through the print queue; by default the command waits until the job has printed, `wait: false` returns {job_id} at once. offset_x_mm/offset_y_mm (±10) move the print, mirror flips it for transparent media, rotate_180 turns it for the other output direction. grayscale prints 16 gray levels instead of dithered dots, on models with `gray`. cut picks the cut after each label from the model's `cut` list. Elements whose color is red print red on models with `red` and black on the others. `variables` gives variable values for this job only, without changing the document. Run doc.check first.",
       "id": "print.submit",
       "journal": false,
       "kind": "device",
@@ -14326,6 +14397,14 @@ expression: r
               "boolean",
               "null"
             ]
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "Variable values for this job only, by name. They replace the document's values in\nthe bindings and leave the document as it is; meant for the variables marked\n`ask_at_print` (see `variable.set`).",
+            "type": "object"
           },
           "wait": {
             "default": null,

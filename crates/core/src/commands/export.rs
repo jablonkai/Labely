@@ -1,5 +1,7 @@
 //! `export.png`, `export.pdf`: write the print raster to a file (ADR-0018).
 
+use std::collections::BTreeMap;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +35,11 @@ pub struct PngParams {
     /// Data record, 1-based (default 1).
     #[serde(default)]
     pub record: Option<usize>,
+    /// Variable values for this job only, by name. They replace the document's values in
+    /// the bindings and leave the document as it is; meant for the variables marked
+    /// `ask_at_print` (see `variable.set`).
+    #[serde(default)]
+    pub variables: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -57,7 +64,8 @@ impl Command for ExportPng {
         CommandMeta::edit(
             "Export PNG",
             "Write one label as a 1-bit PNG: the exact print raster at `dpi` (default: the \
-             model's, else 203), for `page` and data `record` (1-based, default 1).",
+             model's, else 203), for `page` and data `record` (1-based, default 1). \
+             `variables` gives variable values for this export only.",
         )
         .undoable(false)
         .journal(false)
@@ -67,6 +75,7 @@ impl Command for ExportPng {
     fn run(ctx: &mut Ctx<'_>, p: PngParams) -> Result<PngOutput, CommandError> {
         let doc = ctx.doc_arc(p.doc_id.as_deref())?;
         let path = ctx.check_path("path", &p.path, true)?;
+        let doc = super::job_doc(ctx, doc, p.variables)?;
         let dpi = pick_dpi(ctx, &doc, p.dpi)?;
         let record = p.record.unwrap_or(1);
         let row = record_index(&doc, record)?;
@@ -101,6 +110,11 @@ pub struct PdfParams {
     /// Labels without a data source, 1–5000 (default 1); serials advance per label.
     #[serde(default)]
     pub count: Option<u32>,
+    /// Variable values for this job only, by name. They replace the document's values in
+    /// the bindings and leave the document as it is; meant for the variables marked
+    /// `ask_at_print` (see `variable.set`).
+    #[serde(default)]
+    pub variables: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -127,7 +141,7 @@ impl Command for ExportPdf {
             "Write labels to a PDF, one page per label sized to the label in mm, each the exact \
              1-bit print raster at `dpi`. With data: one label per record (`records` like \
              `1,3,5-7`, default all); without: `count` labels (default 1) with serials \
-             advancing.",
+             advancing. `variables` gives variable values for this export only.",
         )
         .undoable(false)
         .journal(false)
@@ -137,6 +151,7 @@ impl Command for ExportPdf {
     fn run(ctx: &mut Ctx<'_>, p: PdfParams) -> Result<PdfOutput, CommandError> {
         let doc = ctx.doc_arc(p.doc_id.as_deref())?;
         let path = ctx.check_path("path", &p.path, true)?;
+        let doc = super::job_doc(ctx, doc, p.variables)?;
         let dpi = pick_dpi(ctx, &doc, p.dpi)?;
         let labels: Vec<Option<usize>> = match &doc.data {
             Some(data) => {

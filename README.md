@@ -12,6 +12,8 @@ server for AI agents, and Android and iOS apps.
   lines.
 - Data merge from CSV and spreadsheets (`.csv`, `.tsv`, `.xlsx`, `.xls`, `.ods`), serial
   numbers, and scan-to-print record lookup.
+- Variables asked for at print time: the print dialog shows a field for each, and the value
+  is used for that print only (`--var name=value` on the command line).
 - Print queue and history, multiple printers, copies (also per record, from a column),
   density, offset, mirror, 180° rotation and cut options for printers with a cutter.
 - A check before printing that reports printing problems.
@@ -74,6 +76,7 @@ labely render  examples/hello-b21pro.labely -o hello.png
 labely print   examples/hello-b21pro.labely -p ble:<id> --copies 2
 labely print   label.labely -p usb:/dev/cu.usbmodem1 --data names.csv --records 1-10
 labely export  label.labely -o labels.pdf --data names.csv
+labely print   badge.labely -p ble:<id> --var "name=Ada Lovelace"
 labely check   label.labely                      # report printing problems
 labely models                                    # every known printer model
 labely run     label.labely --cmd <command> --params '{…}' --save

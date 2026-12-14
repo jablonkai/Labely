@@ -1,5 +1,7 @@
 //! Modal dialogs: new document, templates, print, about.
 
+use std::collections::BTreeMap;
+
 use egui::{Color32, Context, CornerRadius, Margin, Modal, RichText, Sense, Stroke, Ui, vec2};
 use labely_core::commands::device::JobPick;
 use labely_core::services::CutMode;
@@ -59,6 +61,9 @@ pub struct PrintForm {
     pub copies_column: String,
     /// Address whose saved offsets are loaded into the form.
     pub offsets_for: Option<String>,
+    /// What was typed for the variables asked at print time, by name (issue #212). Job
+    /// parameters: they never reach the document.
+    pub variables: BTreeMap<String, String>,
 }
 
 impl Default for PrintForm {
@@ -79,7 +84,22 @@ impl Default for PrintForm {
             cut: None,
             copies_column: String::new(),
             offsets_for: None,
+            variables: BTreeMap::new(),
         }
+    }
+}
+
+impl PrintForm {
+    /// The `variables` of the job for `doc`: what the form holds for the variables the
+    /// document asks for. The others keep the document's value.
+    pub fn job_variables(&self, doc: &labely_core::Document) -> BTreeMap<String, String> {
+        self.variables
+            .iter()
+            .filter(|(name, _)| {
+                doc.ask_at_print.contains_key(*name) && doc.variables.contains_key(*name)
+            })
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect()
     }
 }
 
@@ -705,7 +725,43 @@ pub fn open_print(app: &mut LabelyApp) {
             app.ui.print.address = address;
         }
     }
+    // A print starts from the document's values, not from the last job's answers.
+    app.ui.print.variables.clear();
     app.ui.dialog = Some(Dialog::Print);
+}
+
+/// The fields of the variables asked at print time, above the preview (issue #212). What
+/// is typed goes into the form and from there into the preview and the job.
+fn asked_fields(app: &LabelyApp, ui: &mut Ui, doc: &labely_core::Document, form: &mut PrintForm) {
+    let asked = doc.asked_variables();
+    if asked.is_empty() {
+        return;
+    }
+    ui.spacing_mut().item_spacing.y = 6.0;
+    caption(ui, &app.i18n.t("print-ask"));
+    egui::ScrollArea::vertical()
+        .id_salt("print-ask")
+        .max_height(132.0)
+        .show(ui, |ui| {
+            for v in asked {
+                let l = ui
+                    .label(RichText::new(&v.label).size(11.5).color(theme::pal().muted))
+                    .id;
+                let mut text = form.variables.get(&v.name).unwrap_or(&v.value).clone();
+                let r = ui
+                    .add(egui::TextEdit::singleline(&mut text).desired_width(360.0))
+                    .labelled_by(l);
+                if r.changed() {
+                    form.variables.insert(v.name, text);
+                }
+            }
+        });
+    ui.label(
+        RichText::new(app.i18n.t("print-ask-hint"))
+            .size(11.5)
+            .color(theme::pal().muted),
+    );
+    ui.add_space(10.0);
 }
 
 /// The print dialog (design screen 3): preview with record paging on the left, printer and
@@ -714,7 +770,6 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
     let connected = app.session.services().devices.connected();
     let mut form = app.ui.print.clone();
     load_offsets(app, &mut form);
-    crate::canvas::sync_raster(app, ui.ctx());
     let mut close = false;
     ui.set_width(820.0);
     ui.horizontal(|ui| {
@@ -736,11 +791,18 @@ fn print(app: &mut LabelyApp, ui: &mut Ui) -> bool {
         .and_then(|d| d.data.as_ref())
         .map(|d| d.rows.len());
     ui.horizontal_top(|ui| {
-        // Left: preview.
+        // Left: the asked variables, then the preview.
         ui.allocate_ui_with_layout(
             vec2(392.0, 400.0),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
+                if let Some(doc) = &doc {
+                    // In a scope of its own: its spacing is not the preview's.
+                    ui.scope(|ui| asked_fields(app, ui, doc, &mut form));
+                }
+                // The preview shows what was typed, in the frame it was typed in.
+                app.ui.print.variables.clone_from(&form.variables);
+                crate::canvas::sync_raster(app, ui.ctx());
                 egui::Frame::new()
                     .fill(theme::pal().bg)
                     .corner_radius(CornerRadius::same(theme::RADIUS_LG))
@@ -1258,6 +1320,12 @@ pub(crate) fn submit_connected(app: &mut LabelyApp, form: &PrintForm) -> bool {
         }
     } else if form.count > 1 {
         p["count"] = json!(form.count);
+    }
+    if let Some(doc) = app.session.doc(None) {
+        let variables = form.job_variables(doc);
+        if !variables.is_empty() {
+            p["variables"] = json!(variables);
+        }
     }
     if form.offset_x_mm != 0.0 {
         p["offset_x_mm"] = json!(form.offset_x_mm);

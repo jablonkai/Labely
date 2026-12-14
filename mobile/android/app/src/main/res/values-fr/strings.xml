@@ -478,6 +478,8 @@
     <string name="paper_use_size">Utiliser cette taille</string>
     <string name="paste">Coller</string>
     <string name="print_advanced">Avancé</string>
+    <string name="print_ask">À remplir avant l’impression</string>
+    <string name="print_ask_hint">Utilisé pour cette impression uniquement. L’étiquette n’est pas modifiée.</string>
     <string name="print_cancel">Annuler l’impression</string>
     <string name="print_count">Étiquettes</string>
     <string name="print_count_sub">Les numéros de série avancent à chaque étiquette</string>

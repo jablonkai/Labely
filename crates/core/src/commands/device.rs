@@ -1,5 +1,6 @@
 //! `device.*` and `print.submit`.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use schemars::JsonSchema;
@@ -433,6 +434,11 @@ pub struct PrintParams {
     /// command returns at once; follow it with job.get or job.wait.
     #[serde(default)]
     pub wait: Option<bool>,
+    /// Variable values for this job only, by name. They replace the document's values in
+    /// the bindings and leave the document as it is; meant for the variables marked
+    /// `ask_at_print` (see `variable.set`).
+    #[serde(default)]
+    pub variables: BTreeMap<String, String>,
 }
 
 /// Largest print offset either way, in mm.
@@ -926,14 +932,16 @@ impl Command for PrintSubmit {
              for the other output direction. grayscale prints 16 gray levels instead of \
              dithered dots, on models with `gray`. cut picks the cut after each label from \
              the model's `cut` list. Elements whose color is red print red on \
-             models with `red` and black on the others. Run doc.check first.",
+             models with `red` and black on the others. `variables` gives variable \
+             values for this job only, without changing the document. Run doc.check first.",
         )
         .needs_print()
         .detached()
     }
 
-    fn run(ctx: &mut Ctx<'_>, p: PrintParams) -> Result<PrintOutput, CommandError> {
+    fn run(ctx: &mut Ctx<'_>, mut p: PrintParams) -> Result<PrintOutput, CommandError> {
         let doc = ctx.doc_arc(p.doc_id.as_deref())?;
+        let doc = super::job_doc(ctx, doc, std::mem::take(&mut p.variables))?;
         let address = pick_address(ctx, p.address.clone())?;
         let devices = ctx.services().devices.clone();
         let model = devices

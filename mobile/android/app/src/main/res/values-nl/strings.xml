@@ -472,6 +472,8 @@
     <string name="paper_use_size">Dit formaat gebruiken</string>
     <string name="paste">Plakken</string>
     <string name="print_advanced">Geavanceerd</string>
+    <string name="print_ask">Invullen voor het afdrukken</string>
+    <string name="print_ask_hint">Geldt alleen voor deze afdruk. Het label wordt niet gewijzigd.</string>
     <string name="print_cancel">Afdrukken annuleren</string>
     <string name="print_count">Labels</string>
     <string name="print_count_sub">Volgnummers lopen per label op</string>

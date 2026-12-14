@@ -53,8 +53,8 @@ Hints:
 | `template.duplicate` | edit | ref (a starter or library template), name, folder → ref |
 | `template.delete` | edit | ref (library only) |
 | `template.folder` | edit | op (create, rename, delete), folder, to, with_templates → folders |
-| `export.png` | edit | path, dpi, page, record |
-| `export.pdf` | edit | path, dpi, records or count → pages (one per label) |
+| `export.png` | edit | path, dpi, page, record, variables (values for this export only) |
+| `export.pdf` | edit | path, dpi, records or count, variables (values for this export only) → pages (one per label) |
 | `element.add_text` | edit | frame\*, text, font_family, font_size_pt, bold, italic, underline, align, valign, line_spacing, letter_spacing_mm, wrap, fit (none, shrink, fill), invert, direction (horizontal, vertical), max_length_mm |
 | `element.add_barcode` | edit | frame\*, data, symbology, human_readable, text_size_pt |
 | `element.add_code2d` | edit | frame\*, data, symbology, ecc |
@@ -86,7 +86,7 @@ Hints:
 | `history.journal` | query | since |
 | `selection.set` | ui | ids, mode (replace, add, remove, toggle) |
 | `selection.get` | query | doc_id |
-| `variable.set` | edit | name, value (used as `{{name}}`) |
+| `variable.set` | edit | name, value (used as `{{name}}`), ask_at_print (the print forms ask for it), prompt (label of that field) → name, value, previous, ask_at_print, prompt |
 | `data.attach_csv` | edit | path or text, delimiter, header |
 | `data.attach_xlsx` | edit | path (.xlsx, .xls, .ods), sheet, header |
 | `data.attach_images` | edit | paths (1–500), column (default `image`), place, fit, dither → one record per image, element_id |
@@ -97,7 +97,7 @@ Hints:
 | `data.find_record` | query | value (trimmed, exact), column (default: any) → first record (1-based), matches |
 | `data.set_serial` | edit | name (default `serial`), start, step, digits, prefix, suffix |
 | `data.remove_serial` | edit | name |
-| `render.preview` | query | dpi, page, record |
+| `render.preview` | query | dpi, page, record, variables (values for this preview only) |
 | `device.scan` | device | timeout_ms |
 | `device.list` | device | |
 | `device.models` | device | |
@@ -106,7 +106,7 @@ Hints:
 | `device.calibrate` | device | address, media (default: the label's) |
 | `device.settings` | device | address → settings {auto_off_level, sound_power, sound_bluetooth} |
 | `device.set_settings` | device | address, auto_off_level (1–4), sound_power, sound_bluetooth → settings |
-| `print.submit` | device | address, copies, density, records, count, copies_column, offset_x_mm, offset_y_mm, mirror, rotate_180, grayscale (models with `gray`), cut (`none`, or a mode from the model's `cut`: `partial`, `full`, `half`), wait; red elements go out as a red plane → job_id, state |
+| `print.submit` | device | address, copies, density, records, count, copies_column, variables (`{name: value}` for this job only, the document is not changed), offset_x_mm, offset_y_mm, mirror, rotate_180, grayscale (models with `gray`), cut (`none`, or a mode from the model's `cut`: `partial`, `full`, `half`), wait; red elements go out as a red plane → job_id, state |
 | `job.list` | query | → paused, jobs [{id, state, address, doc_name, pages_done, pages_total, error, …}] |
 | `job.get` | query | id |
 | `job.wait` | device | id, timeout_ms (default 60000, max 600000) |
@@ -185,7 +185,11 @@ Printer addresses:
 ## Bindings
 
 `{{name}}` in a text, barcode or 2D-code string is filled at render and print time. It resolves
-to a data column, then a serial, then a variable. Date bindings are computed at render time:
+to a data column, then a serial, then a variable. A variable set with
+`variable.set {ask_at_print: true}` is asked for in the print dialogs of the studio and the
+mobile apps (ADR-0048). Its value there, and any `variables: {name: value}` given to
+`print.submit`, `export.png`, `export.pdf` or `render.preview`, is used for that job only: the
+document, its undo history and its file stay as they are. Date bindings are computed at render time:
 
 | Binding | Example output |
 |---|---|

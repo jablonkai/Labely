@@ -36,6 +36,10 @@ pub struct Document {
     /// Free variables usable as `{{name}}` in string properties.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub variables: BTreeMap<String, String>,
+    /// Variables asked for at print time, by name: the print forms show one field for
+    /// each, and the value typed there is used for that job only.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ask_at_print: BTreeMap<String, PrintPrompt>,
     /// Attached data source; each row is one record, printed as one label (v2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<DataSource>,
@@ -56,6 +60,7 @@ impl Document {
             pages: vec![Page::default()],
             assets: BTreeMap::new(),
             variables: BTreeMap::new(),
+            ask_at_print: BTreeMap::new(),
             data: None,
             serials: BTreeMap::new(),
             next_id: 1,
@@ -67,6 +72,22 @@ impl Document {
         let id = ElementId(self.next_id);
         self.next_id += 1;
         id
+    }
+
+    /// The variables asked for at print time, by name, each with the label of its field and
+    /// the document's value as the default.
+    pub fn asked_variables(&self) -> Vec<AskedVariable> {
+        self.ask_at_print
+            .iter()
+            .filter_map(|(name, prompt)| {
+                let value = self.variables.get(name)?;
+                Some(AskedVariable {
+                    name: name.clone(),
+                    label: prompt.label.clone().unwrap_or_else(|| name.clone()),
+                    value: value.clone(),
+                })
+            })
+            .collect()
     }
 
     /// Iterate all elements on all pages.
@@ -111,6 +132,24 @@ impl Document {
             .flat_map(|p| p.elements.iter_mut())
             .find(|e| e.id == id)
     }
+}
+
+/// How a variable is asked for at print time.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrintPrompt {
+    /// Label of the field; the variable name when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// One field of a print form, from [`Document::asked_variables`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskedVariable {
+    pub name: String,
+    pub label: String,
+    /// The document's value, shown as the default.
+    pub value: String,
 }
 
 /// Tabular data embedded in the document. Cells are text; column names are the binding

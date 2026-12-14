@@ -472,6 +472,8 @@
     <string name="paper_use_size">Diese Größe verwenden</string>
     <string name="paste">Einfügen</string>
     <string name="print_advanced">Erweitert</string>
+    <string name="print_ask">Vor dem Drucken ausfüllen</string>
+    <string name="print_ask_hint">Gilt nur für diesen Druck. Das Etikett wird nicht geändert.</string>
     <string name="print_cancel">Drucken abbrechen</string>
     <string name="print_count">Etiketten</string>
     <string name="print_count_sub">Seriennummern zählen mit jedem Etikett weiter</string>

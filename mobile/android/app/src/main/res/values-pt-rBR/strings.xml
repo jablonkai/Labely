@@ -478,6 +478,8 @@
     <string name="paper_use_size">Usar este tamanho</string>
     <string name="paste">Colar</string>
     <string name="print_advanced">Avançado</string>
+    <string name="print_ask">Preencher antes de imprimir</string>
+    <string name="print_ask_hint">Usado só nesta impressão. A etiqueta não é alterada.</string>
     <string name="print_cancel">Cancelar impressão</string>
     <string name="print_count">Etiquetas</string>
     <string name="print_count_sub">Os números de série avançam a cada etiqueta</string>

@@ -98,6 +98,10 @@ enum Cmd {
         /// PDF without data: number of labels (serials advance per label).
         #[arg(long)]
         count: Option<u32>,
+        /// Value of a variable for this run only, as `name=value` (repeatable). The
+        /// document is not changed.
+        #[arg(long = "var", value_name = "NAME=VALUE", value_parser = parse_var)]
+        vars: Vec<(String, String)>,
     },
     /// Check a document for printing problems.
     Check {
@@ -147,6 +151,10 @@ enum Cmd {
         /// Cut after each label, on a printer with a cutter; `labely models` lists the cuts.
         #[arg(long, value_parser = ["none", "partial", "full", "half"])]
         cut: Option<String>,
+        /// Value of a variable for this run only, as `name=value` (repeatable). The
+        /// document is not changed.
+        #[arg(long = "var", value_name = "NAME=VALUE", value_parser = parse_var)]
+        vars: Vec<(String, String)>,
     },
     /// Show a printer's status (battery, lid, loaded labels).
     Status {
@@ -160,6 +168,21 @@ enum Cmd {
     },
     /// List known printer models.
     Models,
+}
+
+/// Parse a `--var name=value`; the value may be empty and may contain `=`.
+fn parse_var(s: &str) -> Result<(String, String), String> {
+    match s.split_once('=') {
+        Some((name, value)) if !name.trim().is_empty() => {
+            Ok((name.trim().to_owned(), value.to_owned()))
+        }
+        _ => Err("expected NAME=VALUE".to_owned()),
+    }
+}
+
+/// The `variables` param of a print or export from the `--var` flags; a later flag wins.
+fn job_variables(vars: Vec<(String, String)>) -> Value {
+    Value::Object(vars.into_iter().map(|(n, v)| (n, Value::from(v))).collect())
 }
 
 struct Ctx {
@@ -361,6 +384,7 @@ fn run(cli: Cli) -> Result<()> {
             data,
             records,
             count,
+            vars,
         } => {
             ctx.open(&file)?;
             if let Some(d) = &data {
@@ -369,7 +393,7 @@ fn run(cli: Cli) -> Result<()> {
             let pdf = output
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
-            let mut p = json!({ "path": output });
+            let mut p = json!({ "path": output, "variables": job_variables(vars) });
             if let Some(d) = dpi {
                 p["dpi"] = json!(d);
             }
@@ -414,13 +438,18 @@ fn run(cli: Cli) -> Result<()> {
             rotate_180,
             grayscale,
             cut,
+            vars,
         } => {
             ctx.open(&file)?;
             if let Some(d) = &data {
                 ctx.attach(d)?;
             }
             ctx.exec("device.connect", json!({ "address": printer }))?;
-            let mut p = json!({ "address": printer, "copies": copies });
+            let mut p = json!({
+                "address": printer,
+                "copies": copies,
+                "variables": job_variables(vars),
+            });
             if let Some(d) = density {
                 p["density"] = json!(d);
             }
