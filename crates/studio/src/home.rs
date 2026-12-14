@@ -721,6 +721,8 @@ fn template_card(app: &mut LabelyApp, ui: &mut Ui, t: &TemplateInfo, width: f32)
 fn recent(app: &mut LabelyApp, ui: &mut Ui) {
     let q = app.ui.home_query.to_lowercase();
     let mut open = None;
+    // Opened for printing from the item's context menu (ADR-0058).
+    let mut print = None;
     let full = ui.available_height();
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -801,6 +803,12 @@ fn recent(app: &mut LabelyApp, ui: &mut Ui) {
             if resp.clicked() {
                 open = Some(path.clone());
             }
+            resp.context_menu(|ui| {
+                if ui.button(app.i18n.t("operator-open-file")).clicked() {
+                    print = Some(path.clone());
+                    ui.close();
+                }
+            });
         }
         at_bottom(ui, "home-agents-card", |ui| {
             egui::Frame::new()
@@ -829,6 +837,9 @@ fn recent(app: &mut LabelyApp, ui: &mut Ui) {
     });
     if let Some(path) = open {
         app.open_recent(&path);
+    }
+    if let Some(path) = print {
+        app.open_for_printing(&path);
     }
 }
 

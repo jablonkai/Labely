@@ -198,7 +198,8 @@ Printer addresses:
 `{{name}}` in a text, barcode or 2D-code string is filled at render and print time. It resolves
 to a data column, then a serial, then a variable. A variable set with
 `variable.set {ask_at_print: true}` is asked for in the print dialogs of the studio and the
-mobile apps (ADR-0048). Its value there, and any `variables: {name: value}` given to
+mobile apps (ADR-0048), and on their operator screen for a label opened for printing
+(ADR-0058). Its value there, and any `variables: {name: value}` given to
 `print.submit`, `export.png`, `export.pdf` or `render.preview`, is used for that job only: the
 document, its undo history and its file stay as they are. Date bindings are computed at render time:
 

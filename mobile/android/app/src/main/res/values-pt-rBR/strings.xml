@@ -520,6 +520,15 @@
     <string name="print_advanced">Avançado</string>
     <string name="print_ask">Preencher antes de imprimir</string>
     <string name="print_ask_hint">Usado só nesta impressão. A etiqueta não é alterada.</string>
+    <!-- Operator screen: a label opened for printing (ADR-0058) -->
+    <string name="operator_open">Abrir para imprimir</string>
+    <string name="operator_title">Aberta para imprimir</string>
+    <string name="operator_subtitle">Preencha os campos, escolha a quantidade e imprima. A etiqueta não pode ser editada aqui.</string>
+    <string name="operator_nothing">Esta etiqueta não tem nada para preencher. Escolha a quantidade e imprima.</string>
+    <string name="operator_edit">Editar modelo…</string>
+    <string name="operator_edit_title">Editar o modelo?</string>
+    <string name="operator_edit_text">O editor abre e a etiqueta pode ser alterada. As alterações são salvas na hora. Isso evita alterações acidentais; não é um bloqueio.</string>
+    <string name="operator_edit_confirm">Editar modelo</string>
     <string name="print_cancel">Cancelar impressão</string>
     <string name="print_count">Etiquetas</string>
     <string name="print_count_sub">Os números de série avançam a cada etiqueta</string>

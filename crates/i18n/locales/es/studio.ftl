@@ -446,6 +446,16 @@ print-copies-column-hint = Una columna con el número de copias de cada registro
 print-preview = Vista previa (tal como se imprime)
 print-ask = Rellenar antes de imprimir
 print-ask-hint = Solo se usa en esta impresión. La etiqueta no cambia.
+# Operator screen: a document opened for printing (ADR-0058)
+operator-open = Abrir para imprimir…
+operator-open-file = Abrir para imprimir
+operator-title = Abierta para imprimir
+operator-subtitle = Rellena los campos, elige la cantidad e imprime. Aquí no se puede editar la etiqueta.
+operator-nothing = Esta etiqueta no tiene nada que rellenar. Elige la cantidad e imprime.
+operator-edit = Editar plantilla…
+operator-edit-title = ¿Editar la plantilla?
+operator-edit-text = Se abre el editor y se puede cambiar la etiqueta. Los cambios llegan al archivo solo al guardarlo. Esto evita cambios accidentales; no es un bloqueo.
+operator-edit-confirm = Editar plantilla
 data-sheet = Hoja
 data-header-row = La primera fila es el encabezado
 data-header-row-hint = Desactivado: la primera fila son datos y las columnas se llaman A, B, C…

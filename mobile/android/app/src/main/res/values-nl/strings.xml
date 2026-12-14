@@ -514,6 +514,15 @@
     <string name="print_advanced">Geavanceerd</string>
     <string name="print_ask">Invullen voor het afdrukken</string>
     <string name="print_ask_hint">Geldt alleen voor deze afdruk. Het label wordt niet gewijzigd.</string>
+    <!-- Operator screen: a label opened for printing (ADR-0058) -->
+    <string name="operator_open">Openen om af te drukken</string>
+    <string name="operator_title">Geopend om af te drukken</string>
+    <string name="operator_subtitle">Vul de velden in, kies het aantal en druk af. Het label kan hier niet worden bewerkt.</string>
+    <string name="operator_nothing">Dit label heeft niets om in te vullen. Kies het aantal en druk af.</string>
+    <string name="operator_edit">Sjabloon bewerken…</string>
+    <string name="operator_edit_title">Sjabloon bewerken?</string>
+    <string name="operator_edit_text">De editor wordt geopend en het label kan worden gewijzigd. Wijzigingen worden meteen opgeslagen. Dit voorkomt per ongeluk wijzigen; het is geen vergrendeling.</string>
+    <string name="operator_edit_confirm">Sjabloon bewerken</string>
     <string name="print_cancel">Afdrukken annuleren</string>
     <string name="print_count">Labels</string>
     <string name="print_count_sub">Volgnummers lopen per label op</string>

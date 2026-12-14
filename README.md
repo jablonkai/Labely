@@ -21,6 +21,8 @@ server for AI agents, and Android and iOS apps.
   and lower case, lines dropped when empty, and elements hidden when their data is empty.
 - Variables asked for at print time: the print dialog shows a field for each, and the value
   is used for that print only (`--var name=value` on the command line).
+- Open for printing: an operator screen with the preview, the fields to fill in, the count
+  and Print, and no way to change the design by accident (`labely-studio --print-mode FILE`).
 - Labels on a continuous roll as long as their content: each label of a merge is fed at its
   own length, between a shortest and a longest length, with a margin after the content.
 - Print queue and history, multiple printers, copies (also per record, from a column),

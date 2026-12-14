@@ -63,6 +63,20 @@ import org.labely.app.ui.theme.Type
  */
 @Composable
 fun PrintSheet(ed: EditorState, onDismiss: () -> Unit) {
+    // The answers are this sheet's: the canvas goes back to the document's values with it.
+    DisposableEffect(Unit) { onDispose { ed.clearAnswers() } }
+    Sheet(stringResource(R.string.print), { ed.clearProgress(); onDismiss() }) {
+        PrintForm(ed, operator = false)
+    }
+}
+
+/**
+ * The print sheet's content, also the operator screen's (ADR-0058): the asked variables, the
+ * preview, printer, records and copies, the options, the check result and Print. With
+ * [operator] it says so when the label asks for nothing to fill in.
+ */
+@Composable
+fun PrintForm(ed: EditorState, operator: Boolean) {
     val app = ed.app
     val doc = ed.doc ?: return
     val printer = app.printer
@@ -99,11 +113,11 @@ fun PrintSheet(ed: EditorState, onDismiss: () -> Unit) {
     }
     val labels = copies * perCopy
     LaunchedEffect(printer?.address) { ed.check() }
-    // The answers are this sheet's: the canvas goes back to the document's values with it.
-    DisposableEffect(Unit) { onDispose { ed.clearAnswers() } }
 
-    Sheet(stringResource(R.string.print), { ed.clearProgress(); onDismiss() }) {
-        if (doc.asked.isNotEmpty()) {
+    run {
+        if (operator && doc.asked.isEmpty()) {
+            Text(stringResource(R.string.operator_nothing), style = Type.caption.copy(color = Palette.muted))
+        } else if (doc.asked.isNotEmpty()) {
             // The variables asked at print time, before the preview that shows them.
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(R.string.print_ask), style = Type.bodyStrong)

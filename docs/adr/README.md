@@ -59,3 +59,4 @@
 | [0055](0055-vcard-contacts-data-source.md) | vCard files and contacts as a data source | proposed |
 | [0056](0056-more-symbologies-and-gs1.md) | More barcode symbologies and a GS1 AI helper | proposed |
 | [0057](0057-share-links.md) | Share a label as a link or QR code | proposed |
+| [0058](0058-operator-mode.md) | Operator mode: open a label for printing | proposed |

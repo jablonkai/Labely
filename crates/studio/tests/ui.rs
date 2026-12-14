@@ -3891,3 +3891,127 @@ fn gs1_fields_edit_the_element_string() {
     assert_eq!(data(&h), "(10)LOT7");
     assert!(h.query_by_label("Valid GS1 data").is_some());
 }
+
+/// A template with a variable asked at print time, saved to `dir`; returns its path.
+fn asked_template(dir: &std::path::Path, ask: bool) -> std::path::PathBuf {
+    let mut app = LabelyApp::new(None, options());
+    app.run(
+        "doc.new",
+        json!({"name": "Shelf", "width_mm": 30, "height_mm": 20}),
+    );
+    app.run(
+        "element.add_text",
+        json!({"x_mm": 2, "y_mm": 2, "width_mm": 26, "height_mm": 10, "text": "{{lot}}"}),
+    );
+    let mut p = json!({"name": "lot", "value": "", "ask_at_print": ask});
+    if ask {
+        p["prompt"] = json!("Lot number");
+    }
+    let env = app.run("variable.set", p);
+    assert!(env.ok, "{:?}", env.error);
+    let path = dir.join("shelf.labely");
+    assert!(app.run("doc.save", json!({ "path": path })).ok);
+    path
+}
+
+/// `--print-mode FILE` opens the operator screen (issue #222, ADR-0058): the asked fields,
+/// the preview and Print, and nothing that edits the label. What is typed reaches the
+/// preview and the job; the document and its file stay as they were.
+#[test]
+fn print_mode_fills_in_and_prints_without_editing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = asked_template(dir.path(), true);
+    let saved = std::fs::read(&path).unwrap();
+    let mut app = LabelyApp::new(
+        None,
+        StudioOptions {
+            open: Some(path.clone()),
+            print_mode: true,
+            history_dir: Some(dir.path().join("history")),
+            ..options()
+        },
+    );
+    let out = dir.path().join("out");
+    app.ui.print.address = format!("fake:{}", out.display());
+    let mut h = harness(app);
+    h.run();
+    assert!(h.state().operating());
+    assert!(h.query_by_label("Fill in before printing").is_some());
+    assert!(h.query_by_label("Preview (as printed)").is_some());
+    // No editing surface: only a File menu, no Edit or Insert menu, no inspector.
+    assert!(h.query_by_label("File").is_some());
+    for gone in ["Edit", "Insert", "Arrange", "Save as…", "Undo"] {
+        assert!(h.query_by_label(gone).is_none(), "{gone} is shown");
+    }
+    assert!(h.state().ui.last_view.is_none(), "no canvas");
+    // Editor shortcuts do nothing.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.run();
+    assert!(h.state().selection().is_empty());
+    let field = h.get_by_label("Lot number");
+    field.focus();
+    field.type_text("L-7");
+    h.run();
+    assert_eq!(
+        h.state().raster().unwrap().values["lot"],
+        "L-7",
+        "the preview shows it"
+    );
+    h.get_by_label("Print 1 label").click();
+    settle_devices(&mut h);
+    h.run_steps(3);
+    let job = h.state().session.jobs().list()[0].clone();
+    h.state().session.jobs().wait(&job.id, None).unwrap();
+    // The job got the value; the screen stays for the next label.
+    let address = h.state().ui.print.address.clone();
+    let app = h.state_mut();
+    assert!(
+        app.run(
+            "print.submit",
+            json!({"address": address, "variables": {"lot": "L-7"}})
+        )
+        .ok
+    );
+    let page = |n: u32| std::fs::read(out.join(format!("job-000{n}/page-01.png"))).unwrap();
+    assert_eq!(page(1), page(2), "the typed value was printed");
+    assert!(app.operating());
+    assert!(!app.session.is_dirty(None), "the document is not dirty");
+    assert_eq!(app.session.doc(None).unwrap().variables["lot"], "");
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        saved,
+        "the file is untouched"
+    );
+}
+
+/// "Edit template…" asks first, then opens the full editor on the same document.
+#[test]
+fn operator_screen_leaves_for_the_editor_after_asking() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = asked_template(dir.path(), false);
+    let mut app = LabelyApp::new(None, options());
+    assert!(app.open_for_printing(&path));
+    let mut h = harness(app);
+    h.run();
+    // Nothing is asked for: the screen says so.
+    assert!(
+        h.query_by_label("This label has nothing to fill in. Set the count and print.")
+            .is_some()
+    );
+    h.get_by_label("Edit template…").click();
+    h.run();
+    assert!(h.query_by_label("Edit the template?").is_some());
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(h.state().operating(), "Cancel keeps the operator screen");
+    h.get_by_label("Edit template…").click();
+    h.run();
+    h.get_by_label("Edit template").click();
+    h.run_steps(3);
+    assert!(!h.state().operating());
+    assert!(h.state().editing());
+    assert!(
+        h.query_by_label("Edit").is_some(),
+        "the editor's menus are back"
+    );
+}

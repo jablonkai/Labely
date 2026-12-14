@@ -189,6 +189,9 @@ Ideas parked until everything above is done.
   - Share a label as a `labely://` link or QR code (ADR-0057, #221) is in code on every
     frontend. Open: the scheme registered by the packaged studio on macOS, Windows and Linux,
     a link opened from a messenger on a phone, and https app links, which need a domain.
+  - Operator mode, a label opened for printing with editing locked (ADR-0058, #222), is in
+    code on every frontend. Open: the operator screens on a phone, and opening a `labely://`
+    link in it.
 
 - **Mobile parity.** Done in code on Android and iOS (ADR-0042): data merge, the barcode
   screen, export, printer settings, pinch zoom, resize handles and images. Nothing ran on a

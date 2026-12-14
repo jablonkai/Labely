@@ -446,6 +446,16 @@ print-copies-column-hint = Une colonne indiquant le nombre de copies de chaque e
 print-preview = Aperçu (tel qu’imprimé)
 print-ask = À remplir avant l’impression
 print-ask-hint = Utilisé pour cette impression uniquement. L’étiquette n’est pas modifiée.
+# Operator screen: a document opened for printing (ADR-0058)
+operator-open = Ouvrir pour imprimer…
+operator-open-file = Ouvrir pour imprimer
+operator-title = Ouverte pour imprimer
+operator-subtitle = Remplissez les champs, choisissez le nombre et imprimez. L’étiquette ne peut pas être modifiée ici.
+operator-nothing = Cette étiquette n’a rien à remplir. Choisissez le nombre et imprimez.
+operator-edit = Modifier le modèle…
+operator-edit-title = Modifier le modèle ?
+operator-edit-text = L’éditeur s’ouvre et l’étiquette peut être modifiée. Les modifications ne sont écrites dans le fichier qu’à l’enregistrement. Cela évite les modifications accidentelles ; ce n’est pas un verrou.
+operator-edit-confirm = Modifier le modèle
 data-sheet = Feuille
 data-header-row = La première ligne est l’en-tête
 data-header-row-hint = Désactivé : la première ligne contient des données et les colonnes sont nommées A, B, C…

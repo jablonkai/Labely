@@ -444,6 +444,16 @@ print-copies-column-hint = Eine Spalte mit der Anzahl der Kopien jedes Datensatz
 print-preview = Vorschau (wie gedruckt)
 print-ask = Vor dem Drucken ausfüllen
 print-ask-hint = Gilt nur für diesen Druck. Das Etikett wird nicht geändert.
+# Operator screen: a document opened for printing (ADR-0058)
+operator-open = Zum Drucken öffnen…
+operator-open-file = Zum Drucken öffnen
+operator-title = Zum Drucken geöffnet
+operator-subtitle = Felder ausfüllen, Anzahl wählen und drucken. Das Etikett lässt sich hier nicht bearbeiten.
+operator-nothing = Bei diesem Etikett gibt es nichts auszufüllen. Wählen Sie die Anzahl und drucken Sie.
+operator-edit = Vorlage bearbeiten…
+operator-edit-title = Vorlage bearbeiten?
+operator-edit-text = Der Editor wird geöffnet, und das Etikett lässt sich ändern. Änderungen gelangen erst beim Speichern in die Datei. Das schützt vor versehentlichen Änderungen, ist aber keine Sperre.
+operator-edit-confirm = Vorlage bearbeiten
 data-sheet = Blatt
 data-header-row = Erste Zeile ist Kopfzeile
 data-header-row-hint = Aus: Die erste Zeile enthält Daten und die Spalten heißen A, B, C…

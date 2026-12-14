@@ -225,6 +225,18 @@ class EditorState(val app: AppState, val docId: String) {
         return renderAnswers()
     }
 
+    /**
+     * Opened for printing (ADR-0058): the operator screen shows the print form with the canvas
+     * and every editing control left out. How the label was opened, never part of it.
+     */
+    var operator by mutableStateOf(false)
+
+    /** Leave the operator screen for the editor; the answers are dropped. */
+    fun editTemplate(): Job? {
+        operator = false
+        return clearAnswers()
+    }
+
     /** Drop the answers when the print sheet closes: the canvas shows the document's own values again. */
     fun clearAnswers(): Job? {
         if (answers.isEmpty()) return null

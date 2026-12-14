@@ -458,6 +458,16 @@ print-copies-column-hint = Kolumna z liczbą kopii każdego rekordu
 print-preview = Podgląd (jak na wydruku)
 print-ask = Uzupełnij przed drukowaniem
 print-ask-hint = Tylko dla tego wydruku. Etykieta nie zostanie zmieniona.
+# Operator screen: a document opened for printing (ADR-0058)
+operator-open = Otwórz do drukowania…
+operator-open-file = Otwórz do drukowania
+operator-title = Otwarto do drukowania
+operator-subtitle = Uzupełnij pola, ustaw liczbę i drukuj. Tutaj nie można edytować etykiety.
+operator-nothing = Ta etykieta nie ma nic do uzupełnienia. Ustaw liczbę i drukuj.
+operator-edit = Edytuj szablon…
+operator-edit-title = Edytować szablon?
+operator-edit-text = Otworzy się edytor i będzie można zmienić etykietę. Zmiany trafią do pliku dopiero po zapisaniu. To ochrona przed przypadkowymi zmianami, a nie blokada.
+operator-edit-confirm = Edytuj szablon
 data-sheet = Arkusz
 data-header-row = Pierwszy wiersz to nagłówek
 data-header-row-hint = Wyłączone: pierwszy wiersz to dane, a kolumny nazywają się A, B, C…

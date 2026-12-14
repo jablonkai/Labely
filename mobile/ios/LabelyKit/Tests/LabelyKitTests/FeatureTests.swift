@@ -280,6 +280,38 @@ struct FeatureTests {
         #expect(try await png([:]) == own)
     }
 
+    /// Issue #222: a label opened for printing takes answers and prints without being edited.
+    @Test func openForPrintingPrintsWithoutEditing() async throws {
+        await app.start().value
+        await app.connect(AppState.simAddress, name: "Sim").value
+        let made = try await editor(40, 12)
+        await made.addText("{{lot}}").value
+        await made.exec("variable.set", ["name": "lot", "value": "", "ask_at_print": true, "prompt": "Lot number"]).value
+        let path = try #require(made.doc?.path)
+        let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+        let recent = try #require(app.recents.first { $0.path == path })
+
+        await app.openForPrinting(recent).value
+        let ed = try #require(app.editor)
+        #expect(ed !== made)
+        #expect(ed.forPrinting)
+        #expect(ed.doc?.asked.map(\.name) == ["lot"])
+        await ed.answer("lot", "L-7").value
+        var o = PrintOptions()
+        o.variables = ed.jobVariables
+        await ed.print(o)?.value
+        #expect(ed.progress?.state == "done" && app.message == nil)
+        // The answers never reach the document or its file.
+        #expect(ed.saved)
+        #expect(ed.doc?.canUndo == false)
+        #expect(ed.doc?.variables["lot"] == "")
+        #expect(try Data(contentsOf: URL(fileURLWithPath: path)) == bytes)
+
+        await ed.editTemplate().value
+        #expect(!ed.forPrinting)
+        #expect(ed.jobVariables.isEmpty)
+    }
+
     @Test func printsRangesWithOptionsAndKeepsTheQueueAndHistory() async throws {
         await app.start().value
         await app.connect(AppState.simAddress, name: "Sim").value

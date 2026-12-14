@@ -1,4 +1,5 @@
-//! `labely-studio [FILE|LINK] [--no-mcp] [--mcp-port N] [--agent-root DIR]… [--lang CODE]`
+//! `labely-studio [FILE|LINK] [--print-mode FILE] [--no-mcp] [--mcp-port N] [--agent-root DIR]…
+//! [--lang CODE]`
 
 // A release build on Windows is a GUI program, so the installed app opens no console window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -13,6 +14,15 @@ fn parse_args() -> Result<StudioOptions, String> {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--no-mcp" => o.mcp = false,
+            // Open the file for printing, with editing locked (ADR-0058).
+            "--print-mode" => {
+                o.open = Some(
+                    args.next()
+                        .map(PathBuf::from)
+                        .ok_or("--print-mode needs a file")?,
+                );
+                o.print_mode = true;
+            }
             "--mcp-port" => {
                 o.mcp_port = args
                     .next()
@@ -33,7 +43,7 @@ fn parse_args() -> Result<StudioOptions, String> {
             }
             "-h" | "--help" => {
                 println!(
-                    "labely-studio [FILE|labely://LINK] [--no-mcp] [--mcp-port N] [--agent-root DIR]... [--lang {}]",
+                    "labely-studio [FILE|labely://LINK] [--print-mode FILE] [--no-mcp] [--mcp-port N] [--agent-root DIR]... [--lang {}]",
                     labely_i18n::Lang::codes()
                 );
                 std::process::exit(0);

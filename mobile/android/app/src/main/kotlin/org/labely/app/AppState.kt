@@ -552,6 +552,9 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
 
     fun openRecent(r: Recent) = openWith { engine.call("doc.open", "path" to r.path) }
 
+    /** Open [r] for printing (ADR-0058): fill in, count and print, with editing locked. */
+    fun openForPrinting(r: Recent) = openWith(operator = true) { engine.call("doc.open", "path" to r.path) }
+
     fun openHistory(h: HistoryEntry, print: Boolean = false) = openWith {
         engine.call("job.history_open", "id" to h.id).also {
             printOnOpen = print
@@ -661,10 +664,11 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         }
     }
 
-    private fun openWith(open: suspend () -> JSONObject) = scope.launch {
+    private fun openWith(operator: Boolean = false, open: suspend () -> JSONObject) = scope.launch {
         report {
             val docId = open().getString("doc_id")
             val ed = EditorState(this@AppState, docId)
+            ed.operator = operator
             ed.refresh()
             editor = ed
         }

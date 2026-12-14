@@ -166,10 +166,10 @@ pub fn record_values(doc: &Document, record: usize) -> std::collections::BTreeMa
     labely_core::commands::binding_values(doc, row, (record - 1) as u64)
 }
 
-/// [`record_values`] for the print raster: while the print dialog is open, with what its
-/// form holds for the variables asked at print time (issue #212).
+/// [`record_values`] for the print raster: while the print dialog or the operator screen is
+/// shown, with what its form holds for the variables asked at print time (issue #212).
 fn raster_values(app: &LabelyApp, doc: &Document) -> std::collections::BTreeMap<String, String> {
-    let variables = if app.ui.dialog == Some(crate::app::Dialog::Print) {
+    let variables = if crate::dialogs::print_form_shown(app) {
         app.ui.print.job_variables(doc)
     } else {
         Default::default()
@@ -195,7 +195,7 @@ pub(crate) fn sync_raster(app: &mut LabelyApp, ctx: &egui::Context) {
 
 /// Whether a view that shows the 1-bit raster is open.
 pub(crate) fn raster_shown(app: &LabelyApp) -> bool {
-    app.ui.show_preview || app.ui.dialog == Some(crate::app::Dialog::Print)
+    app.ui.show_preview || crate::dialogs::print_form_shown(app)
 }
 
 /// Keep the cached raster in step with the document.

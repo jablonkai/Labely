@@ -438,6 +438,16 @@ print-copies-column-hint = Az oszlop, amely az egyes rekordok példányszámát 
 print-preview = Előnézet (ahogy kinyomtatódik)
 print-ask = Kitöltendő nyomtatás előtt
 print-ask-hint = Csak erre a nyomtatásra érvényes. A címke nem változik.
+# Operator screen: a document opened for printing (ADR-0058)
+operator-open = Megnyitás nyomtatásra…
+operator-open-file = Megnyitás nyomtatásra
+operator-title = Nyomtatásra megnyitva
+operator-subtitle = Töltsd ki a mezőket, add meg a darabszámot, és nyomtass. A címke itt nem szerkeszthető.
+operator-nothing = Ezen a címkén nincs mit kitölteni. Add meg a darabszámot, és nyomtass.
+operator-edit = Sablon szerkesztése…
+operator-edit-title = Szerkeszted a sablont?
+operator-edit-text = Megnyílik a szerkesztő, és a címke módosítható. A módosítások csak mentéskor kerülnek a fájlba. Ez a véletlen módosítások ellen véd, nem zárolás.
+operator-edit-confirm = Sablon szerkesztése
 data-sheet = Munkalap
 data-header-row = Az első sor a fejléc
 data-header-row-hint = Kikapcsolva az első sor is adat, az oszlopok neve A, B, C…

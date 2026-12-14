@@ -526,6 +526,15 @@
     <string name="print_advanced">Zaawansowane</string>
     <string name="print_ask">Uzupełnij przed drukowaniem</string>
     <string name="print_ask_hint">Tylko dla tego wydruku. Etykieta nie zostanie zmieniona.</string>
+    <!-- Operator screen: a label opened for printing (ADR-0058) -->
+    <string name="operator_open">Otwórz do drukowania</string>
+    <string name="operator_title">Otwarto do drukowania</string>
+    <string name="operator_subtitle">Uzupełnij pola, ustaw liczbę i drukuj. Tutaj nie można edytować etykiety.</string>
+    <string name="operator_nothing">Ta etykieta nie ma nic do uzupełnienia. Ustaw liczbę i drukuj.</string>
+    <string name="operator_edit">Edytuj szablon…</string>
+    <string name="operator_edit_title">Edytować szablon?</string>
+    <string name="operator_edit_text">Otworzy się edytor i będzie można zmienić etykietę. Zmiany są zapisywane na bieżąco. To ochrona przed przypadkowymi zmianami, a nie blokada.</string>
+    <string name="operator_edit_confirm">Edytuj szablon</string>
     <string name="print_cancel">Anuluj drukowanie</string>
     <string name="print_count">Etykiety</string>
     <string name="print_count_sub">Numery seryjne rosną z każdą etykietą</string>

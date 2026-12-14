@@ -284,12 +284,16 @@ fn finish(app: &mut LabelyApp, done: Done) {
             {
                 set_detected(app, status, true);
             }
-            // A print dialog closed meanwhile means the user changed their mind.
-            if let Some(form) = then.print
-                && app.ui.dialog == Some(Dialog::Print)
-                && crate::dialogs::submit_connected(app, &form)
-            {
-                app.ui.dialog = app.ui.dialog_next.take();
+            // A print dialog closed meanwhile means the user changed their mind; so does an
+            // operator screen left or covered by a dialog (ADR-0058).
+            if let Some(form) = then.print {
+                if app.ui.dialog == Some(Dialog::Print) {
+                    if crate::dialogs::submit_connected(app, &form) {
+                        app.ui.dialog = app.ui.dialog_next.take();
+                    }
+                } else if app.ui.dialog.is_none() && app.operating() {
+                    crate::dialogs::submit_connected(app, &form);
+                }
             }
         }
         Task::Status { address } => set_status(app, &address, &done.env),
