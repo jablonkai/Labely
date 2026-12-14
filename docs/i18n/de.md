@@ -58,5 +58,6 @@ plural form.
 | sheet (of labels, A4/Letter) | Etikettenbogen | gap (between labels on a sheet) | Abstand |
 | tail (of a cable label) | Wickelbereich | cable label | Kabeletikett |
 | contact (address book) | Kontakt | vCard file | vCard-Datei |
+| content type (2D code) | Inhaltstyp | network name (Wi-Fi SSID) | Netzwerkname (WLAN) |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, MCP, mm, dpi) stay as they are.

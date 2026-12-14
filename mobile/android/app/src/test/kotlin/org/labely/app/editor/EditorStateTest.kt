@@ -303,6 +303,32 @@ class EditorStateTest {
     }
 
     @Test
+    fun qrContentReadsAndBuildsThroughTheEngine() {
+        val ed = editor()
+        val read = onMain { ed.readQr("WIFI:S:Home;T:SAE;P:secret123;;") }
+        assertEquals(QrContent("wifi", mapOf("ssid" to "Home", "password" to "secret123")), read.content)
+        assertFalse(read.exact)
+
+        val wifi = QrContent("wifi", mapOf("ssid" to "Café;1", "password" to "pw"), hidden = true)
+        val built = onMain { ed.buildQr(wifi) }
+        assertEquals("WIFI:T:WPA;S:Café\\;1;P:pw;H:true;;", built.data)
+        assertEquals(listOf(QrProblem("password", "password_length")), built.problems)
+        assertFalse(built.problems.single().error)
+        val back = onMain { ed.readQr(built.data) }
+        assertEquals(wifi, back.content)
+        assertTrue(back.exact)
+
+        val mail = onMain { ed.buildQr(QrContent("email", mapOf("email" to "nope"))) }
+        assertTrue(mail.problems.single().error)
+        assertEquals(listOf("name", "organisation", "phone", "email", "address"), QrContent("contact").shown)
+        assertEquals(listOf("ssid"), QrContent("wifi", security = "nopass").shown)
+
+        onMain { ed.addQr().join() }
+        assertNull(onMain { ed.applyCode(ed.selected!!, "qr", built.data) }.error)
+        assertEquals(built.data, ed.selected!!.data)
+    }
+
+    @Test
     fun gs1DataIsCheckedPerAi() {
         val ed = editor()
         onMain { ed.addBarcode().join() }

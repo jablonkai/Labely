@@ -14,6 +14,7 @@ pub mod jobs;
 pub mod meta;
 pub mod paper;
 pub mod pdf;
+pub mod qr;
 pub mod render;
 pub mod selection;
 pub mod share;

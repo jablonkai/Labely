@@ -5,6 +5,7 @@
 use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, Ui, vec2};
 use labely_core::document::{LabelSpec, TailSide};
 use labely_core::gs1::{self, Field, Problem, ProblemKind};
+use labely_core::qr::{self, Content, Kind, Security};
 use labely_core::{Document, Element, InkColor};
 use labely_i18n::Arg;
 use serde_json::{Map, Value, json};
@@ -698,6 +699,193 @@ pub fn gs1_section(app: &mut LabelyApp, ui: &mut Ui, data: &str, edits: &mut Edi
     if changed {
         edits.push(("data".into(), json!(gs1::build(&fields))));
     }
+}
+
+/// What the content helper shows for one code: the data it last saw, the fields read from
+/// it or typed since, and whether rebuilding the fields gives that data back.
+#[derive(Clone)]
+struct QrState {
+    data: String,
+    content: Content,
+    exact: bool,
+}
+
+/// The studio text of a content problem. Core messages stay English for agents (ADR-0009).
+pub fn qr_problem_text(i18n: &labely_i18n::I18n, c: &Content, p: &qr::Problem) -> String {
+    let key = match p.kind {
+        qr::ProblemKind::Empty if c.kind == Kind::Contact => "qr-problem-contact-empty",
+        qr::ProblemKind::Empty => "qr-problem-empty",
+        qr::ProblemKind::Email => "qr-problem-email",
+        qr::ProblemKind::Phone => "qr-problem-phone",
+        qr::ProblemKind::SsidLength => "qr-problem-ssid-length",
+        qr::ProblemKind::PasswordLength if c.security == Security::Wep => "qr-problem-wep-length",
+        qr::ProblemKind::PasswordLength => "qr-problem-wpa-length",
+    };
+    i18n.t(key)
+}
+
+/// A labelled text field of the content helper with its problem below; true when edited.
+fn qr_field(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut String,
+    multiline: bool,
+    problem: Option<(String, bool)>,
+) -> bool {
+    ui.label(RichText::new(label).size(11.5).color(theme::pal().text2));
+    let edit = if multiline {
+        egui::TextEdit::multiline(value).desired_rows(2)
+    } else {
+        egui::TextEdit::singleline(value)
+    };
+    let r = ui.add(
+        edit.id_salt(("qr-field", label))
+            .desired_width(f32::INFINITY),
+    );
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, label));
+    if let Some((text, error)) = problem {
+        gs1_status(ui, &text, error);
+    }
+    ui.add_space(2.0);
+    r.changed()
+}
+
+/// The content helper of a QR, Data Matrix or Aztec code (ADR-0060): pick text, link, Wi-Fi,
+/// contact, e-mail, phone or SMS and fill in its fields; each edit writes the escaped string
+/// from `labely_core::qr::build` to `data`. Data the helper does not know shows as text, and
+/// it is rewritten only when a field is edited.
+pub fn qr_section(
+    app: &mut LabelyApp,
+    ui: &mut Ui,
+    id: labely_core::ElementId,
+    data: &str,
+    edits: &mut Edits,
+) {
+    divider(ui);
+    theme::section(ui, &app.i18n.t("props-qr"));
+    let key = egui::Id::unique(("qr-content", id.0));
+    let mut st = ui
+        .data(|d| d.get_temp::<QrState>(key))
+        .filter(|s| s.data == data)
+        .unwrap_or_else(|| {
+            let p = qr::parse(data);
+            QrState {
+                data: data.to_owned(),
+                content: p.content,
+                exact: p.exact,
+            }
+        });
+    let i18n = &app.i18n;
+    let kind_name = |k: Kind| i18n.t(&format!("qr-kind-{}", k.id()));
+    let mut kind = st.content.kind;
+    ui.horizontal(|ui| {
+        let lbl = ui
+            .label(RichText::new(i18n.t("qr-type")).color(theme::pal().text2))
+            .id;
+        let shown = kind_name(kind);
+        let r = egui::ComboBox::from_id_salt("qr-kind")
+            .selected_text(shown.clone())
+            .width(ui.available_width() - 28.0)
+            .show_ui(ui, |ui| {
+                for k in Kind::ALL {
+                    ui.selectable_value(&mut kind, k, kind_name(k));
+                }
+            })
+            .response
+            .labelled_by(lbl);
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &shown));
+    });
+    // Switching the type writes nothing yet: the data changes with the first edited field.
+    if kind != st.content.kind {
+        let from = st.content.kind;
+        st.content.kind = kind;
+        match kind {
+            Kind::Text => st.content.text = data.to_owned(),
+            Kind::Url if from == Kind::Text && st.content.url.is_empty() => {
+                st.content.url = data.trim().to_owned();
+            }
+            _ => {}
+        }
+    }
+    let problems = qr::check(&st.content);
+    let c = st.content.clone();
+    let problem = |field: &str| {
+        problems
+            .iter()
+            .find(|p| p.field == field)
+            .map(|p| (qr_problem_text(i18n, &c, p), p.is_error()))
+    };
+    let mut changed = false;
+    let text = |ui: &mut Ui, field: &str, label: &str, value: &mut String, multi: bool| {
+        qr_field(ui, &i18n.t(label), value, multi, problem(field))
+    };
+    let f = &mut st.content;
+    match kind {
+        Kind::Text => changed |= text(ui, "text", "qr-text", &mut f.text, true),
+        Kind::Url => changed |= text(ui, "url", "qr-url", &mut f.url, false),
+        Kind::Wifi => {
+            changed |= text(ui, "ssid", "qr-ssid", &mut f.ssid, false);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(i18n.t("qr-security")).color(theme::pal().text2));
+                ui.add_space((ui.available_width() - 190.0).max(0.0));
+                let all = [Security::Wpa, Security::Wep, Security::Nopass];
+                let items: Vec<(String, Option<&str>)> =
+                    ["qr-security-wpa", "qr-security-wep", "qr-security-nopass"]
+                        .iter()
+                        .map(|k| (i18n.t(k), None))
+                        .collect();
+                let at = all.iter().position(|s| *s == f.security).unwrap_or(0);
+                if let Some(i) = segmented(ui, &items, at) {
+                    f.security = all[i];
+                    changed = true;
+                }
+            });
+            if f.security != Security::Nopass {
+                changed |= text(ui, "password", "qr-password", &mut f.password, false);
+            }
+            if switch_row(ui, &i18n.t("qr-hidden"), &mut f.hidden) {
+                changed = true;
+            }
+        }
+        Kind::Contact => {
+            changed |= text(ui, "name", "qr-name", &mut f.name, false);
+            changed |= text(
+                ui,
+                "organisation",
+                "qr-organisation",
+                &mut f.organisation,
+                false,
+            );
+            changed |= text(ui, "phone", "qr-phone", &mut f.phone, false);
+            changed |= text(ui, "email", "qr-email", &mut f.email, false);
+            changed |= text(ui, "address", "qr-address", &mut f.address, true);
+        }
+        Kind::Email => {
+            changed |= text(ui, "email", "qr-email", &mut f.email, false);
+            changed |= text(ui, "subject", "qr-subject", &mut f.subject, false);
+            changed |= text(ui, "message", "qr-message", &mut f.message, true);
+        }
+        Kind::Phone => changed |= text(ui, "phone", "qr-phone", &mut f.phone, false),
+        Kind::Sms => {
+            changed |= text(ui, "phone", "qr-phone", &mut f.phone, false);
+            changed |= text(ui, "message", "qr-message", &mut f.message, true);
+        }
+    }
+    if changed {
+        let new = qr::build(&st.content);
+        if new != data {
+            edits.push(("data".into(), json!(new)));
+        }
+        st.data = new;
+        st.exact = true;
+    } else if !st.exact && st.content.kind != Kind::Text {
+        ui.label(
+            RichText::new(i18n.t("qr-rewrite"))
+                .size(11.5)
+                .color(theme::pal().muted),
+        );
+    }
+    ui.data_mut(|d| d.insert_temp(key, st));
 }
 
 /// Insert a bound value into a text element: date, time or serial number.

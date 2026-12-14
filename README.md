@@ -13,7 +13,8 @@ server for AI agents, and Android and iOS apps.
   on the window.
 - 17 barcode and 6 2D symbologies, among them ITF-14 with bearer bars, MSI, GS1-128, GS1
   DataMatrix and GS1 QR, with a GS1 application-identifier helper that checks lengths, check
-  digits and dates.
+  digits and dates, and a content helper that writes Wi-Fi, contact, e-mail, phone, SMS and
+  link codes with the right escaping.
 - Data merge from CSV and spreadsheets (`.csv`, `.tsv`, `.xlsx`, `.xls`, `.ods`), serial
   numbers in decimal, hex or letters that can restart on every record, and scan-to-print
   record lookup.

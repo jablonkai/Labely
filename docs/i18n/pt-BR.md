@@ -69,6 +69,7 @@ noun agrees.
 | sheet (of labels, A4/Letter) | folha de etiquetas | gap (between labels on a sheet) | espaço |
 | tail (of a cable label) | cauda | cable label | etiqueta para cabo |
 | contact (address book) | contato | vCard file | arquivo vCard |
+| content type (2D code) | tipo de conteúdo | network name (Wi-Fi SSID) | nome da rede |
 
 Product names, units and codes (Labely, QR, EAN, BLE, RFID, PDF, CSV, MCP, mm, dpi, pt) stay
 as they are, and so do `Bluetooth`, `Wi-Fi`, `firmware`, `hardware`, `status` and `patch

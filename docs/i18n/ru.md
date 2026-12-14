@@ -71,6 +71,7 @@ Russian needs the CLDR categories `one`, `few`, `many` and `other` everywhere En
 | sheet (of labels, A4/Letter) | лист этикеток | gap (between labels on a sheet) | зазор |
 | tail (of a cable label) | хвост | cable label | кабельная этикетка |
 | contact (address book) | контакт | vCard file | файл vCard |
+| content type (2D code) | тип содержимого | network name (Wi-Fi SSID) | имя сети |
 
 Product names, units and codes (Labely, Bluetooth, Wi-Fi, QR, EAN, BLE, RFID, PDF, CSV, PNG,
 MCP, mm, pt, dpi, MB) stay as they are, as do keyboard keys (Enter, Shift) and command ids.

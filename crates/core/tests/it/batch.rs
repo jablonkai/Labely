@@ -327,6 +327,8 @@ fn capability_flags_are_pinned() {
         "command.list",
         "gs1.parse",
         "gs1.build",
+        "qr.parse",
+        "qr.build",
         "pdf.page",
         "element.add_pdf_page",
         "doc.new",

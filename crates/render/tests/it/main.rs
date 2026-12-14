@@ -1510,6 +1510,31 @@ fn decode_image_reads_a_rendered_qr() {
     assert!(r.decode_image(b"not an image").is_err());
 }
 
+/// A Wi-Fi string from the content helper (ADR-0060) survives encoding and decoding with its
+/// escapes, and reads back as the same fields.
+#[test]
+fn qr_content_wifi_decodes_back() {
+    use labely_core::qr::{self, Content, Kind, Security};
+    let wifi = Content {
+        ssid: "Café;\"Guest\":1".into(),
+        password: "p\\a,ss:wörd;".into(),
+        security: Security::Wpa,
+        hidden: true,
+        ..Content::of(Kind::Wifi)
+    };
+    let data = qr::build(&wifi);
+    for sym in [Symbology2d::Qr, Symbology2d::DataMatrix, Symbology2d::Aztec] {
+        let mut d = Doc::new(40.0, 40.0);
+        d.add(4.0, 4.0, 32.0, 32.0, 0.0, code2d(&data, sym));
+        let found = decoded(&render(&d.doc, 300).bitmap);
+        assert_eq!(found.len(), 1, "{sym:?}");
+        assert_eq!(found[0].1, data, "{sym:?}");
+        let back = qr::parse(&found[0].1);
+        assert!(back.exact, "{sym:?}");
+        assert_eq!(back.content, wifi, "{sym:?}");
+    }
+}
+
 #[test]
 fn image_asset_bound_to_a_record() {
     let mut d = Doc::new(20.0, 20.0);

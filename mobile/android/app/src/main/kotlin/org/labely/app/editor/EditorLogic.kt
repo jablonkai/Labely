@@ -302,6 +302,53 @@ val SYMBOLOGIES_2D = listOf(
     "gs1_data_matrix" to "GS1 DataMatrix", "gs1_qr" to "GS1 QR",
 )
 
+/** The 2D symbologies with the content helper (ADR-0060); the GS1 codes have their own rules. */
+val QR_CONTENT_SYMBOLOGIES = setOf("qr", "data_matrix", "aztec")
+
+/** The content types of `qr.build`, in the order the sheet offers them. */
+val QR_KINDS = listOf("text", "url", "wifi", "contact", "email", "phone", "sms")
+
+/** The text fields of each content type, in order; Wi-Fi also has `security` and `hidden`. */
+val QR_FIELDS = mapOf(
+    "text" to listOf("text"),
+    "url" to listOf("url"),
+    "wifi" to listOf("ssid", "password"),
+    "contact" to listOf("name", "organisation", "phone", "email", "address"),
+    "email" to listOf("email", "subject", "message"),
+    "phone" to listOf("phone"),
+    "sms" to listOf("phone", "message"),
+)
+
+/** The fields that span lines. */
+val QR_MULTILINE = setOf("text", "address", "message")
+
+/** Wi-Fi security values of `qr.build`. */
+val QR_SECURITY = listOf("wpa", "wep", "nopass")
+
+/**
+ * The content of a 2D code as `qr.parse` reads it and `qr.build` writes it: the [kind], its
+ * text [fields] by name, and the Wi-Fi [security] and [hidden] flag.
+ */
+data class QrContent(
+    val kind: String = "text",
+    val fields: Map<String, String> = emptyMap(),
+    val security: String = "wpa",
+    val hidden: Boolean = false,
+) {
+    operator fun get(field: String): String = fields[field].orEmpty()
+
+    fun with(field: String, value: String) = copy(fields = fields + (field to value))
+
+    /** The fields shown for [kind]: an open network has no password. */
+    val shown: List<String>
+        get() = QR_FIELDS[kind].orEmpty().filter { !(kind == "wifi" && it == "password" && security == "nopass") }
+}
+
+/** A field problem of `qr.parse` or `qr.build`; [error] for `empty`, `email` and `phone`. */
+data class QrProblem(val field: String, val kind: String) {
+    val error: Boolean get() = kind in setOf("empty", "email", "phone")
+}
+
 /**
  * A code the camera read, in Labely's terms: [format] is the zxing-cpp format name and
  * [symbologyId] its AIM identifier (`]C1`, `]d2` and `]Q3` mark GS1-128, GS1 DataMatrix and GS1 QR). Null for a format Labely cannot print

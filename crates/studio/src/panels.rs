@@ -333,6 +333,11 @@ fn element_properties(app: &mut LabelyApp, ui: &mut Ui, e: &Element) {
     {
         crate::inspector::gs1_section(app, ui, &c.data, &mut edits);
     }
+    if let labely_core::ElementKind::Code2d(c) = &e.kind
+        && labely_core::qr::offered_for(c.symbology)
+    {
+        crate::inspector::qr_section(app, ui, e.id, &c.data, &mut edits);
+    }
     /// Keys the sections above already edit.
     const STYLED: &[&str] = &[
         "font_family",

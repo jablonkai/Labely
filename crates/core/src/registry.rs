@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::command::{Command, CommandError, CommandKind, CommandMeta, Ctx, ErrorCode};
 use crate::commands::{
     arrange, data, decor, device, doc, element, export, gs1, history, images, jobs, meta, paper,
-    pdf, render, selection, share, table, template, variable,
+    pdf, qr, render, selection, share, table, template, variable,
 };
 use crate::schema::{output_schema, params_schema};
 
@@ -336,6 +336,8 @@ fn builtin_entries() -> Vec<Entry> {
         Entry::of::<decor::CodeDecode>(),
         Entry::of::<gs1::Gs1Parse>(),
         Entry::of::<gs1::Gs1Build>(),
+        Entry::of::<qr::QrParse>(),
+        Entry::of::<qr::QrBuild>(),
         Entry::of::<pdf::PdfPage>(),
         Entry::of::<element::SetProps>(),
         Entry::of::<element::Move>(),

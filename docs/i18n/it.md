@@ -55,6 +55,7 @@ selector, Android `<plurals>` and xcstrings `variations.plural` lists all three,
 | sheet (of labels, A4/Letter) | foglio di etichette | gap (between labels on a sheet) | spazio |
 | tail (of a cable label) | coda | cable label | etichetta per cavi |
 | contact (address book) | contatto | vCard file | file vCard |
+| content type (2D code) | tipo di contenuto | network name (Wi-Fi SSID) | nome rete |
 
 Product names, units and codes (QR, EAN, BLE, RFID, PDF, CSV, mm, dpi, MCP) stay as they
 are.

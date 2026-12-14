@@ -7691,6 +7691,422 @@ expression: r
       "undoable": false
     },
     {
+      "description": "Read the data of a QR, Data Matrix or Aztec code as a content type: wifi (WIFI:T:…;S:…;P:…;;), contact (vCard or MECARD), email (mailto: or MATMSG:), phone (tel:), sms (SMSTO: or sms:), url (http/https) or else text. Returns {content: {kind, …fields}, exact, ok, problems}. Pass `content` to qr.build after changing a field.",
+      "id": "qr.parse",
+      "journal": false,
+      "kind": "query",
+      "label": "Read 2D code content",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "content": {
+            "additionalProperties": false,
+            "description": "The fields read from the data; `kind` is `text` when the data is none of the known forms.",
+            "properties": {
+              "address": {
+                "description": "contact: the postal address; may span lines.",
+                "type": "string"
+              },
+              "email": {
+                "description": "contact, email: the e-mail address.",
+                "type": "string"
+              },
+              "hidden": {
+                "description": "wifi: the network does not broadcast its name.",
+                "type": "boolean"
+              },
+              "kind": {
+                "description": "text, url, wifi, contact, email, phone or sms.",
+                "oneOf": [
+                  {
+                    "const": "text",
+                    "description": "Plain text, written as it is.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "url",
+                    "description": "A web address.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "wifi",
+                    "description": "A Wi-Fi network to join.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "contact",
+                    "description": "A contact card (vCard 3.0).",
+                    "type": "string"
+                  },
+                  {
+                    "const": "email",
+                    "description": "An e-mail to write (`mailto:`).",
+                    "type": "string"
+                  },
+                  {
+                    "const": "phone",
+                    "description": "A phone number to call (`tel:`).",
+                    "type": "string"
+                  },
+                  {
+                    "const": "sms",
+                    "description": "A text message to send (`SMSTO:`).",
+                    "type": "string"
+                  }
+                ]
+              },
+              "message": {
+                "description": "email: the body; sms: the message.",
+                "type": "string"
+              },
+              "name": {
+                "description": "contact: the full name.",
+                "type": "string"
+              },
+              "organisation": {
+                "description": "contact: the company or organisation.",
+                "type": "string"
+              },
+              "password": {
+                "description": "wifi: the password; not written for `nopass`.",
+                "type": "string"
+              },
+              "phone": {
+                "description": "contact, phone, sms: the phone number.",
+                "type": "string"
+              },
+              "security": {
+                "description": "wifi: wpa (default, also WPA2 and WPA3), wep or nopass.",
+                "oneOf": [
+                  {
+                    "const": "wpa",
+                    "description": "WPA, WPA2 or WPA3 personal: `T:WPA`.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "wep",
+                    "description": "WEP: `T:WEP`.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "nopass",
+                    "description": "An open network: `T:nopass`, no password.",
+                    "type": "string"
+                  }
+                ]
+              },
+              "ssid": {
+                "description": "wifi: the network name (SSID).",
+                "type": "string"
+              },
+              "subject": {
+                "description": "email: the subject.",
+                "type": "string"
+              },
+              "text": {
+                "description": "text: the text.",
+                "type": "string"
+              },
+              "url": {
+                "description": "url: the address; `https://` is added when it has no scheme.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          "exact": {
+            "description": "`qr.build` of `content` gives the data back unchanged. When false, rebuilding drops\nparts the fields do not show, so rewrite the data only when a field really changes.",
+            "type": "boolean"
+          },
+          "ok": {
+            "description": "No problem is an error.",
+            "type": "boolean"
+          },
+          "problems": {
+            "description": "Field problems: `kind` is empty, email, phone (errors), ssid_length or\npassword_length (warnings); `field` names the field of `content`.",
+            "items": {
+              "description": "One problem of a field.",
+              "properties": {
+                "field": {
+                  "description": "The field of [`Content`] the problem is in, e.g. `ssid`.",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "What a [`Problem`] is about.",
+                  "oneOf": [
+                    {
+                      "const": "empty",
+                      "description": "A required field is empty. An error.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "email",
+                      "description": "The e-mail address is not `name@domain.tld`. An error.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "phone",
+                      "description": "The phone number has other characters than digits, `+`, `*`, `#` and separators. An error.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "ssid_length",
+                      "description": "The network name is longer than the 32 bytes Wi-Fi allows. A warning.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "password_length",
+                      "description": "A WPA password is not 8 to 63 characters, or a WEP key not 5 or 13 characters or 10 or\n26 hex digits. A warning.",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "message": {
+                  "description": "English sentence naming the field and the rule.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field",
+                "kind",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "content",
+          "exact",
+          "ok",
+          "problems"
+        ],
+        "title": "ParseOutput",
+        "type": "object"
+      },
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "description": "The `data` of a code2d element.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ParseParams",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Build the data of a QR, Data Matrix or Aztec code from a content type and its fields, escaped: kind wifi (ssid, password, security wpa|wep|nopass, hidden) → WIFI:T:WPA;S:…;P:…;;, contact (name, organisation, phone, email, address) → vCard 3.0, email (email, subject, message) → mailto:, phone (phone) → tel:, sms (phone, message) → SMSTO:, url (url; https:// added without a scheme) or text (text). Returns {data, ok, problems}; set `data` with element.set_props.",
+      "id": "qr.build",
+      "journal": false,
+      "kind": "query",
+      "label": "Build 2D code content",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "data": {
+            "description": "The string for `data` of a code2d element.",
+            "type": "string"
+          },
+          "ok": {
+            "description": "No problem is an error.",
+            "type": "boolean"
+          },
+          "problems": {
+            "description": "Field problems, as in qr.parse.",
+            "items": {
+              "description": "One problem of a field.",
+              "properties": {
+                "field": {
+                  "description": "The field of [`Content`] the problem is in, e.g. `ssid`.",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "What a [`Problem`] is about.",
+                  "oneOf": [
+                    {
+                      "const": "empty",
+                      "description": "A required field is empty. An error.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "email",
+                      "description": "The e-mail address is not `name@domain.tld`. An error.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "phone",
+                      "description": "The phone number has other characters than digits, `+`, `*`, `#` and separators. An error.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "ssid_length",
+                      "description": "The network name is longer than the 32 bytes Wi-Fi allows. A warning.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "password_length",
+                      "description": "A WPA password is not 8 to 63 characters, or a WEP key not 5 or 13 characters or 10 or\n26 hex digits. A warning.",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "message": {
+                  "description": "English sentence naming the field and the rule.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field",
+                "kind",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "data",
+          "ok",
+          "problems"
+        ],
+        "title": "BuildOutput",
+        "type": "object"
+      },
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "The fields of a code's content. Only the fields of `kind` are used; the others are ignored.",
+        "properties": {
+          "address": {
+            "description": "contact: the postal address; may span lines.",
+            "type": "string"
+          },
+          "email": {
+            "description": "contact, email: the e-mail address.",
+            "type": "string"
+          },
+          "hidden": {
+            "description": "wifi: the network does not broadcast its name.",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "text, url, wifi, contact, email, phone or sms.",
+            "oneOf": [
+              {
+                "const": "text",
+                "description": "Plain text, written as it is.",
+                "type": "string"
+              },
+              {
+                "const": "url",
+                "description": "A web address.",
+                "type": "string"
+              },
+              {
+                "const": "wifi",
+                "description": "A Wi-Fi network to join.",
+                "type": "string"
+              },
+              {
+                "const": "contact",
+                "description": "A contact card (vCard 3.0).",
+                "type": "string"
+              },
+              {
+                "const": "email",
+                "description": "An e-mail to write (`mailto:`).",
+                "type": "string"
+              },
+              {
+                "const": "phone",
+                "description": "A phone number to call (`tel:`).",
+                "type": "string"
+              },
+              {
+                "const": "sms",
+                "description": "A text message to send (`SMSTO:`).",
+                "type": "string"
+              }
+            ]
+          },
+          "message": {
+            "description": "email: the body; sms: the message.",
+            "type": "string"
+          },
+          "name": {
+            "description": "contact: the full name.",
+            "type": "string"
+          },
+          "organisation": {
+            "description": "contact: the company or organisation.",
+            "type": "string"
+          },
+          "password": {
+            "description": "wifi: the password; not written for `nopass`.",
+            "type": "string"
+          },
+          "phone": {
+            "description": "contact, phone, sms: the phone number.",
+            "type": "string"
+          },
+          "security": {
+            "description": "wifi: wpa (default, also WPA2 and WPA3), wep or nopass.",
+            "oneOf": [
+              {
+                "const": "wpa",
+                "description": "WPA, WPA2 or WPA3 personal: `T:WPA`.",
+                "type": "string"
+              },
+              {
+                "const": "wep",
+                "description": "WEP: `T:WEP`.",
+                "type": "string"
+              },
+              {
+                "const": "nopass",
+                "description": "An open network: `T:nopass`, no password.",
+                "type": "string"
+              }
+            ]
+          },
+          "ssid": {
+            "description": "wifi: the network name (SSID).",
+            "type": "string"
+          },
+          "subject": {
+            "description": "email: the subject.",
+            "type": "string"
+          },
+          "text": {
+            "description": "text: the text.",
+            "type": "string"
+          },
+          "url": {
+            "description": "url: the address; `https://` is added when it has no scheme.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "Content",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
       "description": "Read a PDF (path or data_base64): the page count, the size of one page in mm and a gray PNG preview of it (or of `crop`), at most max_px on its longest side. Use it to pick the page and the crop for element.add_pdf_page. Password-protected files are refused.",
       "id": "pdf.page",
       "journal": false,

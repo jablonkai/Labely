@@ -633,6 +633,32 @@ struct ParityTests {
         #expect(app.message == nil)
     }
 
+    /// The content helper (ADR-0060), as `qrContentReadsAndBuildsThroughTheEngine` on Android.
+    @Test func qrContentReadsAndBuildsThroughTheEngine() async throws {
+        let ed = try await editor()
+        let read = try #require(await ed.readQr("WIFI:S:Home;T:SAE;P:secret123;;"))
+        #expect(read.content == QrContent(kind: "wifi", fields: ["ssid": "Home", "password": "secret123"]))
+        #expect(!read.exact)
+
+        let wifi = QrContent(kind: "wifi", fields: ["ssid": "Café;1", "password": "pw"], hidden: true)
+        let built = try #require(await ed.buildQr(wifi))
+        #expect(built.data == "WIFI:T:WPA;S:Café\\;1;P:pw;H:true;;")
+        #expect(built.problems == [QrProblem(field: "password", kind: "password_length")])
+        #expect(built.problems.first?.isError == false)
+        let back = try #require(await ed.readQr(built.data))
+        #expect(back.content == wifi && back.exact)
+
+        let mail = try #require(await ed.buildQr(QrContent(kind: "email", fields: ["email": "nope"])))
+        #expect(mail.problems.first?.isError == true)
+        #expect(QrContent(kind: "contact").shown == ["name", "organisation", "phone", "email", "address"])
+        #expect(QrContent(kind: "wifi", security: "nopass").shown == ["ssid"])
+
+        await ed.addQr().value
+        let qr = try #require(ed.selected)
+        #expect(await ed.setCode(qr.id, ["data": JSON(built.data)]) == nil)
+        #expect(ed.selected?.data == built.data)
+    }
+
     @Test func insertsPicturesAndSetsTheirConversion() async throws {
         let ed = try await editor()
         await ed.addImage(try png(width: 2000, height: 1000)).value

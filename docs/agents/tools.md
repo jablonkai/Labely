@@ -79,6 +79,8 @@ Hints:
 | `code.decode` | query | path or data_base64 → codes [{kind, symbology, text}] |
 | `gs1.parse` | query | data (bracketed `(01)…` or raw with GS) → ok, data (bracketed), fields [{ai, value, title}], problems [{ai, kind, expected, message}] |
 | `gs1.build` | query | fields [{ai, value}] → ok, data, fields, problems (as `gs1.parse`) |
+| `qr.parse` | query | data → content {kind, …fields}, exact, ok, problems [{field, kind, message}] |
+| `qr.build` | query | kind (text, url, wifi, contact, email, phone, sms) and its fields → data (escaped), ok, problems |
 | `pdf.page` | query | path or data_base64 (PDF, ≤ 32 MiB), page (1-based, default 1), crop {left, top, right, bottom} (fractions of the page), max_px (preview side, default 1024, ≤ 2048, 0 = none) → pages, page, page_width_mm, page_height_mm, width_mm, height_mm, png_base64, width_px, height_px |
 | `element.set_props` | edit | id, props (any frame or kind property, plus hide_when_empty (leave the element out of a label on which all its bindings are empty), flip_h, flip_v, color `black`/`red` (red prints red on models with `red`); text `spans` [{start, end, bold, italic, underline, font_size_pt}]; image `crop` {left, top, right, bottom} in 0–1; `mirror: null` unlinks a mirror copy) |
 | `element.move` / `.resize` / `.rotate` | edit | id, x_mm, y_mm / width_mm, height_mm / rotation_deg |
@@ -332,6 +334,27 @@ Letter or custom pages, for sticker sheets in an office printer (ADR-0052):
   410–417, 420–422, 8003, 8004, 8008, 8020 and 90–99. Any other AI encodes with a warning.
 - Check before setting the data: `gs1.parse {data}` or `gs1.build {fields}`; then
   `element.set_props {id, props: {data}}`. `doc.check` reports problems as `gs1_data`.
+
+## Wi-Fi, contact and link codes (`qr.build`, `qr.parse`)
+
+A QR, Data Matrix or Aztec code holds a standard string for its content type (ADR-0060).
+`qr.build` writes it with the escaping done; set the result with `element.set_props`.
+
+| kind | fields | data |
+|---|---|---|
+| `wifi` | ssid, password, security (`wpa` default, also WPA2/WPA3; `wep`; `nopass`), hidden | `WIFI:T:WPA;S:Home\;1;P:secret;;` |
+| `contact` | name, organisation, phone, email, address | vCard 3.0 |
+| `email` | email, subject, message | `mailto:a@b.co?subject=Hi%20there` |
+| `phone` | phone | `tel:+3612345678` |
+| `sms` | phone, message | `SMSTO:+3612345678:Hello` |
+| `url` | url (`https://` added without a scheme) | `https://example.com` |
+| `text` | text | as is |
+
+- `qr.parse {data}` reads data back into `content`; data of no known form is `text`. `exact` is
+  false when rebuilding would drop parts (`T:SAE`, MECARD, extra vCard properties): change
+  the data only when a field really changes.
+- `problems`: `empty`, `email`, `phone` are errors; `ssid_length`, `password_length` warnings.
+  Values with `{{bindings}}` are neither escaped nor checked.
 
 ## A PDF page as an image (`pdf.page`, `element.add_pdf_page`)
 
