@@ -459,6 +459,8 @@ pub struct LabelyApp {
     /// Printer I/O running off the UI thread.
     pub devices: crate::devices::DeviceWork,
     pub(crate) agent_roots: Vec<PathBuf>,
+    /// "Allow agents to print" as the `POST /print` jobs see it (ADR-0051).
+    agent_print: Arc<AtomicBool>,
     /// Remembered between runs; saved on change.
     pub prefs: Prefs,
     prefs_path: PathBuf,
@@ -529,6 +531,7 @@ impl LabelyApp {
             pending: VecDeque::new(),
             devices: Default::default(),
             agent_roots,
+            agent_print: Arc::new(AtomicBool::new(false)),
             opts,
             themed: false,
             sent_title: None,
@@ -586,7 +589,17 @@ impl LabelyApp {
             .connection_file
             .clone()
             .unwrap_or_else(labely_mcp::connection::default_path);
-        match McpHost::start(ctx.clone(), self.opts.mcp_port, path) {
+        // `POST /print` jobs with a template: the agent's file roots, and printing only while
+        // "Allow agents to print" is ticked (`serve_agents` keeps the flag current).
+        self.agent_print
+            .store(self.ui.allow_agent_print, Ordering::Relaxed);
+        let jobs = crate::mcp_host::PrintJobs {
+            seed: self
+                .session
+                .sibling(Policy::restricted(self.agent_roots.clone())),
+            allow_print: Arc::clone(&self.agent_print),
+        };
+        match McpHost::start(ctx.clone(), self.opts.mcp_port, path, jobs) {
             Ok(h) => self.mcp = Some(h),
             Err(e) => {
                 let text = self.i18n.t_args("mcp-failed", &[("error", Arg::Str(&e))]);
@@ -924,6 +937,8 @@ impl LabelyApp {
 
     /// Answer agent calls, unless a gesture or dialog is in progress (then they wait).
     fn serve_agents(&mut self, ctx: &Context) {
+        self.agent_print
+            .store(self.ui.allow_agent_print, Ordering::Relaxed);
         let Some(host) = &self.mcp else { return };
         while let Ok(call) = host.inbox.try_recv() {
             self.pending.push_back(call);

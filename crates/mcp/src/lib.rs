@@ -4,7 +4,8 @@
 //! commands. A headless server wraps an in-process [`Session`] ([`LocalExecutor`]). The studio
 //! passes an executor that forwards to its UI thread. Transports:
 //! - [`serve_stdio`]: stdio, for `labely mcp`;
-//! - [`http::serve`]: Streamable HTTP on loopback with a bearer token, for the studio;
+//! - [`http::serve`]: Streamable HTTP on loopback with a bearer token, for the studio, with
+//!   `POST /print` beside it ([`print`], ADR-0051);
 //! - [`bridge::connect`]: stdio that forwards to a running studio, and finds it again after
 //!   it restarts.
 //!
@@ -14,6 +15,7 @@
 pub mod bridge;
 pub mod connection;
 pub mod http;
+pub mod print;
 mod tools;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -32,6 +34,13 @@ pub use tools::{TOOLS, ToolSpec};
 /// Runs commands. Implementations block; the server calls them off the async runtime.
 pub trait Executor: Send + Sync + 'static {
     fn execute(&self, id: &str, params: Value) -> Envelope;
+
+    /// A session of its own for one `POST /print` job that brings its template (ADR-0051):
+    /// the host's services and print queue under the agent policy, no documents. `None`
+    /// when the host has none; such a job is then refused.
+    fn job_session(&self) -> Option<Session> {
+        None
+    }
 }
 
 /// Executor over an in-process session (headless mode, tests).
@@ -59,6 +68,10 @@ impl Executor for LocalExecutor {
         // Waited prints, scans and connects run with the session unlocked, so `job.cancel`
         // and edits are served meanwhile.
         labely_core::execute_shared(&self.session, id, params)
+    }
+
+    fn job_session(&self) -> Option<Session> {
+        Some(self.with_session(|s| s.sibling(s.policy().clone())))
     }
 }
 

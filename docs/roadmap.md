@@ -172,6 +172,9 @@ Ideas parked until everything above is done.
   - The length fitted to the content on continuous media (ADR-0050, #214) is in code and has
     run on the simulators only: no continuous-roll printer (ESC/POS, TSPL, Phomemo) was here.
     Open: that each printer feeds exactly the rows it gets, and the shortest label it takes.
+  - The watch folder (`labely watch`) and the studio's `POST /print` (ADR-0051, #215) are in
+    code and have printed on the simulator and the fake printer only. Open: a run on a real
+    printer that goes to sleep between files, and the tests on Windows outside CI.
 
 - **Mobile parity.** Done in code on Android and iOS (ADR-0042): data merge, the barcode
   screen, export, printer settings, pinch zoom, resize handles and images. Nothing ran on a

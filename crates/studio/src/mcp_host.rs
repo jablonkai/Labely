@@ -1,11 +1,14 @@
 //! The studio's MCP server: Streamable HTTP on loopback; calls reach the UI thread over a
-//! channel with a deadline (ADR-0005).
+//! channel with a deadline (ADR-0005). `POST /print` jobs that bring their template run in
+//! a session of their own, off the UI thread (ADR-0051).
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use labely_core::{CommandError, Envelope};
+use labely_core::{CommandError, Envelope, Session};
 use labely_mcp::connection::{self, ConnectionInfo};
 use labely_mcp::http::HttpServer;
 use labely_mcp::{Executor, LabelyMcp};
@@ -34,9 +37,20 @@ impl McpCall {
     }
 }
 
+/// What a `POST /print` job with a template runs on: the studio's services and print queue
+/// under the agent policy, and the live state of "Allow agents to print".
+#[derive(Debug)]
+pub struct PrintJobs {
+    /// A session without documents, with the agent's file roots; each job gets a sibling.
+    pub seed: Session,
+    /// Mirrors `UiState::allow_agent_print`; the app stores it every frame.
+    pub allow_print: Arc<AtomicBool>,
+}
+
 struct StudioExecutor {
     tx: std::sync::Mutex<Sender<McpCall>>,
     ctx: egui::Context,
+    jobs: Mutex<PrintJobs>,
 }
 
 impl Executor for StudioExecutor {
@@ -67,6 +81,13 @@ impl Executor for StudioExecutor {
             )
         })
     }
+
+    fn job_session(&self) -> Option<Session> {
+        let jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut policy = jobs.seed.policy().clone();
+        policy.allow_print = jobs.allow_print.load(Ordering::Relaxed);
+        Some(jobs.seed.sibling(policy))
+    }
 }
 
 /// Running MCP server plus its inbox.
@@ -86,7 +107,12 @@ impl std::fmt::Debug for McpHost {
 
 impl McpHost {
     /// Serve on `127.0.0.1:port` (any free port if taken) and write the connection file.
-    pub fn start(ctx: egui::Context, port: u16, conn_path: PathBuf) -> Result<Self, String> {
+    pub fn start(
+        ctx: egui::Context,
+        port: u16,
+        conn_path: PathBuf,
+        jobs: PrintJobs,
+    ) -> Result<Self, String> {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -96,6 +122,7 @@ impl McpHost {
         let exec = StudioExecutor {
             tx: std::sync::Mutex::new(tx),
             ctx,
+            jobs: Mutex::new(jobs),
         };
         let token = connection::new_token().map_err(|e| e.to_string())?;
         let server = LabelyMcp::new(std::sync::Arc::new(exec));

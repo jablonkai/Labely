@@ -24,5 +24,8 @@ and new file-taking commands could slip past it.
   escape a root.
 
 ## Consequences
+- Update (#215): `labely watch` is the one CLI command that restricts itself, to the watched
+  folder and the template's folder, and `POST /print` jobs run under the agent policy
+  (ADR-0051).
 - Every new command that touches files must call `check_path`; review checks this.
 - The policy is not saved in documents or the journal.

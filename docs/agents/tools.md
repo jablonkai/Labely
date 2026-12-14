@@ -18,6 +18,10 @@
 | `print` | `print.submit` | Returns `forbidden` until the user allows printing. |
 | `undo`, `redo` | `history.undo`, `history.redo` | |
 
+The studio also serves `POST /print` beside `/mcp`: the `print.submit` params plus `template`
+and `data` in one JSON body, for callers without an MCP client
+([../automation.md](../automation.md), ADR-0051).
+
 Hints:
 - `readOnlyHint` is set for queries and for device tools that only read. A query writes nothing
   on disk: `doc.save` and `export.*` are edits that push no undo step.
