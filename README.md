@@ -9,7 +9,8 @@ server for AI agents, and Android and iOS apps.
 ## Features
 
 - Label editor with text, barcodes, QR and other 2D codes, images, tables, icons, shapes and
-  lines.
+  lines. In the studio, paste an image from the clipboard or drop image, label and data files
+  on the window.
 - 17 barcode and 6 2D symbologies, among them ITF-14 with bearer bars, MSI, GS1-128, GS1
   DataMatrix and GS1 QR, with a GS1 application-identifier helper that checks lengths, check
   digits and dates.
