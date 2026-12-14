@@ -50,6 +50,8 @@ Labely exposes the same command registry to every frontend. Pick one of these ro
 |---|---|
 | MCP: `labely mcp` (stdio) | Use it from an MCP client such as Claude Code, Claude Desktop or Cursor. If the studio is running, it bridges to the studio, so the user sees every change live. Otherwise it runs headless. |
 | CLI: `labely run` | Use it for one-off commands and scripts in a shell. |
+| Watch folder: `labely watch` | Use it when another system can only write a data file. See [docs/automation.md](docs/automation.md). |
+| HTTP: `POST /print` | Use it when another system can only call a URL; the studio serves it beside `/mcp`. |
 
 MCP client config:
 
@@ -63,9 +65,11 @@ MCP client config:
   studio connection file.
 - **Studio.** The studio serves MCP on `127.0.0.1:7878/mcp`. It requires the bearer token from
   `<app-data>/mcp-connection.json` and refuses non-local `Origin` headers. Agents can print
-  only while "Allow agents to print" is ticked.
+  only while "Allow agents to print" is ticked. `POST /print` on the same port has the same
+  token, `Origin` check and print switch (ADR-0051).
 
 Read next:
 - [docs/agents/usage.md](docs/agents/usage.md): the workflow, envelopes and errors.
 - [docs/agents/tools.md](docs/agents/tools.md): the MCP tools and the command catalogue.
 - [docs/agents/batch-examples.md](docs/agents/batch-examples.md): ready-to-use batches.
+- [docs/automation.md](docs/automation.md): the watch folder and `POST /print`.

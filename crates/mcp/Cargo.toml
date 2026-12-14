@@ -17,6 +17,7 @@ rmcp = { workspace = true, features = [
   "transport-streamable-http-client-reqwest",
 ] }
 axum.workspace = true
+http-body-util.workspace = true
 reqwest.workspace = true
 tokio = { workspace = true, features = ["io-std", "net"] }
 tokio-util.workspace = true

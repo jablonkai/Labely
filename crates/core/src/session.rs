@@ -189,6 +189,24 @@ impl Session {
         }
     }
 
+    /// A session of its own beside this one, for a job that brings its own document (a
+    /// watch folder file, `POST /print` with a template; ADR-0051): the same services (so
+    /// the same printer connections), directories and print queue, no documents, and
+    /// `policy`.
+    pub fn sibling(&self, policy: Policy) -> Self {
+        Self {
+            state: State::default(),
+            journal: Vec::new(),
+            batch_depth: 0,
+            services: self.services.clone(),
+            registry: self.registry,
+            policy,
+            template_dir: self.template_dir.clone(),
+            paper_file: self.paper_file.clone(),
+            jobs: self.jobs.clone(),
+        }
+    }
+
     pub fn policy(&self) -> &Policy {
         &self.policy
     }

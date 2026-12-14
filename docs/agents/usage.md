@@ -95,6 +95,14 @@ user sees.
   studio may or may not have applied it, and the bridge never sends a call twice. Check the
   state before you repeat it.
 
+## Printing without MCP
+
+A program that cannot speak MCP can print with one HTTP call to the studio, `POST /print`, or
+by writing a data file into a folder that `labely watch` prints. Both are described in
+[../automation.md](../automation.md). `POST /print` takes the `print.submit` params plus
+`template` and `data`, answers with the same envelope, and is refused with `forbidden` until
+the user allows agent printing.
+
 ## Journal and scripts
 
 `history.journal` returns the session's successful edits as `[{id, params}]`. That list is a

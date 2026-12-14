@@ -1,7 +1,7 @@
 //! `labely`: scriptable front end over the command registry.
 //!
 //! Every subcommand is a thin wrapper around `Session::execute`; `labely run` exposes the
-//! registry directly.
+//! registry directly. `labely watch` ([`watch`]) prints the files dropped into a folder.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -12,6 +12,8 @@ use base64::Engine as _;
 use clap::{Parser, Subcommand};
 use labely_core::session::Session;
 use serde_json::{Value, json};
+
+mod watch;
 
 #[derive(Parser)]
 #[command(name = "labely", version, about = "Free, open-source label printing")]
@@ -116,10 +118,6 @@ enum Cmd {
         /// `sim:<model id>`. Add `?model=<id>` for a printer that is not a NIIMBOT.
         #[arg(short, long)]
         printer: String,
-        #[arg(long, default_value_t = 1)]
-        copies: u16,
-        #[arg(long)]
-        density: Option<u8>,
         /// Attach this CSV or spreadsheet first (.csv, .tsv, .xlsx, .xls, .ods; `-` reads CSV
         /// from stdin).
         #[arg(long)]
@@ -130,31 +128,32 @@ enum Cmd {
         /// Labels to print when there is no data (serials advance per label).
         #[arg(long)]
         count: Option<u32>,
-        /// Column holding each record's copy count.
+        #[command(flatten)]
+        job: JobOpts,
+    },
+    /// Print every data file dropped into a folder with a template, then move it to the
+    /// folder's `done` or `failed` subfolder. Runs until Ctrl-C.
+    Watch {
+        /// Folder to watch for .csv, .tsv, .xlsx, .xls and .ods files.
+        dir: PathBuf,
+        /// Document every file is printed with; each row of a file is one label.
+        #[arg(short, long)]
+        template: PathBuf,
+        /// `ble:<id>`, `usb:<port>`, `tcp:<host>[:<port>]`, `fake:<dir>[?model=<id>]` or
+        /// `sim:<model id>`. Add `?model=<id>` for a printer that is not a NIIMBOT.
+        #[arg(short, long)]
+        printer: String,
+        /// Print the files that are ready and exit; the exit code is 1 if one failed.
         #[arg(long)]
-        copies_column: Option<String>,
-        /// Move the print right (positive) or left, in mm (−10 to 10).
-        #[arg(long, allow_hyphen_values = true)]
-        offset_x: Option<f32>,
-        /// Move the print down (positive) or up, in mm (−10 to 10).
-        #[arg(long, allow_hyphen_values = true)]
-        offset_y: Option<f32>,
-        /// Mirror the print left to right (transparent or iron-on media).
-        #[arg(long)]
-        mirror: bool,
-        /// Turn the print 180° for the other output direction.
-        #[arg(long)]
-        rotate_180: bool,
-        /// Print 16 gray levels instead of dithered dots (B1 Pro, B2 Pro, B21 Pro).
-        #[arg(long)]
-        grayscale: bool,
-        /// Cut after each label, on a printer with a cutter; `labely models` lists the cuts.
-        #[arg(long, value_parser = ["none", "partial", "full", "half"])]
-        cut: Option<String>,
-        /// Value of a variable for this run only, as `name=value` (repeatable). The
-        /// document is not changed.
-        #[arg(long = "var", value_name = "NAME=VALUE", value_parser = parse_var)]
-        vars: Vec<(String, String)>,
+        once: bool,
+        /// How often the folder is looked at, in ms.
+        #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u64).range(10..))]
+        interval_ms: u64,
+        /// A file is taken when it has not changed for this long, in ms.
+        #[arg(long, default_value_t = 2000)]
+        settle_ms: u64,
+        #[command(flatten)]
+        job: JobOpts,
     },
     /// Show a printer's status (battery, lid, loaded labels).
     Status {
@@ -168,6 +167,75 @@ enum Cmd {
     },
     /// List known printer models.
     Models,
+}
+
+/// The print options `labely print` and `labely watch` share.
+#[derive(clap::Args)]
+struct JobOpts {
+    #[arg(long, default_value_t = 1)]
+    copies: u16,
+    #[arg(long)]
+    density: Option<u8>,
+    /// Column holding each record's copy count.
+    #[arg(long)]
+    copies_column: Option<String>,
+    /// Move the print right (positive) or left, in mm (−10 to 10).
+    #[arg(long, allow_hyphen_values = true)]
+    offset_x: Option<f32>,
+    /// Move the print down (positive) or up, in mm (−10 to 10).
+    #[arg(long, allow_hyphen_values = true)]
+    offset_y: Option<f32>,
+    /// Mirror the print left to right (transparent or iron-on media).
+    #[arg(long)]
+    mirror: bool,
+    /// Turn the print 180° for the other output direction.
+    #[arg(long)]
+    rotate_180: bool,
+    /// Print 16 gray levels instead of dithered dots (B1 Pro, B2 Pro, B21 Pro).
+    #[arg(long)]
+    grayscale: bool,
+    /// Cut after each label, on a printer with a cutter; `labely models` lists the cuts.
+    #[arg(long, value_parser = ["none", "partial", "full", "half"])]
+    cut: Option<String>,
+    /// Value of a variable for this run only, as `name=value` (repeatable). The
+    /// document is not changed.
+    #[arg(long = "var", value_name = "NAME=VALUE", value_parser = parse_var)]
+    vars: Vec<(String, String)>,
+}
+
+impl JobOpts {
+    /// The `print.submit` params these options stand for.
+    fn params(self) -> Value {
+        let mut p = json!({
+            "copies": self.copies,
+            "variables": job_variables(self.vars),
+        });
+        if let Some(d) = self.density {
+            p["density"] = json!(d);
+        }
+        if let Some(c) = self.copies_column {
+            p["copies_column"] = json!(c);
+        }
+        if let Some(x) = self.offset_x {
+            p["offset_x_mm"] = json!(x);
+        }
+        if let Some(y) = self.offset_y {
+            p["offset_y_mm"] = json!(y);
+        }
+        if self.mirror {
+            p["mirror"] = json!(true);
+        }
+        if self.rotate_180 {
+            p["rotate_180"] = json!(true);
+        }
+        if self.grayscale {
+            p["grayscale"] = json!(true);
+        }
+        if let Some(cut) = self.cut {
+            p["cut"] = json!(cut);
+        }
+        p
+    }
 }
 
 /// Parse a `--var name=value`; the value may be empty and may contain `=`.
@@ -233,11 +301,7 @@ impl Ctx {
                 .context("attaching CSV from stdin")?;
             return Ok(());
         }
-        let ext = path
-            .extension()
-            .map(|e| e.to_string_lossy().to_ascii_lowercase())
-            .unwrap_or_default();
-        let id = if matches!(ext.as_str(), "xlsx" | "xlsm" | "xls" | "ods") {
+        let id = if watch::is_spreadsheet(path) {
             "data.attach_xlsx"
         } else {
             "data.attach_csv"
@@ -426,62 +490,47 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Print {
             file,
             printer,
-            copies,
-            density,
             data,
             records,
             count,
-            copies_column,
-            offset_x,
-            offset_y,
-            mirror,
-            rotate_180,
-            grayscale,
-            cut,
-            vars,
+            job,
         } => {
             ctx.open(&file)?;
             if let Some(d) = &data {
                 ctx.attach(d)?;
             }
             ctx.exec("device.connect", json!({ "address": printer }))?;
-            let mut p = json!({
-                "address": printer,
-                "copies": copies,
-                "variables": job_variables(vars),
-            });
-            if let Some(d) = density {
-                p["density"] = json!(d);
-            }
+            let mut p = job.params();
+            p["address"] = json!(printer);
             if let Some(r) = records {
                 p["records"] = json!(r);
             }
             if let Some(c) = count {
                 p["count"] = json!(c);
             }
-            if let Some(c) = copies_column {
-                p["copies_column"] = json!(c);
-            }
-            if let Some(x) = offset_x {
-                p["offset_x_mm"] = json!(x);
-            }
-            if let Some(y) = offset_y {
-                p["offset_y_mm"] = json!(y);
-            }
-            if mirror {
-                p["mirror"] = json!(true);
-            }
-            if rotate_180 {
-                p["rotate_180"] = json!(true);
-            }
-            if grayscale {
-                p["grayscale"] = json!(true);
-            }
-            if let Some(cut) = cut {
-                p["cut"] = json!(cut);
-            }
             let env = ctx.exec("print.submit", p)?;
             ctx.show(&env)?;
+        }
+        Cmd::Watch {
+            dir,
+            template,
+            printer,
+            once,
+            interval_ms,
+            settle_ms,
+            job,
+        } => {
+            let opts = watch::Options {
+                dir,
+                template,
+                printer,
+                print: job.params(),
+                once,
+                interval: std::time::Duration::from_millis(interval_ms),
+                settle: std::time::Duration::from_millis(settle_ms),
+                json: ctx.json,
+            };
+            watch::run(&opts, &ctx.i18n, ctx.session.services().clone())?;
         }
         Cmd::Status { printer } => {
             ctx.exec("device.connect", json!({ "address": printer }))?;

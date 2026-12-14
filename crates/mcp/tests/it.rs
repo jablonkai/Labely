@@ -606,3 +606,409 @@ async fn bridge_stays_with_a_studio_that_still_runs() {
     assert_eq!(exec.calls(), 0);
     client.cancel().await.ok();
 }
+
+/// `POST /print` (ADR-0051): a client for one server, and what its tests share.
+struct PrintApi {
+    http: labely_mcp::http::HttpServer,
+    token: String,
+    exec: Arc<LocalExecutor>,
+    dir: tempfile::TempDir,
+    /// The name badge with its name bound to `{{name}}`, below the root.
+    template: String,
+}
+
+impl PrintApi {
+    async fn start(allow_print: bool) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let (srv, exec) = server(dir.path());
+        exec.with_session(|s| {
+            let mut p = s.policy().clone();
+            p.allow_print = allow_print;
+            s.set_policy(p);
+        });
+        let token = labely_mcp::connection::new_token().unwrap();
+        let http = labely_mcp::http::serve(srv, 0, token.clone())
+            .await
+            .unwrap();
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/templates/name-badge.labely"
+        ))
+        .unwrap()
+        .replace("\"Alex Example\"", "\"{{name}}\"");
+        let template = dir.path().join("badge.labely");
+        std::fs::write(&template, text).unwrap();
+        Self {
+            http,
+            token,
+            exec,
+            template: template.to_str().unwrap().to_owned(),
+            dir,
+        }
+    }
+
+    fn request(&self, body: impl Into<reqwest::Body>) -> reqwest::RequestBuilder {
+        reqwest::Client::new()
+            .post(&self.http.print_url)
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {}", self.token))
+            .body(body)
+    }
+
+    /// Post `body` with the token; return the status and the JSON answer.
+    async fn post(&self, body: Value) -> (u16, Value) {
+        answer(self.request(body.to_string())).await
+    }
+
+    /// A fake printer below the root: its address and the directory it writes pages to.
+    fn fake(&self, name: &str) -> (String, std::path::PathBuf) {
+        let spool = self.dir.path().join(name);
+        std::fs::create_dir(&spool).unwrap();
+        (
+            format!("fake:{}?model=niimbot.b21_pro", spool.display()),
+            spool,
+        )
+    }
+}
+
+async fn answer(rq: reqwest::RequestBuilder) -> (u16, Value) {
+    let r = rq.send().await.unwrap();
+    let status = r.status().as_u16();
+    assert_eq!(
+        r.headers()["content-type"],
+        "application/json",
+        "status {status}"
+    );
+    for (name, _) in r.headers() {
+        assert!(
+            !name.as_str().starts_with("access-control-"),
+            "no CORS header may be sent: {name}"
+        );
+    }
+    let body = serde_json::from_str(&r.text().await.unwrap()).unwrap();
+    (status, body)
+}
+
+fn pages(spool: &std::path::Path, job: &str) -> usize {
+    std::fs::read_dir(spool.join(job)).map_or(0, |d| {
+        d.filter_map(Result::ok)
+            .filter(|e| e.path().extension().is_some_and(|x| x == "png"))
+            .count()
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn http_print_requires_token_local_origin_and_json() {
+    let api = PrintApi::start(true).await;
+    let body = json!({"template": api.template, "address": "sim:"}).to_string();
+    let bare = || {
+        reqwest::Client::new()
+            .post(&api.http.print_url)
+            .header("content-type", "application/json")
+            .body(body.clone())
+    };
+    let (status, env) = answer(bare()).await;
+    assert_eq!(status, 401);
+    assert_eq!(env["ok"], false);
+    assert_eq!(env["error"]["code"], "forbidden", "{env}");
+    let (status, _) = answer(bare().header("authorization", "Bearer wrong")).await;
+    assert_eq!(status, 401);
+    // The token in a query or a cookie is not a bearer token.
+    let r = reqwest::Client::new()
+        .post(format!("{}?token={}", api.http.print_url, api.token))
+        .header("content-type", "application/json")
+        .header("cookie", format!("token={}", api.token))
+        .body(body.clone());
+    assert_eq!(answer(r).await.0, 401);
+
+    for origin in [
+        "https://evil.example",
+        "http://localhost.evil.example",
+        "null",
+    ] {
+        let (status, env) = answer(api.request(body.clone()).header("origin", origin)).await;
+        assert_eq!(status, 403, "{origin}");
+        assert_eq!(env["error"]["code"], "forbidden", "{env}");
+    }
+    // A preflight carries no token, so a web page never gets to send the real request.
+    let r = reqwest::Client::new()
+        .request(reqwest::Method::OPTIONS, &api.http.print_url)
+        .header("origin", "http://localhost:5173")
+        .header("access-control-request-method", "POST")
+        .header("access-control-request-headers", "authorization")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401);
+    assert!(r.headers().get("access-control-allow-origin").is_none());
+
+    // What a form can post without a preflight is refused even with the token.
+    for content_type in ["text/plain", "application/x-www-form-urlencoded"] {
+        let r = reqwest::Client::new()
+            .post(&api.http.print_url)
+            .header("authorization", format!("Bearer {}", api.token))
+            .header("content-type", content_type)
+            .body(body.clone());
+        let (status, env) = answer(r).await;
+        assert_eq!(status, 415, "{content_type}: {env}");
+    }
+    // Only POST.
+    let r = reqwest::Client::new()
+        .get(&api.http.print_url)
+        .header("authorization", format!("Bearer {}", api.token))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 405);
+    // Nothing above printed anything.
+    assert!(api.exec.with_session(|s| s.jobs().list().is_empty()));
+
+    let (status, env) = answer(api.request(body).header("origin", "http://127.0.0.1:8080")).await;
+    assert_eq!(status, 200, "{env}");
+    api.http.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn http_print_is_refused_until_agents_may_print() {
+    let api = PrintApi::start(false).await;
+    let (address, spool) = api.fake("spool");
+    let body = json!({
+        "template": api.template,
+        "data": {"rows": [{"name": "Ada"}]},
+        "address": address,
+    });
+    let (status, env) = api.post(body.clone()).await;
+    assert_eq!(status, 403, "{env}");
+    assert_eq!(env["error"]["code"], "forbidden");
+    assert!(
+        env["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("agent printing is off"),
+        "{env}"
+    );
+    // Refused before the body is looked at: garbage gets the same answer.
+    let (status, _) = answer(api.request("not json")).await;
+    assert_eq!(status, 403);
+    assert_eq!(pages(&spool, "job-0001"), 0);
+
+    // The switch is read per request.
+    api.exec.with_session(|s| {
+        let mut p = s.policy().clone();
+        p.allow_print = true;
+        s.set_policy(p);
+    });
+    let (status, env) = api.post(body).await;
+    assert_eq!(status, 200, "{env}");
+    assert_eq!(pages(&spool, "job-0001"), 1);
+    api.http.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn http_print_prints_a_template_with_rows_a_file_and_variables() {
+    let api = PrintApi::start(true).await;
+
+    // Inline rows on the simulator.
+    let (status, env) = api
+        .post(json!({
+            "template": api.template,
+            "data": {"rows": [{"name": "Ada"}, {"name": "Bob, \"B\""}, {"name": "Cy"}]},
+            "address": "sim:",
+            "copies": 2,
+        }))
+        .await;
+    assert_eq!(status, 200, "{env}");
+    assert_eq!(env["ok"], true);
+    assert_eq!(env["result"]["state"], "done", "{env}");
+    assert_eq!(env["result"]["labels"], 3, "{env}");
+    assert_eq!(env["result"]["copies"], 2, "{env}");
+    assert_eq!(env["warnings"], json!([]), "{env}");
+    assert!(env.get("step").is_none());
+
+    // A data file below the root, on a printer that keeps its pages.
+    let csv = api.dir.path().join("names.csv");
+    std::fs::write(&csv, "name\nAda\nBob\n").unwrap();
+    let (address, spool) = api.fake("spool");
+    let (status, env) = api
+        .post(json!({
+            "template": api.template,
+            "data": {"path": csv},
+            "address": address,
+            "records": "2",
+        }))
+        .await;
+    assert_eq!(status, 200, "{env}");
+    assert_eq!(env["result"]["labels"], 1, "{env}");
+    assert_eq!(pages(&spool, "job-0001"), 1);
+    let bob = std::fs::read(spool.join("job-0001").join("page-01.png")).unwrap();
+
+    // The same label from a job variable instead of a record.
+    let (address, spool) = api.fake("spool-var");
+    let (status, env) = api
+        .post(json!({
+            "template": api.template,
+            "address": address,
+            "variables": {"name": "Bob"},
+        }))
+        .await;
+    assert_eq!(status, 200, "{env}");
+    assert_eq!(
+        std::fs::read(spool.join("job-0001").join("page-01.png")).unwrap(),
+        bob
+    );
+
+    // The jobs ran in sessions of their own: the server's session has no document, and
+    // its queue has the three jobs.
+    assert!(api.exec.with_session(|s| s.active_doc_id().is_none()));
+    assert_eq!(api.exec.with_session(|s| s.jobs().list().len()), 3);
+    api.http.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn http_print_keeps_paths_below_the_roots_and_reports_errors_as_json() {
+    let api = PrintApi::start(true).await;
+    let outside = tempfile::tempdir().unwrap();
+    let foreign = outside.path().join("badge.labely");
+    std::fs::copy(&api.template, &foreign).unwrap();
+    let foreign_csv = outside.path().join("names.csv");
+    std::fs::write(&foreign_csv, "name\nAda\n").unwrap();
+
+    let (status, env) = api
+        .post(json!({"template": foreign, "address": "sim:"}))
+        .await;
+    assert_eq!(status, 403, "{env}");
+    assert_eq!(env["error"]["code"], "forbidden");
+    assert_eq!(env["step"], "doc.open");
+    let escape = format!("{}/../{}/badge.labely", api.dir.path().display(), "x");
+    let (status, env) = api
+        .post(json!({"template": escape, "address": "sim:"}))
+        .await;
+    assert!(status == 403 || status == 404, "{status} {env}");
+
+    let (status, env) = api
+        .post(json!({"template": api.template, "data": {"path": foreign_csv}, "address": "sim:"}))
+        .await;
+    assert_eq!(status, 403, "{env}");
+    assert_eq!(env["step"], "data.attach_csv");
+
+    // A fake printer writes files, so its directory is checked too.
+    let (status, env) = api
+        .post(json!({
+            "template": api.template,
+            "address": format!("fake:{}", outside.path().display()),
+        }))
+        .await;
+    assert_eq!(status, 403, "{env}");
+    assert_eq!(env["step"], "device.connect");
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 2);
+
+    let (status, env) = api
+        .post(json!({
+            "template": api.dir.path().canonicalize().unwrap().join("missing.labely"),
+            "address": "sim:",
+        }))
+        .await;
+    assert_eq!(status, 404, "{env}");
+    assert_eq!(env["error"]["code"], "not_found");
+
+    for bad in [
+        json!([1, 2]),
+        json!({"template": api.template, "address": "sim:", "copies": "many"}),
+        json!({"template": api.template, "address": "sim:", "no_such_param": 1}),
+        json!({"template": api.template, "data": {"rows": "x"}}),
+        json!({"data": {"rows": [{"name": "Ada"}]}, "address": "sim:"}),
+    ] {
+        let (status, env) = api.post(bad.clone()).await;
+        assert_eq!(status, 400, "{bad} -> {env}");
+        assert_eq!(env["error"]["code"], "bad_params", "{env}");
+    }
+    let (status, env) = answer(api.request("{not json")).await;
+    assert_eq!(status, 400, "{env}");
+
+    // A printer that is not there.
+    let (status, env) = api
+        .post(json!({"template": api.template, "address": "nowhere:1"}))
+        .await;
+    assert!(status >= 400, "{status} {env}");
+    assert_eq!(env["ok"], false);
+    assert_eq!(env["step"], "device.connect");
+    assert!(api.exec.with_session(|s| s.jobs().list().is_empty()));
+    api.http.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn http_print_limits_the_body() {
+    let api = PrintApi::start(true).await;
+    let limit = labely_mcp::print::BODY_LIMIT;
+    let body = json!({
+        "template": api.template,
+        "address": "sim:",
+        "variables": {"name": "x".repeat(limit)},
+    });
+    let (status, env) = api.post(body).await;
+    assert_eq!(status, 413, "{env}");
+    assert_eq!(env["error"]["code"], "bad_params");
+    assert!(api.exec.with_session(|s| s.jobs().list().is_empty()));
+    // The server is still there for the next caller.
+    let (status, env) = api
+        .post(json!({"template": api.template, "address": "sim:"}))
+        .await;
+    assert_eq!(status, 200, "{env}");
+    api.http.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn http_print_without_a_template_prints_the_open_document() {
+    let api = PrintApi::start(true).await;
+    let (status, env) = api.post(json!({"address": "sim:"})).await;
+    assert_eq!(status, 409, "{env}");
+    assert_eq!(env["error"]["code"], "no_document");
+    assert_eq!(env["step"], "print.submit");
+
+    let opened = api
+        .exec
+        .with_session(|s| s.execute("doc.open", json!({"path": api.template})));
+    assert!(opened.ok, "{opened:?}");
+    // A waited print could outlive the host's deadline and be taken for a failure.
+    let (status, env) = api.post(json!({"address": "sim:", "wait": true})).await;
+    assert_eq!(status, 400, "{env}");
+    assert_eq!(env["error"]["param"], "wait", "{env}");
+    assert!(api.exec.with_session(|s| s.jobs().list().is_empty()));
+
+    // The job is queued and the answer comes at once, with the id to follow it by.
+    let (address, spool) = api.fake("spool");
+    let (status, env) = api
+        .post(json!({"address": address, "variables": {"name": "Ada"}, "count": 2}))
+        .await;
+    assert_eq!(status, 200, "{env}");
+    assert_eq!(env["result"]["labels"], 2, "{env}");
+    let job_id = env["result"]["job_id"].as_str().unwrap().to_owned();
+    let get = |id: String| {
+        let rq = reqwest::Client::new()
+            .get(format!("{}/{id}", api.http.print_url))
+            .header("authorization", format!("Bearer {}", api.token));
+        answer(rq)
+    };
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let (status, env) = get(job_id.clone()).await;
+        assert_eq!(status, 200, "{env}");
+        match env["result"]["state"].as_str().unwrap() {
+            "done" => break,
+            "queued" | "printing" => {}
+            other => panic!("job ended as {other}: {env}"),
+        }
+        assert!(std::time::Instant::now() < end, "the job did not finish");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(pages(&spool, "job-0001"), 2);
+    assert_eq!(api.exec.with_session(|s| s.jobs().list().len()), 1);
+
+    // The job route is behind the same guard, and an unknown id is a JSON 404.
+    let (status, env) = get("job-999".into()).await;
+    assert_eq!(status, 404, "{env}");
+    assert_eq!(env["ok"], false);
+    let r = reqwest::Client::new().get(format!("{}/{job_id}", api.http.print_url));
+    assert_eq!(answer(r).await.0, 401);
+    api.http.shutdown();
+}

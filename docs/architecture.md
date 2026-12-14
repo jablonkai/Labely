@@ -31,7 +31,7 @@ crates/
   render/     labely-render      Document → grayscale → 1-bit Bitmap1 (text, barcodes, 2D codes, images, shapes, dithering)
   transport/  labely-transport   Transport trait; ble (btleplug), serial/usb, memory, callback (FFI)
   printers/   labely-printers    Driver trait, model registry (data files), DeviceHub, FakePrinter, NIIMBOT simulator
-  mcp/        labely-mcp         rmcp server handler; Streamable HTTP (studio) + stdio (headless/bridge)
+  mcp/        labely-mcp         rmcp server handler; Streamable HTTP (studio) + stdio (headless/bridge); POST /print (ADR-0051)
   cli/        labely-cli         binary `labely`
   studio/     labely-studio      egui app; lib target (for egui_kittest) + bin target
   ffi/        labely-ffi         UniFFI proc-macro bindings → Kotlin, Swift
@@ -268,6 +268,9 @@ print.submit ─▶ DeviceHub ─▶ PrinterSession (worker thread per printer, 
   - `labely render <file> -o out.png [--record N]`
   - `labely check <file>`
   - `labely print <file> --printer <ble:NAME|usb:PORT|tcp:HOST[:PORT]|sim:MODEL|fake:DIR> [--data x.csv]` (`--data -` reads CSV from stdin)
+  - `labely watch <dir> --template <file> --printer <address> [--once]`: prints each data file
+    dropped into the folder, then moves it to `done` or `failed` (ADR-0051,
+    [automation.md](automation.md))
   - `labely devices`
   - `labely mcp [--headless|--connect]`
   - `labely capture <trace>`
@@ -276,7 +279,8 @@ print.submit ─▶ DeviceHub ─▶ PrinterSession (worker thread per printer, 
 - **MCP (`labely-mcp`, rmcp 3.10, spec 2026-07-28; ADR-0005).**
   - **Studio:** Streamable HTTP on `127.0.0.1:7878/mcp`, loopback only. It checks `Origin`,
     requires a bearer token from `<app-data>/mcp-connection.json` (mode 0600), and can be turned
-    off.
+    off. `POST /print` on the same listener, behind the same guard, prints a template with data
+    in one call, in a session of its own (ADR-0051).
   - **`labely mcp` (stdio):** forwards to the running studio if one is listening, otherwise it
     serves an in-process headless Session.
   - **Tools:** `command_list`, `command_run`, `command_batch`, `document_get`, `document_new`,

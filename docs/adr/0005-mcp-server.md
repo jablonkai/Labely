@@ -31,6 +31,8 @@
   deferred during gestures and dialogs.
 
 ## Consequences
+- Update (#215): the studio's listener also serves `POST /print` behind the same guard
+  (ADR-0051).
 - One tool per command was rejected because it creates too many tools for clients.
   `command_list` exposes the full schemas instead.
 - UNCERTAIN: rmcp may only reply over SSE instead of plain JSON. Clients cope either way. The
