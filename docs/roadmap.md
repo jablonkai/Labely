@@ -181,8 +181,8 @@ Ideas parked until everything above is done.
     `hayro`. Open: a carrier's real label PDFs, the import sheets on a phone, and the first
     Linux and Windows builds, which CI makes.
   - Cable labels with a tail (ADR-0054, #218) are in code on every frontend. Open: printing on
-    real cable stock with a tail, a paper library entry with a tail, and keeping NiimBlue's
-    `tailLength` on import (#227).
+    real cable stock with a tail and a paper library entry with a tail. NiimBlue's `tailLength`
+    is kept on import (#227).
   - Address labels from vCard files and contacts (ADR-0055, #219) are in code on every
     frontend. Open: real exports from Apple Contacts, Google Contacts and Android, and the
     contact pickers on a phone (Android 17 and an older Android, iOS).

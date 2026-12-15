@@ -10,7 +10,7 @@ use crate::commands::element::{MAX_IMAGE_BYTES, sha256_hex, sniff_mime, validate
 use crate::document::{
     Asset, BarcodeProps, Code2dProps, DataSource, Dither, Document, EccLevel, Element, ElementId,
     ElementKind, HAlign, HumanReadable, ImageFit, ImageProps, LabelSpec, LineProps, ShapeProps,
-    Symbology1d, Symbology2d, TextFit, TextProps, VAlign,
+    Symbology1d, Symbology2d, Tail, TailSide, TextFit, TextProps, VAlign,
 };
 
 /// Dpi assumed when the caller does not give one: NiimBlue's default 8 dots per mm.
@@ -129,9 +129,7 @@ impl Importer {
         if string(props, "split").is_some_and(|s| s != "none") {
             self.warn("the label split was dropped");
         }
-        if num(props, "tailLength", 0.0) > 0.0 {
-            self.warn("the cable label tail was dropped");
-        }
+        let tail = self.tail(props, width_mm, height_mm);
         if string(props, "mirror").is_some_and(|s| s != "none") {
             self.warn("the label mirror setting was dropped");
         }
@@ -151,6 +149,7 @@ impl Importer {
                 width_mm,
                 height_mm,
                 corner_radius_mm,
+                tail,
                 ..LabelSpec::default()
             },
         );
@@ -194,10 +193,43 @@ impl Importer {
         }
 
         // "left" prints the canvas turned 90° clockwise, so its height runs across the head.
+        // The tail turns with it.
         if string(props, "printDirection") != Some("top") {
             doc.rotate_label(true, true);
         }
         Ok(doc)
+    }
+
+    /// The cable label tail (ADR-0054): `tailPos` is the side as the canvas is drawn (NiimBlue's
+    /// default `right`), `tailLength` is in dots like `size` and lies inside it. A tail that
+    /// leaves no room for content is dropped with a warning; the label then keeps its size.
+    fn tail(&mut self, props: &Map<String, Value>, width_mm: f64, height_mm: f64) -> Option<Tail> {
+        let dots = num(props, "tailLength", 0.0);
+        if !(dots.is_finite() && dots > 0.0) {
+            return None;
+        }
+        let side = match string(props, "tailPos") {
+            None | Some("right") => TailSide::Right,
+            Some("bottom") => TailSide::Bottom,
+            Some("left") => TailSide::Left,
+            Some("top") => TailSide::Top,
+            Some(other) => {
+                self.warn(format!(
+                    "the cable label tail position `{other}` is unknown; the tail was put on the right"
+                ));
+                TailSide::Right
+            }
+        };
+        let length_mm = self.mm(dots);
+        let room = match side {
+            TailSide::Top | TailSide::Bottom => height_mm,
+            TailSide::Left | TailSide::Right => width_mm,
+        };
+        if length_mm >= room {
+            self.warn("the cable label tail was dropped: it is not shorter than the label");
+            return None;
+        }
+        Some(Tail { side, length_mm })
     }
 
     fn csv(&mut self, text: &str, name: &str) -> Result<Option<DataSource>, String> {

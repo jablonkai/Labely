@@ -182,3 +182,111 @@ fn broken_niimblue_file_is_bad_params() {
         e.message
     );
 }
+
+/// The cable label fixture with `label` fields replaced, written to a temp file and opened.
+fn open_cable(label: Value) -> (labely_core::Session, Vec<String>) {
+    let text = std::fs::read_to_string(fixture("cable_40x12_tail.json")).unwrap();
+    let mut v: Value = serde_json::from_str(&text).unwrap();
+    if let (Some(l), Some(extra)) = (v["label"].as_object_mut(), label.as_object()) {
+        for (k, x) in extra {
+            if x.is_null() {
+                l.remove(k);
+            } else {
+                l.insert(k.clone(), x.clone());
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cable.json");
+    std::fs::write(&path, v.to_string()).unwrap();
+    let mut s = labely_testkit::test_session();
+    let e = s.execute("doc.open", json!({"path": path.to_str().unwrap()}));
+    assert!(e.ok, "{:?}", e.error);
+    (s, e.warnings)
+}
+
+fn tail_of(s: &labely_core::Session) -> Value {
+    serde_json::to_value(s.doc(None).unwrap()).unwrap()["label"]["tail"].clone()
+}
+
+fn no_tail_warning(warnings: &[String]) -> bool {
+    !warnings.iter().any(|w| w.contains("tail"))
+}
+
+#[test]
+fn cable_label_keeps_its_tail_and_turns_it() {
+    let (mut s, warnings) = open("cable_40x12_tail.json", json!({}));
+    assert!(no_tail_warning(&warnings), "{warnings:?}");
+    // 40 × 12 mm drawn with a 20 mm right tail, printed turned clockwise: the tail is at the
+    // bottom of the 12 × 40 mm label.
+    let doc = s.doc(None).unwrap();
+    assert!((doc.label.width_mm - 12.0).abs() < 1e-9);
+    assert!((doc.label.height_mm - 40.0).abs() < 1e-9);
+    let t = tail_of(&s);
+    assert_eq!(t["side"], "bottom");
+    assert!(close(&t["length_mm"], 20.0), "{t}");
+    // NiimBlue kept the text out of its tail, so Labely does too.
+    let check = ok(&mut s, "doc.check", json!({}));
+    assert!(
+        !check["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["rule"] == "in_tail"),
+        "{check}"
+    );
+}
+
+#[test]
+fn cable_label_maps_every_tail_side() {
+    for pos in ["right", "bottom", "left", "top"] {
+        let (s, warnings) =
+            open_cable(json!({"printDirection": "top", "tailPos": pos, "tailLength": 40}));
+        assert!(no_tail_warning(&warnings), "{pos}: {warnings:?}");
+        let t = tail_of(&s);
+        assert_eq!(t["side"], pos);
+        assert!(close(&t["length_mm"], 5.0), "{pos}: {t}");
+    }
+    // Drawn sides turn clockwise with a `left` print direction.
+    for (pos, turned) in [
+        ("right", "bottom"),
+        ("bottom", "left"),
+        ("left", "top"),
+        ("top", "right"),
+    ] {
+        let (s, _) = open_cable(json!({"tailPos": pos, "tailLength": 40}));
+        assert_eq!(tail_of(&s)["side"], turned, "{pos}");
+    }
+    // NiimBlue's default side is right.
+    let (s, _) = open_cable(json!({"printDirection": "top", "tailPos": null}));
+    assert_eq!(tail_of(&s)["side"], "right");
+    let (s, warnings) = open_cable(json!({"printDirection": "top", "tailPos": "middle"}));
+    assert_eq!(tail_of(&s)["side"], "right");
+    assert!(
+        warnings.iter().any(|w| w.contains("`middle` is unknown")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn cable_label_without_room_drops_the_tail() {
+    for len in [0.0, -5.0] {
+        let (s, warnings) = open_cable(json!({"tailLength": len}));
+        assert_eq!(tail_of(&s), Value::Null, "{len}");
+        assert!(no_tail_warning(&warnings), "{warnings:?}");
+    }
+    // 96 dots is the whole 12 mm height: no room is left for content.
+    let (s, warnings) = open_cable(json!({"tailPos": "top", "tailLength": 96}));
+    assert_eq!(tail_of(&s), Value::Null);
+    let doc = s.doc(None).unwrap();
+    assert!((doc.label.width_mm - 12.0).abs() < 1e-9 && (doc.label.height_mm - 40.0).abs() < 1e-9);
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("tail was dropped: it is not shorter")),
+        "{warnings:?}"
+    );
+    // Just shorter than the width is kept.
+    let (s, _) = open_cable(json!({"tailLength": 319}));
+    assert!(close(&tail_of(&s)["length_mm"], 319.0 / 8.0));
+}

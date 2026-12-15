@@ -64,11 +64,25 @@ user sees and what NiimBlue stores; `doc.rotate_label` keeps them in step with t
 - The schemas of `doc.set_label` and of the document changed. `API_VERSION` stays 3: there is
   no release tag yet, and the hash pinned in `crates/core/tests/it/schema.rs` is updated.
 - A Labely from before this change refuses a file with `tail` (unknown field).
-- #227 maps NiimBlue directly: `tailPos` to `side`, `tailLength` converted like `size` to
-  `length_mm`, set before the importer's `rotate_label` for `printDirection: left`, which then
-  turns the side. A NiimBlue tail as long as its side would be refused and needs a fallback.
+- #227 maps NiimBlue directly (see the update below).
 - Papers have no tail: `paper.add` from a label and the paper library ignore it.
 - The mobile orientation switch and the iOS size editor set width and height directly, so the
   tail keeps its side; a size the tail no longer fits is refused with the engine's message.
 - The rows are not in `design/labely-mobile.figcraft`; they reuse the sheets' switch, menu and
   length rows. *Unverified* on a phone and on real cable stock.
+
+## Update 2026-12-15: NiimBlue import (#227)
+`crates/core/src/file/niimblue.rs` keeps the tail instead of dropping it with a warning:
+- `tailPos` `right`, `bottom`, `left`, `top` map to the same `side` as the canvas is drawn. A
+  missing `tailPos` is `right`, NiimBlue's schema default. Another value warns and uses `right`.
+- `tailLength` is in dots like `size`, inside it, and converts with the same dpi to
+  `length_mm`. A length of 0, below 0 or not a number means no tail, without a warning.
+- The tail is set before the importer's `rotate_label` for `printDirection: left`, so it turns
+  with the label (a drawn `right` tail prints at the `bottom`).
+- A tail not shorter than its side leaves NiimBlue no room for content and would be refused
+  by the label validation. It is dropped with the warning "the cable label tail was dropped:
+  it is not shorter than the label"; the label keeps its size. Clamping was rejected: it would
+  invent a tail length the user never chose.
+- Content NiimBlue kept out of its tail stays out of Labely's, so `doc.check` reports no
+  `in_tail`. Test: `crates/core/tests/it/niimblue.rs` with the fixture
+  `crates/core/tests/fixtures/niimblue/cable_40x12_tail.json`.
