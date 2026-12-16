@@ -26,6 +26,7 @@ import org.junit.runner.RunWith
 import org.labely.app.LabelyApplication
 import org.labely.app.SIM_ADDRESS
 import org.labely.app.engine.AskedVariable
+import org.labely.app.engine.Paper
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -466,6 +467,66 @@ class EditorStateTest {
         onMain { ed.editTemplate()?.join() }
         assertFalse(ed.operator)
         assertTrue(ed.jobVariables().isEmpty())
+    }
+
+    /** Issue #260: automatic paper takes each roll once, so a size the user picks stays. */
+    @Test
+    fun aRollIsAppliedByItselfOnlyOnce() = withLinkedRoll { _ ->
+        val ed = editor()
+        onMain {
+            ed.setLabel(40.0, 20.0, "gap").join()
+            ed.detectPaper().join()
+        }
+        assertEquals(50.0, ed.doc!!.label.widthMm, 0.01)
+        assertEquals(30.0, ed.doc!!.label.heightMm, 0.01)
+        assertEquals(true, app.detected?.matchesLabel)
+
+        onMain {
+            ed.setLabel(40.0, 20.0, "gap").join()
+            ed.detectPaper().join()
+        }
+        assertEquals(40.0, ed.doc!!.label.widthMm, 0.01)
+        assertEquals(20.0, ed.doc!!.label.heightMm, 0.01)
+        // The mismatch is still shown.
+        assertEquals(false, app.detected?.matchesLabel)
+    }
+
+    /** Issue #260: a roll that fitted from the start does not undo the first resize either. */
+    @Test
+    fun aRollThatAlreadyFitsDoesNotRevertAResize() = withLinkedRoll { paper ->
+        val ed = editor()
+        onMain {
+            ed.applyPaper(paper.id).join()
+            ed.detectPaper().join()
+        }
+        assertEquals(true, app.detected?.matchesLabel)
+        onMain {
+            ed.setLabel(40.0, 20.0, "gap").join()
+            ed.detectPaper().join()
+        }
+        assertEquals(40.0, ed.doc!!.label.widthMm, 0.01)
+        assertEquals(20.0, ed.doc!!.label.heightMm, 0.01)
+    }
+
+    /** Run [block] with the simulator's roll linked to a 50 × 30 mm paper and automatic paper on. */
+    private fun withLinkedRoll(block: (Paper) -> Unit) {
+        val auto = app.autoApplyPaper
+        val barcode = onMain {
+            app.connectNow(SIM_ADDRESS)
+            app.detectPaper()!!.barcode!!
+        }
+        try {
+            val paper = onMain {
+                Paper.list(app.engine.call("paper.list", "query" to "50x30")).first().also {
+                    app.engine.call("paper.link", "barcode" to barcode, "id" to it.id)
+                }
+            }
+            app.autoApplyPaper = true
+            block(paper)
+        } finally {
+            app.autoApplyPaper = auto
+            onMain { app.engine.call("paper.unlink", "barcode" to barcode) }
+        }
     }
 
     @Test

@@ -121,8 +121,8 @@ fun EditorScreen(ed: EditorState, onClose: () -> Unit) {
             dataPanel = true
         }
     }
-    // The loaded roll is compared with the label when a printer is there and when the label changes.
-    LaunchedEffect(app.printer?.address, doc.label.widthMm, doc.label.heightMm, doc.label.media) {
+    // The loaded roll is compared with the label when the printer, its roll or the label changes.
+    LaunchedEffect(app.printer?.address, app.printerStatus?.roll?.barcode, doc.label.widthMm, doc.label.heightMm, doc.label.media) {
         if (app.printer != null) ed.detectPaper()
     }
     var found by remember { mutableStateOf<List<FoundCode>?>(null) }
