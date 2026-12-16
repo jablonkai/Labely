@@ -328,7 +328,7 @@ impl<'a> Watcher<'a> {
         if let Some(rest) = opts.printer.strip_prefix("fake:") {
             // Made now, so that the root is its real path: a root that does not exist is
             // only normalised by name, and a path through a link would then be refused.
-            let spool = PathBuf::from(labely_core::address::split_query(rest).0);
+            let spool = PathBuf::from(labely_core::address::fake_dir(rest));
             std::fs::create_dir_all(&spool)
                 .with_context(|| format!("creating {}", spool.display()))?;
             roots.push(spool.canonicalize().unwrap_or(spool));

@@ -200,7 +200,7 @@ impl Command for DocOpen {
                 if p.dpi.is_some() {
                     ctx.warn("`dpi` applies only to NiimBlue and ZPL files and was ignored");
                 }
-                (doc, Some(path))
+                (doc, Some(std::path::PathBuf::from(&p.path)))
             }
             file::Opened::NiimBlue(im) => imported(ctx, "NiimBlue", p.dpi, im),
             file::Opened::Zpl(im) => imported(ctx, "ZPL", p.dpi, im),
@@ -268,8 +268,8 @@ impl Command for DocSave {
         let id = ctx.doc_id(p.doc_id.as_deref())?;
         let stored = ctx.session.state.docs.get(&id).and_then(|o| o.path.clone());
         let path = match (p.path, stored) {
-            (Some(p), _) => ctx.check_path("path", &p, true)?,
-            (None, Some(p)) => ctx.check_path("path", &p.to_string_lossy(), true)?,
+            (Some(p), _) => std::path::PathBuf::from(p),
+            (None, Some(p)) => p,
             (None, None) => {
                 return Err(
                     CommandError::bad_params("this document has never been saved")
@@ -278,13 +278,14 @@ impl Command for DocSave {
                 );
             }
         };
+        let target = ctx.check_path("path", &path.to_string_lossy(), true)?;
         let open = ctx
             .session()
             .state
             .docs
             .get_mut(&id)
             .ok_or_else(CommandError::no_document)?;
-        let bytes = file::save(&open.doc, &path).map_err(file_error)?;
+        let bytes = file::save(&open.doc, &target).map_err(file_error)?;
         open.saved = Some(open.doc.clone());
         open.path = Some(path.clone());
         Ok(SaveOutput {

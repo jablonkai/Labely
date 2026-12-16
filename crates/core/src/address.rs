@@ -11,6 +11,15 @@ pub fn split_query(rest: &str) -> (&str, Option<&str>) {
     }
 }
 
+/// Directory a `fake:` printer writes to, from the address after the scheme. Without one it
+/// is `labely-fake-out` in the current directory.
+pub fn fake_dir(rest: &str) -> &str {
+    match split_query(rest).0 {
+        "" => "labely-fake-out",
+        dir => dir,
+    }
+}
+
 /// `address` with `?model=<model>` added, for the schemes whose printer does not say what it
 /// is: `usb:`, `tcp:` and `ble:`. An empty model, another scheme or an address that already
 /// names a model gives the address back unchanged.
@@ -30,7 +39,7 @@ pub fn with_model(address: &str, model: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{split_query, with_model};
+    use super::{fake_dir, split_query, with_model};
 
     #[test]
     fn adds_a_model_where_the_address_takes_one() {
@@ -59,6 +68,13 @@ mod tests {
         );
         assert_eq!(split_query("/tmp/out"), ("/tmp/out", None));
         assert_eq!(split_query("?model=x"), ("", Some("model=x")));
+    }
+
+    #[test]
+    fn a_fake_printer_has_a_default_directory() {
+        assert_eq!(fake_dir(""), "labely-fake-out");
+        assert_eq!(fake_dir("?model=x"), "labely-fake-out");
+        assert_eq!(fake_dir("/tmp/out?model=x"), "/tmp/out");
     }
 
     #[test]

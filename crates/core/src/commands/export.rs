@@ -87,7 +87,7 @@ impl Command for ExportPng {
         let png = renderer.to_png(&out.bitmap).map_err(render_error)?;
         write_file(&path, &png)?;
         Ok(PngOutput {
-            path: path.display().to_string(),
+            path: p.path,
             bytes: png.len(),
             width_dots: out.bitmap.width(),
             height_dots: out.bitmap.height(),
@@ -277,7 +277,7 @@ impl Command for ExportPdf {
         };
         write_file(&path, &pdf)?;
         Ok(PdfOutput {
-            path: path.display().to_string(),
+            path: p.path,
             bytes: pdf.len(),
             pages: written,
             labels: pages.len(),

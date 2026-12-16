@@ -487,7 +487,8 @@ impl<'a> Ctx<'a> {
             .ok_or_else(CommandError::no_document)
     }
 
-    /// Check `path` against the session's file roots; returns it as a `PathBuf`.
+    /// Check `path` against the session's file roots; returns the path to read or write, with
+    /// symlinks resolved when the session has roots. Show and store `path` itself.
     pub fn check_path(
         &self,
         param: &str,

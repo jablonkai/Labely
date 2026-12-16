@@ -16,7 +16,7 @@ use std::time::Duration;
 use labely_transport::callback::{CallbackTransport, NativeBleHost};
 use labely_transport::{TransportInfo, TransportKind};
 
-use labely_core::address::split_query;
+use labely_core::address::{fake_dir, split_query};
 use labely_core::document::MediaType;
 use labely_core::services::{
     DeviceError, DeviceHub, DeviceInfo, DeviceSettings, DeviceStatus, JobControl, ModelInfo,
@@ -268,8 +268,7 @@ impl Hub {
         type Sim = Option<Box<dyn std::any::Any + Send>>;
         let (mut driver, sim): (Box<dyn Driver>, Sim) = match scheme {
             "fake" => {
-                let (dir, query) = split_query(rest);
-                let query = query.unwrap_or("");
+                let query = split_query(rest).1.unwrap_or("");
                 let mut model_id = None;
                 let mut delay_ms = 0u64;
                 for pair in query.split('&').filter(|p| !p.is_empty()) {
@@ -288,12 +287,7 @@ impl Hub {
                     }
                 }
                 let model = self.model_or_default(model_id)?;
-                let dir = if dir.is_empty() {
-                    "labely-fake-out"
-                } else {
-                    dir
-                };
-                let fake = FakePrinter::new(dir, model)
+                let fake = FakePrinter::new(fake_dir(rest), model)
                     .with_page_delay(std::time::Duration::from_millis(delay_ms.min(10_000)));
                 (Box::new(fake), None)
             }

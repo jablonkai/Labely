@@ -100,6 +100,57 @@ fn policy_limits_files_and_printing() {
     assert_eq!(r["results"][0]["error"]["code"], "forbidden", "{r}");
 }
 
+#[test]
+fn the_default_fake_directory_is_the_one_checked() {
+    let mut s = session_with_doc();
+    s.set_policy(Policy::restricted(vec!["labely-fake-out".into()]));
+    // The hub may not know the address; the policy must let it through.
+    for address in ["fake:", "fake:?model=test.fake"] {
+        let env = s.execute("device.connect", json!({"address": address}));
+        assert_ne!(
+            env.error.map(|e| e.code),
+            Some(ErrorCode::Forbidden),
+            "{address}"
+        );
+    }
+    let e = err(&mut s, "device.connect", json!({"address": "fake:."}));
+    assert_eq!(e.code, ErrorCode::Forbidden);
+}
+
+#[cfg(unix)]
+#[test]
+fn writes_do_not_follow_symlinks_out_of_the_roots() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let link = dir.path().join("dangling");
+    symlink(outside.path().join("new"), &link).unwrap();
+    symlink(outside.path(), dir.path().join("out")).unwrap();
+    std::fs::create_dir(dir.path().join("real")).unwrap();
+    symlink(dir.path().join("real"), dir.path().join("in")).unwrap();
+
+    let mut s = session_with_doc();
+    s.set_policy(Policy::restricted(vec![dir.path().into()]));
+    for id in ["doc.save", "export.png", "export.pdf"] {
+        let e = err(&mut s, id, json!({"path": link}));
+        assert_eq!(e.code, ErrorCode::Forbidden, "{id}");
+        assert_eq!(e.param.as_deref(), Some("path"));
+    }
+    let address = format!("fake:{}", dir.path().join("out/sub/dir").display());
+    let e = err(&mut s, "device.connect", json!({"address": address}));
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+
+    // Results and the document keep the path as given, not the resolved one.
+    let given = dir.path().join("in").join("a.labely");
+    let r = ok(&mut s, "doc.save", json!({"path": given}));
+    assert_eq!(r["path"], json!(given));
+    assert!(dir.path().join("real/a.labely").is_file());
+    ok(&mut s, "doc.open", json!({"path": given}));
+    assert_eq!(ok(&mut s, "doc.get", json!({}))["path"], json!(given));
+    assert_eq!(ok(&mut s, "doc.save", json!({}))["path"], json!(given));
+}
+
 fn check_rules(s: &mut labely_core::Session, params: serde_json::Value) -> Vec<String> {
     ok(s, "doc.check", params)["issues"]
         .as_array()
