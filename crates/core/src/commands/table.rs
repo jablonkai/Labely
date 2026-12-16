@@ -52,19 +52,21 @@ impl Command for AddTable {
 
     fn run(ctx: &mut Ctx<'_>, p: TableParams) -> Result<AddOutput, CommandError> {
         let frame = p.frame();
-        let mut t = match &p.cells {
-            Some(rows) => {
-                let cols = rows.iter().map(Vec::len).max().unwrap_or(0).max(1);
-                let mut t = TableProps::new(rows.len().max(1), cols);
-                for (r, row) in rows.iter().enumerate() {
-                    for (c, text) in row.iter().enumerate() {
-                        t.cells[r][c].text.clone_from(text);
-                    }
-                }
-                t
-            }
-            None => TableProps::new(p.row_count.unwrap_or(3), p.column_count.unwrap_or(3)),
+        let (rows, cols) = match &p.cells {
+            Some(cells) => (
+                cells.len().max(1),
+                cells.iter().map(Vec::len).max().unwrap_or(0).max(1),
+            ),
+            None => (p.row_count.unwrap_or(3), p.column_count.unwrap_or(3)),
         };
+        TableProps::check_size(rows, cols)
+            .map_err(|m| CommandError::bad_params(m).with_param("cells"))?;
+        let mut t = TableProps::new(rows, cols);
+        for (r, row) in p.cells.iter().flatten().enumerate() {
+            for (c, text) in row.iter().enumerate() {
+                t.cells[r][c].text.clone_from(text);
+            }
+        }
         if let Some(v) = p.stroke_mm {
             t.stroke_mm = v;
         }
@@ -190,7 +192,7 @@ fn adjust_merges(merges: &mut Vec<CellRange>, rows_axis: bool, at: usize, insert
             *len -= 1;
         }
     }
-    merges.retain(|m| m.rows > 0 && m.cols > 0 && m.rows * m.cols >= 2);
+    merges.retain(CellRange::spans_several);
 }
 
 fn apply(t: &mut TableProps, op: TableOp) -> Result<(), CommandError> {
@@ -298,12 +300,12 @@ fn apply(t: &mut TableProps, op: TableOp) -> Result<(), CommandError> {
                 rows: rs,
                 cols: cs,
             };
-            if rs == 0 || cs == 0 || rs * cs < 2 {
+            if !m.spans_several() {
                 return Err(
                     CommandError::bad_params("a merge spans at least two cells").with_param("edit")
                 );
             }
-            if row + rs > rows || col + cs > cols {
+            if !m.fits(rows, cols) {
                 return Err(CommandError::bad_params(format!(
                     "the merge extends outside the {rows}×{cols} table"
                 ))
