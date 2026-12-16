@@ -2,8 +2,8 @@
 //! (docs/protocol-languages.md §7).
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv6Addr, Shutdown, TcpStream, ToSocketAddrs};
-use std::time::Duration;
+use std::net::{Ipv6Addr, Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
+use std::time::{Duration, Instant};
 
 use crate::{Transport, TransportError, TransportInfo, TransportKind};
 
@@ -57,20 +57,51 @@ fn with_port(address: &str) -> Result<String, TransportError> {
     Ok(format!("{host}:{port}"))
 }
 
-/// Connect to `address` (`host[:port]`, port 9100 by default), trying each resolved address
-/// for up to `timeout`.
+/// Whether the socket is gone after an error of this kind. A peer that was switched off can
+/// also show up as a timeout or an unreachable host. On Windows `TimedOut` is the socket's own
+/// read or write timeout, which says nothing about the link; Unix reports that one as
+/// `WouldBlock`.
+fn is_drop(kind: ErrorKind) -> bool {
+    match kind {
+        ErrorKind::BrokenPipe
+        | ErrorKind::ConnectionReset
+        | ErrorKind::ConnectionAborted
+        | ErrorKind::NotConnected
+        | ErrorKind::UnexpectedEof
+        | ErrorKind::HostUnreachable
+        | ErrorKind::NetworkUnreachable
+        | ErrorKind::NetworkDown => true,
+        ErrorKind::TimedOut => !cfg!(windows),
+        _ => false,
+    }
+}
+
+/// Connect and set the options every connection needs.
+fn connect(addr: &SocketAddr, timeout: Duration) -> std::io::Result<TcpStream> {
+    let stream = TcpStream::connect_timeout(addr, timeout)?;
+    // Small status queries should not wait for more data.
+    let _ = stream.set_nodelay(true);
+    stream.set_write_timeout(Some(Duration::from_secs(30)))?;
+    Ok(stream)
+}
+
+/// Connect to `address` (`host[:port]`, port 9100 by default). All resolved addresses together
+/// get `timeout`: each may use an equal share of what is left, so one that does not answer
+/// cannot keep the next from being tried.
 pub fn open(address: &str, timeout: Duration) -> Result<TcpTransport, TransportError> {
     let target = with_port(address)?;
-    let addrs = target
+    let addrs: Vec<SocketAddr> = target
         .to_socket_addrs()
-        .map_err(|e| TransportError::NotFound(format!("{target}: {e}")))?;
+        .map_err(|e| TransportError::NotFound(format!("{target}: {e}")))?
+        .collect();
+    let deadline = Instant::now() + timeout;
     let mut last = None;
-    for addr in addrs {
-        match TcpStream::connect_timeout(&addr, timeout) {
+    for (addr, left) in addrs.iter().zip((1..=addrs.len() as u32).rev()) {
+        // `connect_timeout` refuses a zero timeout.
+        let share = (deadline.saturating_duration_since(Instant::now()) / left)
+            .max(Duration::from_millis(1));
+        match connect(addr, share) {
             Ok(stream) => {
-                // Small status queries should not wait for more data.
-                let _ = stream.set_nodelay(true);
-                stream.set_write_timeout(Some(Duration::from_secs(30)))?;
                 return Ok(TcpTransport {
                     info: TransportInfo {
                         kind: TransportKind::Tcp,
@@ -90,32 +121,60 @@ pub fn open(address: &str, timeout: Duration) -> Result<TcpTransport, TransportE
     })
 }
 
+impl TcpTransport {
+    /// Map a socket error, and mark the transport closed when the connection is gone.
+    fn map_io(&mut self, e: std::io::Error) -> TransportError {
+        if is_drop(e.kind()) {
+            self.open = false;
+            TransportError::Disconnected
+        } else {
+            TransportError::Io(e)
+        }
+    }
+}
+
 impl Transport for TcpTransport {
     fn send(&mut self, bytes: &[u8]) -> Result<(), TransportError> {
         if !self.open {
             return Err(TransportError::Disconnected);
         }
-        self.stream.write_all(bytes)?;
-        self.stream.flush()?;
-        Ok(())
+        self.stream
+            .write_all(bytes)
+            .and_then(|()| self.stream.flush())
+            .map_err(|e| self.map_io(e))
     }
 
     fn recv(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, TransportError> {
         if !self.open {
             return Err(TransportError::Disconnected);
         }
-        // A zero read timeout means "block for ever" to the socket API.
-        self.stream
-            .set_read_timeout(Some(timeout.max(Duration::from_millis(1))))?;
+        let deadline = Instant::now() + timeout;
         let mut buf = [0u8; CHUNK];
-        match self.stream.read(&mut buf) {
-            Ok(0) => {
-                self.open = false;
-                Err(TransportError::Disconnected)
+        loop {
+            // A zero read timeout means "block for ever" to the socket API.
+            let left = deadline
+                .saturating_duration_since(Instant::now())
+                .max(Duration::from_millis(1));
+            match self.stream.set_read_timeout(Some(left)) {
+                Ok(()) => {}
+                // macOS refuses options on a socket the peer has reset. Reading it does not
+                // block, and returns what is left or the reason.
+                Err(e) if e.kind() == ErrorKind::InvalidInput => {}
+                Err(e) => return Err(self.map_io(e)),
             }
-            Ok(n) => Ok(Some(buf[..n].to_vec())),
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => Ok(None),
-            Err(e) => Err(e.into()),
+            return match self.stream.read(&mut buf) {
+                Ok(0) => {
+                    self.open = false;
+                    Err(TransportError::Disconnected)
+                }
+                Ok(n) => Ok(Some(buf[..n].to_vec())),
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) if is_drop(e.kind()) => Err(self.map_io(e)),
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                    Ok(None)
+                }
+                Err(e) => Err(e.into()),
+            };
         }
     }
 
@@ -210,6 +269,73 @@ mod tests {
         ));
         t.close();
         assert!(matches!(t.send(&[0]), Err(TransportError::Disconnected)));
+    }
+
+    /// A transport whose peer closed with unread data, which resets the connection.
+    fn reset_by_peer() -> TcpTransport {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut t = open(&format!("127.0.0.1:{port}"), Duration::from_secs(5)).unwrap();
+        let (mut peer, _) = listener.accept().unwrap();
+        t.send(&[0; 64]).unwrap();
+        peer.read_exact(&mut [0]).unwrap();
+        t
+    }
+
+    #[test]
+    fn send_to_a_reset_socket_is_disconnected() {
+        let mut t = reset_by_peer();
+        // The first writes can still succeed until the reset has arrived.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let err = loop {
+            if let Err(e) = t.send(&[0; 64]) {
+                break e;
+            }
+            assert!(Instant::now() < deadline, "send never failed");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(matches!(err, TransportError::Disconnected), "{err:?}");
+        assert!(!t.open);
+        assert!(matches!(
+            t.recv(Duration::from_secs(5)),
+            Err(TransportError::Disconnected)
+        ));
+    }
+
+    #[test]
+    fn recv_from_a_reset_socket_is_disconnected() {
+        let mut t = reset_by_peer();
+        let err = t.recv(Duration::from_secs(10)).unwrap_err();
+        assert!(matches!(err, TransportError::Disconnected), "{err:?}");
+        assert!(!t.open);
+        assert!(matches!(t.send(&[0]), Err(TransportError::Disconnected)));
+    }
+
+    #[test]
+    fn only_a_lost_connection_closes_the_transport() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let address = format!("127.0.0.1:{port}");
+        for (kind, dropped) in [
+            (ErrorKind::BrokenPipe, true),
+            (ErrorKind::ConnectionReset, true),
+            (ErrorKind::ConnectionAborted, true),
+            (ErrorKind::NotConnected, true),
+            (ErrorKind::UnexpectedEof, true),
+            (ErrorKind::HostUnreachable, true),
+            (ErrorKind::TimedOut, !cfg!(windows)),
+            (ErrorKind::WouldBlock, false),
+            (ErrorKind::PermissionDenied, false),
+        ] {
+            let mut t = open(&address, Duration::from_secs(5)).unwrap();
+            let err = t.map_io(kind.into());
+            assert_eq!(
+                matches!(err, TransportError::Disconnected),
+                dropped,
+                "{kind:?}"
+            );
+            assert_eq!(t.open, !dropped, "{kind:?}");
+        }
     }
 
     #[test]
