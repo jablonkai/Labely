@@ -389,3 +389,95 @@ fn every_cell_font_size_is_validated() {
         json!({"path": path.to_str().unwrap()}),
     );
 }
+
+/// Oversized numbers are refused in a command, and lowered to the limit in a file, which may
+/// hold a harmless one from before the limits.
+#[test]
+fn oversized_props_are_refused_and_clamped_on_open() {
+    let cases = [
+        ("text", "font_size_pt", json!(1e18), json!(1000.0)),
+        ("text", "line_spacing", json!(1e9), json!(100.0)),
+        ("text", "letter_spacing_mm", json!(1e9), json!(100.0)),
+        ("text", "letter_spacing_mm", json!(-1e9), json!(-100.0)),
+        ("barcode", "text_size_pt", json!(1e9), json!(1000.0)),
+        ("rect", "stroke_mm", json!(1e30), json!(10_000.0)),
+        ("rect", "corner_radius_mm", json!(99_999.0), json!(10_000.0)),
+        ("ellipse", "stroke_mm", json!(1e30), json!(10_000.0)),
+        ("line", "stroke_mm", json!(1e30), json!(10_000.0)),
+        (
+            "line",
+            "dash_mm",
+            json!([1.0, 1e30]),
+            json!([1.0, 10_000.0]),
+        ),
+        ("table", "stroke_mm", json!(1e30), json!(10_000.0)),
+        ("table", "font_size_pt", json!(1e18), json!(1000.0)),
+        ("border", "stroke_mm", json!(1e30), json!(10_000.0)),
+        ("border", "corner_radius_mm", json!(1e30), json!(10_000.0)),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big.labely");
+    for (kind, key, big, limit) in cases {
+        let mut s = session_with_doc();
+        let mut params = json!({"x_mm": 1, "y_mm": 1, "width_mm": 30, "height_mm": 20});
+        match kind {
+            "text" => params["text"] = json!("a"),
+            "barcode" => params["data"] = json!("a"),
+            _ => {}
+        }
+        let id = ok(&mut s, &format!("element.add_{kind}"), params)["id"].clone();
+        let set = |v: &serde_json::Value| json!({"id": id, "props": {key: v}});
+        let e = err(&mut s, "element.set_props", set(&big));
+        assert_eq!(e.code, ErrorCode::BadParams, "{kind}.{key}");
+        assert_eq!(e.param, Some(format!("props.{key}")), "{kind}");
+        ok(&mut s, "element.set_props", set(&limit));
+
+        let mut file = serde_json::to_value(s.doc(None).unwrap()).unwrap();
+        file["pages"][0]["elements"][0][key] = big;
+        std::fs::write(&path, file.to_string()).unwrap();
+        ok(&mut s, "doc.open", json!({"path": path.to_str().unwrap()}));
+        let opened = serde_json::to_value(s.doc(None).unwrap()).unwrap();
+        assert_eq!(
+            opened["pages"][0]["elements"][0][key], limit,
+            "{kind}.{key}"
+        );
+    }
+}
+
+#[test]
+fn oversized_span_and_cell_fonts_are_refused_and_clamped_on_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big.labely");
+    let mut s = session_with_doc();
+    let t = table(&mut s);
+    let e = err(
+        &mut s,
+        "element.table_edit",
+        json!({"id": t, "edit": {"op": "set_cell", "row": 0, "col": 1, "font_size_pt": 1e18}}),
+    );
+    assert_eq!(e.code, ErrorCode::BadParams);
+    let id = ok(
+        &mut s,
+        "element.add_text",
+        json!({"x_mm": 1, "y_mm": 1, "width_mm": 30, "height_mm": 5, "text": "abc"}),
+    )["id"]
+        .clone();
+    let spans = |pt: f64| json!([{"start": 0, "end": 1, "font_size_pt": pt}]);
+    let e = err(
+        &mut s,
+        "element.set_props",
+        json!({"id": id, "props": {"spans": spans(1e18)}}),
+    );
+    assert_eq!(e.param.as_deref(), Some("props.spans.0.font_size_pt"));
+
+    let mut file = serde_json::to_value(s.doc(None).unwrap()).unwrap();
+    let elements = &mut file["pages"][0]["elements"];
+    elements[0]["cells"][0][1]["font_size_pt"] = json!(1e18);
+    elements[1]["spans"] = spans(1e18);
+    std::fs::write(&path, file.to_string()).unwrap();
+    ok(&mut s, "doc.open", json!({"path": path.to_str().unwrap()}));
+    let opened = serde_json::to_value(s.doc(None).unwrap()).unwrap();
+    let elements = &opened["pages"][0]["elements"];
+    assert_eq!(elements[0]["cells"][0][1]["font_size_pt"], 1000.0);
+    assert_eq!(elements[1]["spans"][0]["font_size_pt"], 1000.0);
+}

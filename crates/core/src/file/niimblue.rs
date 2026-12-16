@@ -6,7 +6,9 @@
 use base64::Engine as _;
 use serde_json::{Map, Value};
 
-use crate::commands::element::{MAX_IMAGE_BYTES, sha256_hex, sniff_mime, validate_element};
+use crate::commands::element::{
+    MAX_IMAGE_BYTES, clamp_element, sha256_hex, sniff_mime, validate_element,
+};
 use crate::document::{
     Asset, BarcodeProps, Code2dProps, DataSource, Dither, Document, EccLevel, Element, ElementId,
     ElementKind, HAlign, HumanReadable, ImageFit, ImageProps, LabelSpec, LineProps, ShapeProps,
@@ -169,6 +171,7 @@ impl Importer {
         }
         for mut e in elements {
             e.id = doc.alloc_id();
+            clamp_element(&mut e);
             match validate_element(&e) {
                 Ok(()) => {
                     if let Some(page) = doc.pages.first_mut() {

@@ -22,8 +22,8 @@ use std::sync::{Mutex, PoisonError};
 use base64::Engine as _;
 use labely_core::document::{
     BarcodeProps, Code2dProps, DEFAULT_FONT, Dither, Element, ElementKind, HumanReadable, ImageFit,
-    ImageProps, InkColor, Symbology1d, Symbology2d, TableProps, TextDirection, TextFit, TextProps,
-    VAlign,
+    ImageProps, InkColor, MAX_FONT_PT, Symbology1d, Symbology2d, TableProps, TextDirection,
+    TextFit, TextProps, VAlign,
 };
 use labely_core::raster::Bitmap1;
 use labely_core::services::{
@@ -553,6 +553,7 @@ fn text_style(engine: &TextEngine, ctx: &mut Ctx<'_>, el: &Element, p: &TextProp
     TextStyle {
         family,
         size_px: ctx.px(p.font_size_pt),
+        max_px: ctx.px(MAX_FONT_PT),
         line_spacing: p.line_spacing as f32,
         letter_spacing_px: (p.letter_spacing_mm * f64::from(ctx.dpi) / 25.4) as f32,
         bold: p.bold,
@@ -643,9 +644,6 @@ fn draw_text(
     draw_runs(ctx, engine, el, p, &[plain_run(p, s.to_owned())], w, h)
 }
 
-/// Largest font size in pt allowed by `fit: fill`.
-const MAX_FILL_PT: f64 = 1000.0;
-
 /// Lay out and draw styled runs with `p`'s paragraph settings into a `w`×`h` pixmap.
 fn draw_runs(
     ctx: &mut Ctx<'_>,
@@ -663,12 +661,12 @@ fn draw_runs(
     let has_text = runs.iter().any(|r| !r.text.trim().is_empty());
     let search = match p.fit {
         TextFit::Shrink if !fits(&laid) && p.font_size_pt > 1.0 => {
-            Some((p.font_size_pt * 10.0).floor() as i64 - 1)
+            Some((p.font_size_pt.min(MAX_FONT_PT) * 10.0).floor() as i64 - 1)
         }
         // The box height bounds any size that fits.
         TextFit::Fill if has_text => {
             let box_pt = f64::from(h) / f64::from(ctx.dpi) * 72.0;
-            Some((box_pt.min(MAX_FILL_PT) * 10.0).floor() as i64)
+            Some((box_pt.min(MAX_FONT_PT) * 10.0).floor() as i64)
         }
         _ => None,
     };
@@ -677,7 +675,7 @@ fn draw_runs(
         let (mut lo, mut hi) = (10i64, hi);
         let mut best = None;
         while lo <= hi {
-            let mid = (lo + hi) / 2;
+            let mid = lo + (hi - lo) / 2;
             st.size_px = ctx.px(mid as f64 / 10.0);
             if fits(&engine.layout_runs(runs, &st, bw)) {
                 best = Some(mid);
@@ -768,7 +766,10 @@ fn table_layer(
     }
     let dpm = ctx.dpi as f32 / 25.4;
     let s = if p.stroke_mm > 0.0 {
-        (p.stroke_mm as f32 * dpm).round().max(1.0)
+        // Wider than the table looks the same and would overflow the cell arithmetic.
+        (p.stroke_mm as f32 * dpm)
+            .round()
+            .clamp(1.0, w.max(h) as f32)
     } else {
         0.0
     };
@@ -1006,6 +1007,7 @@ fn barcode_layer(
         let st = TextStyle {
             family: DEFAULT_FONT.to_owned(),
             size_px: text_px,
+            max_px: ctx.px(MAX_FONT_PT),
             line_spacing: 1.0,
             letter_spacing_px: 0.0,
             bold: false,
