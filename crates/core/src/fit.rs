@@ -11,7 +11,9 @@
 //! `render.preview`, `export.*`, `print.submit` and `doc.check`.
 
 use crate::document::{Document, FitLength};
-use crate::services::{GrayImage, RenderError, RenderOptions, RenderOutput, Renderer};
+use crate::services::{
+    GrayImage, RenderError, RenderOptions, RenderOutput, Renderer, label_raster_fits,
+};
 
 /// Space measured past the lowest element box, mm: the strokes of lines and outlines reach
 /// half their width over the box.
@@ -100,6 +102,12 @@ pub fn render_label(
     let wanted = content + dots(fit.margin_mm.max(0.0)) + f64::from(after_dots);
     let length = wanted.clamp(min, max);
     let rows = length as u32;
+    if !label_raster_fits(out.bitmap.width(), rows) {
+        return Err(RenderError::BadSize {
+            width_mm: doc.label.width_mm,
+            height_mm: mm(length),
+        });
+    }
     out.bitmap = out.bitmap.with_height(rows);
     out.red = out.red.map(|r| r.with_height(rows));
     if let Some(g) = gray.as_mut() {

@@ -13,6 +13,7 @@ mod dither;
 mod icons;
 #[cfg(feature = "pdf")]
 pub mod pdf;
+mod resample;
 mod shapes;
 mod text;
 
@@ -26,7 +27,8 @@ use labely_core::document::{
 };
 use labely_core::raster::Bitmap1;
 use labely_core::services::{
-    DecodedCode, RenderError, RenderIssue, RenderOptions, RenderOutput, Renderer,
+    DecodedCode, MAX_LABEL_PIXELS, MAX_LABEL_SIDE, RenderError, RenderIssue, RenderOptions,
+    RenderOutput, Renderer, label_raster_fits,
 };
 use labely_core::{Document, document::HAlign};
 use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
@@ -34,8 +36,11 @@ use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 pub use dither::dither;
 use text::{TextEngine, TextStyle};
 
-/// Largest accepted label side in dots.
-const MAX_DOTS: i64 = 32_768;
+/// Largest side of an element's box in dots.
+const MAX_DOTS: i64 = MAX_LABEL_SIDE as i64;
+/// Most dots of an element that is drawn into a layer of its own. Twice the label's, as an
+/// element may reach over the edges of its label.
+const MAX_ELEMENT_PIXELS: u64 = 2 * MAX_LABEL_PIXELS;
 
 /// Millimetres to whole dots: `round(mm / 25.4 * dpi)`.
 pub fn mm_to_dots(mm: f64, dpi: u32) -> i64 {
@@ -265,10 +270,12 @@ fn render_page(
         return Err(bad());
     }
     let (lw, lh) = (mm_to_dots(wmm, opts.dpi), mm_to_dots(hmm, opts.dpi));
-    if !(1..=MAX_DOTS).contains(&lw) || !(1..=MAX_DOTS).contains(&lh) {
+    let (Ok(lw), Ok(lh)) = (u32::try_from(lw), u32::try_from(lh)) else {
+        return Err(bad());
+    };
+    if !label_raster_fits(lw, lh) {
         return Err(bad());
     }
-    let (lw, lh) = (lw as u32, lh as u32);
     let mut ctx = Ctx {
         doc,
         opts,
@@ -421,6 +428,17 @@ fn render_element(
     }
     let (w, h) = (fw as u32, fh as u32);
     let frame_ts = ts(w as f32, h as f32);
+    let own_layer = !matches!(
+        el.kind,
+        ElementKind::Rect(_) | ElementKind::Ellipse(_) | ElementKind::Border(_)
+    );
+    if own_layer && u64::from(w) * u64::from(h) > MAX_ELEMENT_PIXELS {
+        ctx.issues.push(RenderIssue::BadAsset {
+            element_id: el.id,
+            message: format!("its box of {w}×{h} dots is too large to draw"),
+        });
+        return Ok(None);
+    }
     let local = match &el.kind {
         ElementKind::Rect(p) | ElementKind::Ellipse(p) => {
             let ellipse = matches!(el.kind, ElementKind::Ellipse(_));
@@ -1129,31 +1147,27 @@ fn image_layer(
         dw.round().clamp(1.0, 65_536.0) as u32,
         dh.round().clamp(1.0, 65_536.0) as u32,
     );
-    let scaled = image::imageops::resize(&img, dw, dh, image::imageops::FilterType::Triangle);
-    let ox = (i64::from(w) - i64::from(dw)) / 2;
-    let oy = (i64::from(h) - i64::from(dh)) / 2;
+    // The frame is centred on the scaled image: only what lies in it is computed, as `Cover`
+    // may scale far past the frame.
+    let (vw, vh) = (dw.min(w), dh.min(h));
+    let (ox, oy) = ((w - vw) / 2, (h - vh) / 2);
+    let window = resample::Window {
+        x: (dw - vw) / 2,
+        y: (dh - vh) / 2,
+        width: vw,
+        height: vh,
+    };
     let lut = dither::adjust_lut(p.brightness, p.contrast, p.invert);
     let mut pm = pixmap(w, h)?;
-    for y in 0..h {
-        let sy = i64::from(y) - oy;
-        if sy < 0 || sy >= i64::from(dh) {
-            continue;
-        }
-        for x in 0..w {
-            let sx = i64::from(x) - ox;
-            if sx < 0 || sx >= i64::from(dw) {
-                continue;
-            }
-            let [r, g, b, a] = scaled.get_pixel(sx as u32, sy as u32).0;
-            let luma = (u32::from(r) * 299 + u32::from(g) * 587 + u32::from(b) * 114 + 500) / 1000;
-            put(
-                &mut pm,
-                (y * w + x) as usize,
-                lut[luma.min(255) as usize],
-                a,
-            );
-        }
-    }
+    resample::triangle(&img, (dw, dh), window, |x, y, [r, g, b, a]| {
+        let luma = (u32::from(r) * 299 + u32::from(g) * 587 + u32::from(b) * 114 + 500) / 1000;
+        put(
+            &mut pm,
+            ((y + oy) * w + x + ox) as usize,
+            lut[luma.min(255) as usize],
+            a,
+        );
+    });
     Ok(Some(pm))
 }
 

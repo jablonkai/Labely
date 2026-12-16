@@ -173,6 +173,34 @@ mod tests {
         assert_eq!(r.guess_by_name("B21-C2B").unwrap().id, "niimbot.b21_c2b");
     }
 
+    /// The raster limits of the renderer leave room for the longest label of every model.
+    #[test]
+    fn the_largest_label_of_every_model_renders() {
+        use labely_core::document::LabelSpec;
+        use labely_core::services::{RenderOptions, Renderer as _};
+        let renderer = labely_render::LabelRenderer::new();
+        let mut sizes: Vec<_> = Registry::builtin()
+            .models()
+            .iter()
+            .map(|m| (m.dpi, m.max_width_mm, m.max_length_mm))
+            .collect();
+        sizes.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        sizes.dedup();
+        assert!(!sizes.is_empty());
+        for (dpi, width_mm, height_mm) in sizes {
+            let doc = labely_core::Document::new(
+                "t",
+                LabelSpec {
+                    width_mm,
+                    height_mm,
+                    ..Default::default()
+                },
+            );
+            let out = renderer.render(&doc, &RenderOptions::at_dpi(dpi));
+            assert!(out.is_ok(), "{width_mm}×{height_mm} mm at {dpi} dpi");
+        }
+    }
+
     #[test]
     fn every_builtin_file_parses_and_names_a_driver() {
         for src in BUILTIN {

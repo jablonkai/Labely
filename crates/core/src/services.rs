@@ -115,6 +115,20 @@ pub enum RenderError {
     Other(String),
 }
 
+/// Largest side of a label raster, dots.
+pub const MAX_LABEL_SIDE: u32 = 32_768;
+/// Most dots of a label raster. The studio's zoomed canvas asks for up to 8192 × 8192; the
+/// largest label of a built-in printer model (53 × 1000 mm at 300 dpi) has 7.4 million.
+pub const MAX_LABEL_PIXELS: u64 = 8192 * 8192;
+
+/// Whether a label of `width` × `height` dots is within the raster limits.
+pub fn label_raster_fits(width: u32, height: u32) -> bool {
+    let side = 1..=MAX_LABEL_SIDE;
+    side.contains(&width)
+        && side.contains(&height)
+        && u64::from(width) * u64::from(height) <= MAX_LABEL_PIXELS
+}
+
 /// 8-bit gray image (row-major, 0 = black, 255 = white) before 1-bit conversion.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrayImage {

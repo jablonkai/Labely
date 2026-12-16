@@ -408,7 +408,7 @@ out of an A4 page. Look at the page first, then import the part:
 | `module_too_narrow` | warning | The narrowest bar or module is under 2 dots. |
 | `quiet_zone` | warning | There is not enough blank space around the code: 10 modules for 1D, 4 for QR. |
 | `code_unreadable` | warning | The code does not decode back from the rendered raster. |
-| `bad_asset` | error | The image is missing or undecodable, the icon is unknown, or the table is inconsistent. |
+| `bad_asset` | error | The image is missing or undecodable, the icon is unknown, the table is inconsistent, or the element's box is too large to draw. |
 | `font_fallback` | info | The requested font is unavailable. |
 | `low_contrast` | warning | The dithered image is under 2 % or over 98 % black. |
 | `length_cut` | warning | A label with `fit_length` needs more than `fit_max_mm` for its first record: it is cut off there. |
