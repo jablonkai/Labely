@@ -38,3 +38,7 @@ source per template, and its serial element is text with counter settings.
   fixed columns (ADR-0055).
 - Update (#223): `SerialSpec` has a `kind` (decimal, hex, letters) and a `restart` (per job or
   per record, which numbers the copies of a record) (ADR-0059).
+- Update (#263): a spreadsheet is measured before and while it is read, because a small file can
+  inflate to gigabytes. A zipped workbook may unpack to 128 MiB in total, and a sheet may take
+  5 million cells (counting empty ones in between) and 64 MiB of text. The .ods and .xls
+  readers load every sheet, so there the cell limit covers the whole workbook.

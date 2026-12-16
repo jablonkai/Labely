@@ -27,6 +27,7 @@ pub mod share;
 pub mod sheet;
 pub mod steps;
 pub mod vcard;
+mod workbook;
 
 pub use command::{Command, CommandError, CommandKind, CommandMeta, Ctx, ErrorCode};
 pub use document::{Document, Element, ElementId, ElementKind, InkColor, LabelSpec};

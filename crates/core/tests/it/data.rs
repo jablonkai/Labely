@@ -453,9 +453,12 @@ fn csv_row_cap_counts_only_non_blank_records() {
     assert!(e.message.contains("at most 10000"), "{}", e.message);
 }
 
-/// A minimal .xlsx: a ZIP archive of stored (uncompressed) parts, one sheet per `sheets`
-/// entry (name, `<sheetData>` content).
+/// A minimal .xlsx with one sheet per `sheets` entry (name, `<sheetData>` content).
 fn xlsx(sheets: &[(&str, String)]) -> Vec<u8> {
+    zip_archive(&xlsx_parts(sheets), |len| len)
+}
+
+fn xlsx_parts(sheets: &[(&str, String)]) -> Vec<(String, String)> {
     const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     const PKG: &str = "http://schemas.openxmlformats.org/package/2006";
@@ -501,6 +504,12 @@ fn xlsx(sheets: &[(&str, String)]) -> Vec<u8> {
         format!(r#"<Relationships xmlns="{PKG}/relationships">{rels}</Relationships>"#),
     ));
 
+    parts
+}
+
+/// A ZIP archive of deflated parts. `declared` maps the real size of a part to the one that
+/// the headers state.
+fn zip_archive(parts: &[(String, String)], declared: fn(usize) -> usize) -> Vec<u8> {
     let crc32 = |bytes: &[u8]| {
         let mut crc = u32::MAX;
         for b in bytes {
@@ -512,19 +521,20 @@ fn xlsx(sheets: &[(&str, String)]) -> Vec<u8> {
         !crc
     };
     let (mut zip, mut central) = (Vec::new(), Vec::new());
-    for (name, body) in &parts {
+    for (name, body) in parts {
         let offset = zip.len() as u32;
-        // Version 2.0, no flags, stored, no timestamp; then CRC, both sizes and name length.
-        let mut head = vec![20, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let packed = miniz_oxide::deflate::compress_to_vec(body.as_bytes(), 6);
+        // Version 2.0, no flags, deflated, no timestamp; then CRC, both sizes and name length.
+        let mut head = vec![20, 0, 0, 0, 8, 0, 0, 0, 0, 0];
         head.extend(crc32(body.as_bytes()).to_le_bytes());
-        head.extend((body.len() as u32).to_le_bytes());
-        head.extend((body.len() as u32).to_le_bytes());
+        head.extend((packed.len() as u32).to_le_bytes());
+        head.extend((declared(body.len()) as u32).to_le_bytes());
         head.extend((name.len() as u16).to_le_bytes());
         head.extend([0, 0]);
         zip.extend(*b"PK\x03\x04");
         zip.extend(&head);
         zip.extend(name.as_bytes());
-        zip.extend(body.as_bytes());
+        zip.extend(packed);
         central.extend(*b"PK\x01\x02\x14\x00");
         central.extend(&head);
         central.extend([0; 10]);
@@ -632,6 +642,242 @@ fn xlsx_row_cap_counts_only_non_blank_records() {
         json!({"path": path, "sheet": "BareOverCap", "header": false}),
     );
     assert!(e.message.contains("at most 10000"), "{}", e.message);
+}
+
+/// Attach a crafted spreadsheet, without a header row.
+fn attach_bytes(bytes: &[u8]) -> Result<serde_json::Value, labely_core::CommandError> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("crafted");
+    std::fs::write(&path, bytes).unwrap();
+    let mut s = session_with_doc();
+    let params = json!({"path": path.to_str().unwrap(), "header": false});
+    let e = s.execute("data.attach_xlsx", params);
+    match e.error {
+        Some(error) => Err(error),
+        None => Ok(e.result.unwrap()),
+    }
+}
+
+fn assert_too_large(bytes: &[u8], what: &str) {
+    let e = attach_bytes(bytes).unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadParams);
+    assert!(e.message.contains("too large"), "{}", e.message);
+    assert!(e.message.contains(what), "{}", e.message);
+}
+
+#[test]
+fn xlsx_that_unpacks_to_too_much_is_rejected() {
+    let mut parts = xlsx_parts(&[("S", r#"<row r="1"><c r="A1"><v>1</v></c></row>"#.into())]);
+    assert_eq!(
+        attach_bytes(&zip_archive(&parts, |len| len)).unwrap()["row_count"],
+        1
+    );
+    // Three parts that only exceed the budget together.
+    for i in 0..3 {
+        parts.push((format!("xl/pad{i}.xml"), " ".repeat(45 * 1024 * 1024)));
+    }
+    let file = zip_archive(&parts, |len| len);
+    assert!(file.len() < 1024 * 1024);
+    assert_too_large(&file, "unpacks to more than 128 MiB");
+
+    // Headers that claim almost nothing do not get a part past the limit.
+    let e = attach_bytes(&zip_archive(&parts, |len| len.min(100))).unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadParams);
+}
+
+#[test]
+fn xlsx_with_cells_in_opposite_corners_is_read_sparsely() {
+    let corners = r#"<row r="1"><c r="A1"><v>1</v></c></row><row r="1048576"><c r="B1048576"><v>2</v></c><c r="XFD1048576"><v>3</v></c></row>"#;
+    let r = attach_bytes(&xlsx(&[("S", corners.into())])).unwrap();
+    assert_eq!(r["row_count"], 2);
+    assert_eq!(r["columns"].as_array().unwrap().len(), 256);
+    assert_eq!(r["preview"], json!([["1"], ["", "2"]]));
+
+    // Rows that each reach the last column would need a dense block.
+    let wide: String = (1..=400)
+        .map(|r| {
+            format!(r#"<row r="{r}"><c r="A{r}"><v>1</v></c><c r="XFD{r}"><v>1</v></c></row>"#)
+        })
+        .collect();
+    assert_too_large(&xlsx(&[("S", wide)]), "cells");
+}
+
+#[test]
+fn xlsx_rows_start_at_the_first_used_column() {
+    // Out of order, with an empty string that still widens the sheet.
+    let data = r#"<row r="5"><c r="D5"><v>4</v></c></row><row r="2"><c r="C2"><v>3</v></c><c r="F2" t="inlineStr"><is><t></t></is></c></row>"#;
+    let r = attach_bytes(&xlsx(&[("S", data.into())])).unwrap();
+    assert_eq!(r["columns"], json!(["A", "B", "C", "D"]));
+    assert_eq!(r["preview"], json!([["3"], ["", "4"]]));
+}
+
+#[test]
+fn xlsx_shared_strings_and_styles_are_bounded() {
+    let cells: String = (1..=100)
+        .map(|r| format!(r#"<row r="{r}"><c r="A{r}" t="s"><v>0</v></c></row>"#))
+        .collect();
+    let mut parts = xlsx_parts(&[("S", cells)]);
+    let sst = |text: String| {
+        (
+            "xl/sharedStrings.xml".to_owned(),
+            format!("<sst><si><t>{text}</t></si></sst>"),
+        )
+    };
+    parts.push(sst("x".repeat(1024 * 1024)));
+    assert_too_large(&zip_archive(&parts, |len| len), "MiB of text");
+
+    parts.pop();
+    parts.push(sst("x".to_owned()));
+    let styles = |formats: usize| {
+        (
+            "xl/styles.xml".to_owned(),
+            format!(
+                "<styleSheet><cellXfs>{}</cellXfs></styleSheet>",
+                "<xf/>".repeat(formats)
+            ),
+        )
+    };
+    parts.push(styles(1_000));
+    assert_eq!(
+        attach_bytes(&zip_archive(&parts, |len| len)).unwrap()["row_count"],
+        100
+    );
+    parts.pop();
+    parts.push(styles(200_000));
+    assert_too_large(&zip_archive(&parts, |len| len), "styles");
+}
+
+/// A minimal .ods with these `<table:table>` contents.
+fn ods(tables: &[&str]) -> Vec<u8> {
+    let tables: String = tables
+        .iter()
+        .enumerate()
+        .map(|(i, t)| format!(r#"<table:table table:name="T{i}">{t}</table:table>"#))
+        .collect();
+    let part = |name: &str, body: &str| (name.to_owned(), body.to_owned());
+    zip_archive(
+        &[
+            part("mimetype", "application/vnd.oasis.opendocument.spreadsheet"),
+            part("META-INF/manifest.xml", "<manifest:manifest/>"),
+            part(
+                "content.xml",
+                &format!("<office:document-content>{tables}</office:document-content>"),
+            ),
+        ],
+        |len| len,
+    )
+}
+
+#[test]
+fn ods_repeats_are_bounded() {
+    let block = |rows: usize, columns: usize, text: &str| {
+        format!(
+            r#"<table:table-row table:number-rows-repeated="{rows}"><table:table-cell office:value-type="string" table:number-columns-repeated="{columns}"><text:p>{text}</text:p></table:table-cell></table:table-row>"#
+        )
+    };
+    // As office programs write it: the unused rest of the sheet is one repeated empty row.
+    let rest = r#"<table:table-row table:number-rows-repeated="1048570"><table:table-cell table:number-columns-repeated="16384"/></table:table-row>"#;
+    let r = attach_bytes(&ods(&[&format!("{}{rest}", block(3, 2, "a"))])).unwrap();
+    assert_eq!(r["row_count"], 3);
+    assert_eq!(r["preview"][2], json!(["a", "a"]));
+
+    assert_too_large(&ods(&[&block(100_000, 60, "a")]), "cells");
+    // An empty gap counts too, and so does every sheet.
+    let gap = format!(
+        r#"{}<table:table-row table:number-rows-repeated="1000000"><table:table-cell/></table:table-row>{}"#,
+        block(1, 6, "a"),
+        block(1, 6, "a")
+    );
+    assert_too_large(&ods(&[&gap]), "cells");
+    let half = block(100_000, 30, "a");
+    assert_too_large(&ods(&[&half, &half]), "cells");
+    assert_too_large(
+        &ods(&[&block(3_000, 1, &"x".repeat(30_000))]),
+        "MiB of text",
+    );
+    let spaces = r#"<text:s text:c="32767"/>"#;
+    assert_too_large(&ods(&[&block(3_000, 1, spaces)]), "MiB of text");
+}
+
+/// A minimal .xls with one sheet of numbers: an OLE file whose only stream is the workbook.
+fn xls(cells: &[(u16, u16, f64)]) -> Vec<u8> {
+    const SECTOR: usize = 512;
+    const END: u32 = 0xFFFF_FFFE;
+    const FREE: u32 = 0xFFFF_FFFF;
+    let record = |typ: u16, data: &[u8]| {
+        let mut r = typ.to_le_bytes().to_vec();
+        r.extend((data.len() as u16).to_le_bytes());
+        r.extend(data);
+        r
+    };
+    let bof = |kind: u8| record(0x0809, &[0, 6, kind, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let eof = record(0x000A, &[]);
+    let mut stream = bof(5);
+    let sheet_at = (stream.len() + 4 + 9 + eof.len()) as u32;
+    let mut sheet = sheet_at.to_le_bytes().to_vec();
+    sheet.extend([0, 0, 1, 0, b'S']);
+    stream.extend(record(0x0085, &sheet));
+    stream.extend(&eof);
+    stream.extend(bof(0x10));
+    for (row, column, value) in cells {
+        let mut data = row.to_le_bytes().to_vec();
+        data.extend(column.to_le_bytes());
+        data.extend([0, 0]);
+        data.extend(value.to_le_bytes());
+        stream.extend(record(0x0203, &data));
+    }
+    stream.extend(&eof);
+    // At least 4096 bytes, so that the stream is not in the mini stream.
+    stream.resize(stream.len().max(4096).next_multiple_of(SECTOR), 0);
+    let sectors = (stream.len() / SECTOR) as u32;
+
+    // Header; then the FAT, the directory and the stream, from sector 0.
+    let mut file = vec![0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+    file.extend([0; 16]);
+    for v in [0x3E, 3, 0xFFFE, 9, 6, 0, 0, 0u16] {
+        file.extend(v.to_le_bytes());
+    }
+    for v in [0, 1, 1, 0, 4096, END, 0, END, 0, 0u32] {
+        file.extend(v.to_le_bytes());
+    }
+    file.resize(SECTOR, 0xFF);
+    let mut fat = vec![0xFFFF_FFFD, END];
+    fat.extend((1..sectors).map(|i| i + 2));
+    fat.push(END);
+    fat.resize(SECTOR / 4, FREE);
+    file.extend(fat.iter().flat_map(|v| v.to_le_bytes()));
+    let mut entry = |name: &str, kind: u8, child: u32, start: u32, len: usize| {
+        let at = file.len();
+        file.extend(name.encode_utf16().flat_map(u16::to_le_bytes));
+        file.resize(at + 64, 0);
+        let name_len = if name.is_empty() {
+            0
+        } else {
+            2 * name.len() + 2
+        };
+        file.extend((name_len as u16).to_le_bytes());
+        file.extend([kind, 1]);
+        for v in [FREE, FREE, child] {
+            file.extend(v.to_le_bytes());
+        }
+        file.extend([0; 36]);
+        file.extend(start.to_le_bytes());
+        file.extend((len as u64).to_le_bytes());
+    };
+    entry("Root Entry", 5, 1, END, 0);
+    entry("Workbook", 2, FREE, 2, stream.len());
+    entry("", 0, FREE, 0, 0);
+    entry("", 0, FREE, 0, 0);
+    file.extend(stream);
+    file
+}
+
+#[test]
+fn xls_used_range_is_bounded() {
+    let r = attach_bytes(&xls(&[(0, 0, 1.0), (2, 1, 2.5)])).unwrap();
+    assert_eq!(r["sheet"], "S");
+    assert_eq!(r["preview"], json!([["1"], ["", "2.5"]]));
+    assert_too_large(&xls(&[(0, 0, 1.0), (u16::MAX, 99, 1.0)]), "cells");
 }
 
 #[test]
