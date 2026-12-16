@@ -1,8 +1,11 @@
 //! BLE transport over btleplug for desktop and CLI (ADR-0006). The public API is blocking;
 //! each call drives a private tokio runtime. Do not call it from inside another tokio
 //! runtime's async context (use `spawn_blocking`), because it blocks on its own runtime.
+//! Only closing and dropping a [`BleTransport`] work there too, as its owner may be dropped
+//! anywhere.
 
 use std::fmt;
+use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -14,7 +17,7 @@ use btleplug::api::{
 };
 use btleplug::platform::{Adapter, Manager, Peripheral};
 use futures::StreamExt;
-use tokio::runtime::Runtime;
+use tokio::runtime::{Handle, Runtime};
 use tokio::task::JoinHandle;
 
 use crate::gatt::{
@@ -38,12 +41,56 @@ fn bt(e: btleplug::Error) -> TransportError {
     }
 }
 
-fn runtime() -> Result<Runtime, TransportError> {
-    Ok(tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(1)
-        .thread_name("labely-ble")
-        .enable_all()
-        .build()?)
+/// The private runtime. Unlike a bare [`Runtime`], it can be dropped in async context.
+struct BleRuntime {
+    handle: Handle,
+    /// `None` only while dropping.
+    owned: Option<Runtime>,
+}
+
+impl BleRuntime {
+    fn new() -> Result<Self, TransportError> {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("labely-ble")
+            .enable_all()
+            .build()?;
+        Ok(Self {
+            handle: rt.handle().clone(),
+            owned: Some(rt),
+        })
+    }
+
+    /// Panics in the async context of another runtime.
+    fn block_on<F: Future>(&self, work: F) -> F::Output {
+        self.handle.block_on(work)
+    }
+
+    /// Like `block_on` for clean-up work, but allowed in async context: tokio refuses to
+    /// block there, so a helper thread does it while this one waits.
+    fn finish(&self, work: impl Future<Output = ()> + Send) {
+        if Handle::try_current().is_err() {
+            return self.block_on(work);
+        }
+        std::thread::scope(|s| {
+            // Best effort: without a thread the clean-up is skipped.
+            if let Ok(helper) = std::thread::Builder::new()
+                .name("labely-ble-close".into())
+                .spawn_scoped(s, || self.block_on(work))
+            {
+                let _ = helper.join();
+            }
+        });
+    }
+}
+
+impl Drop for BleRuntime {
+    fn drop(&mut self) {
+        // A plain drop waits for the worker, which panics in async context.
+        if let Some(rt) = self.owned.take() {
+            rt.shutdown_background();
+        }
+    }
 }
 
 async fn first_adapter() -> Result<(Manager, Adapter), TransportError> {
@@ -71,7 +118,7 @@ async fn describe(
 /// Scan for `timeout` and return the devices that advertise the NIIMBOT service or whose
 /// name starts with one of `name_prefixes` (empty = no name filter). Never connects.
 pub fn scan(timeout: Duration, name_prefixes: &[&str]) -> Result<Vec<Discovered>, TransportError> {
-    let rt = runtime()?;
+    let rt = BleRuntime::new()?;
     rt.block_on(async {
         let (_manager, adapter) = first_adapter().await?;
         adapter
@@ -108,7 +155,7 @@ pub fn scan(timeout: Duration, name_prefixes: &[&str]) -> Result<Vec<Discovered>
 /// macOS/iOS, a MAC-based id elsewhere). Scans until it is seen, connects, discovers
 /// services, picks the data characteristic and subscribes to notifications.
 pub fn open(address: &str, timeout: Duration) -> Result<BleTransport, TransportError> {
-    let rt = runtime()?;
+    let rt = BleRuntime::new()?;
     let deadline = Instant::now() + timeout;
     let remaining = move || {
         deadline
@@ -272,7 +319,7 @@ pub struct BleTransport {
     _adapter: Adapter,
     _manager: Manager,
     // Declared last so it is dropped after everything that may hold runtime handles.
-    rt: Runtime,
+    rt: BleRuntime,
 }
 
 impl BleTransport {
@@ -358,7 +405,7 @@ impl Transport for BleTransport {
         self.closed = true;
         let was_connected = self.connected.swap(false, Ordering::AcqRel);
         let (p, c) = (&self.peripheral, &self.characteristic);
-        self.rt.block_on(async {
+        self.rt.finish(async {
             let _ = tokio::time::timeout(CLOSE_TIMEOUT, async {
                 if was_connected {
                     let _ = p.unsubscribe(c).await;
@@ -376,5 +423,45 @@ impl Transport for BleTransport {
 impl Drop for BleTransport {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Clean up with a timer, as `close` does, then drop the runtime.
+    fn finish_and_drop() -> bool {
+        let rt = BleRuntime::new().unwrap();
+        let mut done = false;
+        rt.finish(async {
+            let _ = tokio::time::timeout(CLOSE_TIMEOUT, async {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+                done = true;
+            })
+            .await;
+        });
+        drop(rt);
+        done
+    }
+
+    #[test]
+    fn the_runtime_closes_outside_a_runtime() {
+        assert!(finish_and_drop());
+    }
+
+    // Headless `labely mcp` drops its session, and the open link with it, in async context.
+    #[test]
+    fn the_runtime_closes_in_async_context() {
+        let outer = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .build()
+            .unwrap();
+        assert!(outer.block_on(async { finish_and_drop() }));
+        let on_worker = outer.block_on(async { tokio::spawn(async { finish_and_drop() }).await });
+        assert!(on_worker.unwrap());
+        let on_blocking =
+            outer.block_on(async { tokio::task::spawn_blocking(finish_and_drop).await });
+        assert!(on_blocking.unwrap());
     }
 }
