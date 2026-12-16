@@ -1526,6 +1526,53 @@ fn hub_opens_stream_printers_by_address() {
     assert!(matches!(err, DeviceError::NotFound(_)), "{err}");
 }
 
+/// A network printer that is switched off and on again: the dead connection is dropped, and
+/// the next job goes out on a new one.
+#[test]
+fn a_tcp_printer_is_reached_again_after_a_power_cycle() {
+    use std::io::Read;
+
+    let hub = Hub::new();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (power_off, off) = std::sync::mpsc::channel::<()>();
+    let (is_off, wait_off) = std::sync::mpsc::channel::<()>();
+    let server = std::thread::spawn(move || {
+        let (mut s, _) = listener.accept().unwrap();
+        // Leave most of the job unread, so closing resets the connection.
+        s.read_exact(&mut [0]).unwrap();
+        off.recv().unwrap();
+        drop(s);
+        is_off.send(()).unwrap();
+        let (mut s, _) = listener.accept().unwrap();
+        let mut all = Vec::new();
+        s.read_to_end(&mut all).unwrap();
+        all
+    });
+    let address = format!("tcp:127.0.0.1:{port}?model=generic.tspl_203");
+    let print = || {
+        hub.print(
+            &address,
+            stream_job(&Bitmap1::new(64, 16), 1, 8),
+            &JobControl::new(),
+        )
+    };
+    hub.connect(&address).unwrap();
+    print().unwrap();
+    power_off.send(()).unwrap();
+    wait_off.recv().unwrap();
+    assert_eq!(print().unwrap_err(), DeviceError::Disconnected);
+
+    hub.connect(&address).unwrap();
+    print().unwrap();
+    hub.disconnect(&address).unwrap();
+    let received = server.join().unwrap();
+    let job = received
+        .strip_prefix(&labely_protocol::tspl::STATUS_REQUEST)
+        .expect("a new connection starts with the status request");
+    assert_eq!(labely_protocol::tspl::decode(job).unwrap().len(), 1);
+}
+
 /// Pages that record which were asked for; page `fail` is an error and asking for page
 /// `cancel` cancels the job.
 #[derive(Debug)]
