@@ -20,7 +20,7 @@ pub(crate) fn render_error(e: RenderError) -> CommandError {
             .with_param("page")
             .with_hint(format!("pages are 0-based; page {p} does not exist")),
         RenderError::BadSize { .. } => CommandError::bad_params(e.to_string())
-            .with_hint("fix the label size with doc.set_label"),
+            .with_hint("fix the label size with doc.set_label, or lower the dpi"),
         RenderError::Other(_) => CommandError::internal(format!("render failed: {e}")),
     }
 }

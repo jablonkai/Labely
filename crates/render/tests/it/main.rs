@@ -1287,6 +1287,76 @@ fn render_errors() {
 }
 
 #[test]
+fn a_label_with_too_many_dots_is_refused() {
+    let refused = |w: f64, h: f64, dpi: u32| {
+        matches!(
+            LabelRenderer::new().render(&Doc::new(w, h).doc, &RenderOptions::at_dpi(dpi)),
+            Err(RenderError::BadSize { .. })
+        )
+    };
+    // Each side is within the side limit.
+    assert!(refused(4000.0, 4000.0, 203));
+    assert!(refused(1100.0, 1100.0, 203));
+    assert!(refused(1.0, 10_000.0, 203));
+    // The largest canvas of the studio: 8192 dots on both sides.
+    assert!(!refused(1024.0, 1024.0, 203));
+}
+
+#[test]
+fn an_element_with_too_many_dots_is_left_out() {
+    let mut d = Doc::new(20.0, 10.0);
+    let big = d.add(
+        0.0,
+        0.0,
+        4000.0,
+        4000.0,
+        0.0,
+        ElementKind::Text(text("A", 10.0)),
+    );
+    let out = render(&d.doc, 203);
+    assert!(has_issue(
+        &out,
+        |i| matches!(i, RenderIssue::BadAsset { element_id, .. } if *element_id == big)
+    ));
+    assert_eq!(out.bitmap.count_black(), 0);
+}
+
+/// Scaled whole, this image would have 65536 × 32000 dots (8 GB).
+#[test]
+fn cover_scales_only_what_the_frame_shows() {
+    let mut d = Doc::new(1.0, 4000.0);
+    add_asset(&mut d, "img", 64, 8);
+    let kind = ElementKind::Image(image("img", ImageFit::Cover, Dither::Threshold));
+    d.add(0.0, 0.0, 1.0, 4000.0, 0.0, kind);
+    let out = render(&d.doc, 203);
+    assert_eq!((out.bitmap.width(), out.bitmap.height()), (8, 31969));
+}
+
+/// A fitted length is within the limits of the raster too (ADR-0050).
+#[test]
+fn a_fitted_length_with_too_many_dots_is_refused() {
+    let mut d = tape(20.0);
+    d.add(1.0, 1.0, 30.0, 5.0, 0.0, rect(0.0, true, 0.0));
+    let render = |d: &Doc, after: u32| {
+        let opts = RenderOptions::at_dpi(203);
+        labely_core::fit::render_label(&LabelRenderer::new(), &d.doc, &opts, true, after)
+    };
+    if let Some(fit) = d.doc.label.fit_length.as_mut() {
+        fit.max_mm = 10_000.0;
+    }
+    // A long maximum is fine while the content is short.
+    assert!(render(&d, 0).is_ok());
+    assert!(matches!(
+        render(&d, 60_000),
+        Err(RenderError::BadSize { .. })
+    ));
+    if let Some(fit) = d.doc.label.fit_length.as_mut() {
+        fit.min_mm = 10_000.0;
+    }
+    assert!(matches!(render(&d, 0), Err(RenderError::BadSize { .. })));
+}
+
+#[test]
 fn png_round_trip() {
     let mut d = Doc::new(20.0, 10.0);
     d.add(1.0, 1.0, 18.0, 8.0, 0.0, rect(0.5, false, 0.0));

@@ -320,11 +320,12 @@ pub(crate) fn encode_2d(data: &str, sym: Symbology2d, ecc: EccLevel) -> Result<M
 pub(crate) fn decode(bitmap: &Bitmap1) -> Vec<DecodedCode> {
     let (bw, bh) = (bitmap.width(), bitmap.height());
     let (w, h) = (bw + 2 * QUIET_ZONE, bh + 2 * QUIET_ZONE);
-    let mut luma = vec![255u8; (w * h) as usize];
+    let (stride, margin) = (w as usize, QUIET_ZONE as usize);
+    let mut luma = vec![255u8; stride * h as usize];
     for y in 0..bh {
         for x in 0..bw {
             if bitmap.get(x, y) {
-                luma[((y + QUIET_ZONE) * w + x + QUIET_ZONE) as usize] = 0;
+                luma[(y as usize + margin) * stride + x as usize + margin] = 0;
             }
         }
     }
