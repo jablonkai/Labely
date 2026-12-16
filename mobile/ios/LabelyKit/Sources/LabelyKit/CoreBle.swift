@@ -8,15 +8,16 @@ import LabelyFFI
 ///
 /// All CoreBluetooth state lives on `queue`, which is also the central's delegate queue. Rust
 /// threads reach it with `queue.sync`, and wait for callbacks with semaphores, never on `queue`.
+/// Only the Bluetooth state is also kept outside it, for the main thread.
 public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unchecked Sendable {
     let queue = DispatchQueue(label: "labely-ble")
     private var central: CBCentralManager?
-    private let stateChanged = DispatchSemaphore(value: 0)
+    private let state = BluetoothState()
     /// Peripherals seen in a scan, kept so `connect` can find them and CoreBluetooth keeps them.
     private var seen: [UUID: CBPeripheral] = [:]
     private var found: [UUID: BleDevice] = [:]
     private var prefixes: [String] = []
-    private var links: [UUID: CoreBleLink] = [:]
+    private let links = BleLinks()
 
     /// How long to wait for Bluetooth to report its state; the first use waits for the
     /// permission prompt.
@@ -33,7 +34,7 @@ public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unch
         case .denied, .restricted: return .denied
         default: break
         }
-        return queue.sync { central?.state } == .poweredOff ? .off : nil
+        return state.current == .poweredOff ? .off : nil
     }
 
     // MARK: NativeBle
@@ -61,7 +62,7 @@ public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unch
             guard let p = seen[uuid] ?? central.retrievePeripherals(withIdentifiers: [uuid]).first else { return nil }
             seen[uuid] = p
             let link = CoreBleLink(port: CorePeripheralPort(central: central, peripheral: p), sink: sink, queue: queue)
-            links[uuid] = link
+            links.add(link, for: uuid)
             return link
         }
         guard let link else { throw BleError.NotFound(detail: "no Bluetooth device \(id)") }
@@ -69,11 +70,6 @@ public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unch
             try link.open()
         } catch {
             link.disconnect()
-            // A connection that never opened may get no disconnect callback; drop the entry so a
-            // late callback cannot hit the next link to this printer.
-            queue.sync {
-                if links[uuid] === link { links.removeValue(forKey: uuid) }
-            }
             throw error
         }
         return link
@@ -82,41 +78,33 @@ public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unch
     /// The central once Bluetooth is on; otherwise `PoweredOff`, `PermissionDenied` or
     /// `Unavailable`.
     private func ready() throws -> CBCentralManager {
-        let deadline = DispatchTime.now() + Self.stateTimeout
-        while true {
-            let (central, state) = queue.sync { () -> (CBCentralManager, CBManagerState) in
-                if let c = self.central { return (c, c.state) }
-                // Creating the central asks for the Bluetooth permission the first time.
-                let c = CBCentralManager(delegate: self, queue: queue)
-                self.central = c
-                return (c, c.state)
-            }
-            switch state {
-            case .poweredOn:
-                return central
-            case .unauthorized:
-                throw BleError.PermissionDenied(detail: "Bluetooth permission not granted")
-            case .poweredOff:
-                throw BleError.PoweredOff(detail: "Bluetooth is off")
-            case .unsupported:
-                throw BleError.Unavailable(detail: "no Bluetooth on this device")
-            default:
-                if stateChanged.wait(timeout: deadline) == .timedOut {
-                    throw BleError.Unavailable(detail: "Bluetooth did not become ready")
-                }
-            }
+        let central = queue.sync { () -> CBCentralManager in
+            if let c = self.central { return c }
+            // Creating the central asks for the Bluetooth permission the first time.
+            let c = CBCentralManager(delegate: self, queue: queue)
+            self.central = c
+            return c
+        }
+        switch state.settled(timeout: Self.stateTimeout) {
+        case .poweredOn:
+            return central
+        case .unauthorized:
+            throw BleError.PermissionDenied(detail: "Bluetooth permission not granted")
+        case .poweredOff:
+            throw BleError.PoweredOff(detail: "Bluetooth is off")
+        case .unsupported:
+            throw BleError.Unavailable(detail: "no Bluetooth on this device")
+        default:
+            throw BleError.Unavailable(detail: "Bluetooth did not become ready")
         }
     }
 
     // MARK: CBCentralManagerDelegate (on `queue`)
 
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        stateChanged.signal()
+        state.set(central.state)
         // Turning Bluetooth off drops every link without a disconnect callback.
-        if central.state != .poweredOn {
-            for link in links.values { link.dropped() }
-            links = [:]
-        }
+        if central.state != .poweredOn { links.dropAll() }
     }
 
     public func centralManager(
@@ -147,7 +135,66 @@ public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unch
         didDisconnectPeripheral peripheral: CBPeripheral,
         error: Error?
     ) {
-        links.removeValue(forKey: peripheral.identifier)?.dropped()
+        links.didDisconnect(peripheral.identifier)
+    }
+}
+
+/// The central's state, readable from any thread without waiting for the Bluetooth queue.
+final class BluetoothState: @unchecked Sendable {
+    private let changed = NSCondition()
+    private var state = CBManagerState.unknown
+
+    var current: CBManagerState { changed.withLock { state } }
+
+    func set(_ new: CBManagerState) {
+        changed.withLock {
+            state = new
+            changed.broadcast()
+        }
+    }
+
+    /// The state once it is neither unknown nor resetting, or whatever it is after `timeout`.
+    func settled(timeout: TimeInterval) -> CBManagerState {
+        let deadline = Date(timeIntervalSinceNow: timeout)
+        return changed.withLock {
+            while state == .unknown || state == .resetting {
+                if !changed.wait(until: deadline) { break }
+            }
+            return state
+        }
+    }
+}
+
+/// The link of each peripheral. CoreBluetooth names only the peripheral in its callbacks, so
+/// this keeps those of an earlier link away from a later one. All of it runs on the links' queue.
+final class BleLinks: @unchecked Sendable {
+    private var links: [UUID: CoreBleLink] = [:]
+
+    subscript(id: UUID) -> CoreBleLink? { links[id] }
+
+    /// Make `link` the one for `id` until it disconnects or drops.
+    func add(_ link: CoreBleLink, for id: UUID) {
+        links[id] = link
+        link.onDisconnect = { [weak self] link in
+            if self?.links[id] === link { self?.links[id] = nil }
+        }
+    }
+
+    func didDisconnect(_ id: UUID) {
+        guard let link = links[id] else { return }
+        if link.connected {
+            links[id] = nil
+            link.dropped()
+        } else {
+            // The end of the previous connection: this one has not been made yet.
+            link.resumeConnecting()
+        }
+    }
+
+    func dropAll() {
+        let all = links.values
+        links = [:]
+        for link in all { link.dropped() }
     }
 }
 
@@ -159,6 +206,8 @@ protocol BlePeripheralPort: AnyObject {
     var name: String? { get }
     /// Connect, and send the peripheral's callbacks to `link`.
     func connect(_ link: CoreBleLink)
+    /// Ask for the connection again if the request was lost.
+    func resumeConnecting()
     func cancelConnection()
     func discoverServices()
     /// How many of the discovered services can hold the printer characteristic.
@@ -210,8 +259,11 @@ final class CoreBleLink: NativeBleLink, @unchecked Sendable {
     private var pending: Pending?
     private var subscribed = false
     private var payload = defaultPayload
+    private(set) var connected = false
     private var opened = false
     private var closed = false
+    /// Called on `queue` when the engine disconnects the link.
+    var onDisconnect: ((CoreBleLink) -> Void)?
 
     /// The timeouts are parameters so tests need not wait for them.
     init(
@@ -271,8 +323,14 @@ final class CoreBleLink: NativeBleLink, @unchecked Sendable {
     /// Finish the pending operation `kind`. On `queue`.
     func complete(_ kind: Op, _ error: Error?) {
         guard let p = pending, p.op == kind else { return }
+        if kind == .connect, error == nil { connected = true }
         p.error = error
         p.done.signal()
+    }
+
+    /// The peripheral's previous connection ended while this one was being made. On `queue`.
+    func resumeConnecting() {
+        if pending?.op == .connect { port.resumeConnecting() }
     }
 
     /// A notification of the printer characteristic. On `queue`.
@@ -322,8 +380,11 @@ final class CoreBleLink: NativeBleLink, @unchecked Sendable {
 
     func disconnect() {
         queue.sync {
+            // After a drop there is nothing to cancel, and the peripheral may already be
+            // connected again through a newer link.
+            if !closed { port.cancelConnection() }
             closed = true
-            port.cancelConnection()
+            onDisconnect?(self)
             if let p = pending {
                 p.disconnected = true
                 p.done.signal()
@@ -355,6 +416,10 @@ final class CorePeripheralPort: NSObject, BlePeripheralPort, CBPeripheralDelegat
         self.link = link
         peripheral.delegate = self
         central.connect(peripheral)
+    }
+
+    func resumeConnecting() {
+        if peripheral.state == .disconnected { central.connect(peripheral) }
     }
 
     func cancelConnection() {

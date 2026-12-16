@@ -23,6 +23,8 @@ struct ShellBle {
     connects: Mutex<Vec<String>>,
     /// `open` flag of each link; clearing one drops the link as walking out of range does.
     links: Mutex<Vec<Arc<AtomicBool>>>,
+    /// Sink of each connect, to report a drop late.
+    sinks: Mutex<Vec<Arc<BleNotifySink>>>,
     /// While set, `scan` and `connect` block, as a real scan or a printer out of range does.
     hold: AtomicBool,
     /// Scans and connects blocked by `hold` right now.
@@ -109,6 +111,7 @@ impl NativeBle for ShellBle {
         sink: Arc<BleNotifySink>,
     ) -> Result<Arc<dyn NativeBleLink>, BleError> {
         self.connects.lock().unwrap().push(id.clone());
+        self.sinks.lock().unwrap().push(Arc::clone(&sink));
         self.gate();
         match id.as_str() {
             "AA:BB" => {}
@@ -120,6 +123,13 @@ impl NativeBle for ShellBle {
             "DENIED" => {
                 return Err(BleError::PermissionDenied {
                     detail: "Bluetooth permission not granted".into(),
+                });
+            }
+            // The shell's own cleanup reports the drop before connect fails.
+            "DROPS" => {
+                sink.disconnected();
+                return Err(BleError::Failed {
+                    detail: "connect timed out".into(),
                 });
             }
             "BROKEN" => {
@@ -546,5 +556,98 @@ fn a_lost_link_with_a_model_option_is_forgotten() {
     assert_eq!(devices["devices"], json!([]), "{devices}");
     run(&e, "device.connect", json!({"address": address}));
     assert_eq!(ble.connects.lock().unwrap().len(), 2);
+    e.set_events(None);
+}
+
+/// A listener that stalls the dispatcher in its first callback until `resume` is sent.
+struct Stalled {
+    entered: Mutex<std::sync::mpsc::Sender<()>>,
+    resume: Mutex<std::sync::mpsc::Receiver<()>>,
+    first: AtomicBool,
+    tx: Mutex<std::sync::mpsc::Sender<Value>>,
+}
+
+impl DeviceEvents for Stalled {
+    fn job_changed(&self, _: String) {}
+    fn device_changed(&self, event_json: String) {
+        if !self.first.swap(true, Ordering::AcqRel) {
+            let _ = self.entered.lock().unwrap().send(());
+            let _ = self
+                .resume
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(20));
+        }
+        let v = serde_json::from_str(&event_json).unwrap();
+        let _ = self.tx.lock().unwrap().send(v);
+    }
+}
+
+/// Issue #256: a lost-link event still queued when the printer has reconnected closes neither
+/// the new connection nor the shell's view of it.
+#[test]
+fn a_late_lost_event_leaves_the_new_connection_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let ble = Arc::new(ShellBle::default());
+    let e = engine(Some(ble.clone()), dir.path());
+    let (entered_tx, entered) = std::sync::mpsc::channel();
+    let (resume, resume_rx) = std::sync::mpsc::channel();
+    let (tx, rx) = std::sync::mpsc::channel();
+    e.set_events(Some(Arc::new(Stalled {
+        entered: Mutex::new(entered_tx),
+        resume: Mutex::new(resume_rx),
+        first: AtomicBool::new(false),
+        tx: Mutex::new(tx),
+    })));
+    let address = json!({"address": "ble:AA:BB"});
+
+    run(&e, "device.connect", address.clone());
+    entered.recv_timeout(Duration::from_secs(10)).unwrap();
+    // The link drops; its event waits behind the stalled one while the hub finds out itself.
+    ble.links.lock().unwrap()[0].store(false, Ordering::Release);
+    ble.sinks.lock().unwrap()[0].disconnected();
+    let status: Value =
+        serde_json::from_str(&e.execute("device.status".into(), address.to_string())).unwrap();
+    assert_eq!(status["ok"], false, "{status}");
+    run(&e, "device.connect", address.clone());
+    assert_eq!(ble.connects.lock().unwrap().len(), 2);
+    resume.send(()).unwrap();
+
+    // The status is queued after the lost event, so its arrival means that one was handled.
+    run(&e, "device.status", address);
+    loop {
+        let ev = rx.recv_timeout(Duration::from_secs(10)).expect("no event");
+        assert_eq!(ev["connected"], true, "{ev}");
+        if ev.get("status").is_some() {
+            break;
+        }
+    }
+    let devices = run(&e, "device.list", json!({}));
+    assert_eq!(devices["devices"][0]["address"], "ble:AA:BB", "{devices}");
+    assert!(
+        ble.links.lock().unwrap()[1].load(Ordering::Acquire),
+        "the new link was closed"
+    );
+    e.set_events(None);
+}
+
+/// Issue #256: cleanup callbacks of a connect that failed are not a lost link.
+#[test]
+fn a_failed_connect_is_not_a_lost_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let ble = Arc::new(ShellBle::default());
+    let e = engine(Some(ble.clone()), dir.path());
+    let rx = listen(&e);
+
+    let params = json!({"address": "ble:DROPS"}).to_string();
+    let fail: Value = serde_json::from_str(&e.execute("device.connect".into(), params)).unwrap();
+    assert_eq!(fail["ok"], false, "{fail}");
+    ble.sinks.lock().unwrap()[0].disconnected();
+
+    // Events come in order: the next one is this connect, not a loss.
+    run(&e, "device.connect", json!({"address": "ble:AA:BB"}));
+    let ev = next(&rx, "device");
+    assert_eq!(ev["address"], "ble:AA:BB", "{ev}");
+    assert_eq!(ev["connected"], true, "{ev}");
     e.set_events(None);
 }

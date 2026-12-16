@@ -2950,8 +2950,8 @@ impl labely_core::DeviceHub for GatedHub {
     fn disconnect(&self, address: &str) -> Result<(), labely_core::services::DeviceError> {
         self.inner.disconnect(address)
     }
-    fn evict(&self, address: &str) {
-        self.inner.evict(address);
+    fn evict(&self, address: &str, conn_id: u64) -> bool {
+        self.inner.evict(address, conn_id)
     }
     fn status(
         &self,

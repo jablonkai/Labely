@@ -633,10 +633,13 @@ pub trait DeviceHub: Send + Sync {
     fn connected(&self) -> Vec<DeviceInfo>;
     fn connect(&self, address: &str) -> Result<DeviceInfo, DeviceError>;
     fn disconnect(&self, address: &str) -> Result<(), DeviceError>;
-    /// Forget the connection at `address` because its link dropped. Unlike
-    /// [`Self::disconnect`] it never fails and does not wait for a running print.
-    fn evict(&self, address: &str) {
-        let _ = self.disconnect(address);
+    /// Forget connection `conn_id` at `address` because its link dropped. Unlike
+    /// [`Self::disconnect`] it never fails and does not wait for a running print. `conn_id`
+    /// is what the hub gave the link when it was opened; a newer connection at `address` is
+    /// left alone, and the result is then `false`: the address is still connected.
+    fn evict(&self, address: &str, conn_id: u64) -> bool {
+        let _ = conn_id;
+        !self.connected().iter().any(|d| d.address == address)
     }
     fn status(&self, address: &str) -> Result<DeviceStatus, DeviceError>;
     /// Print and block until done. Drivers report progress to `control` and stop with

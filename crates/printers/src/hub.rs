@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -61,6 +62,15 @@ fn driver_for(
 
 type Shared = Arc<Mutex<Connection>>;
 
+/// A connection in the hub's table. What is beside the connection lock can be read while a
+/// print holds it.
+struct Entry {
+    /// Never reused, so a late report about an earlier link does not match this one.
+    id: u64,
+    info: DeviceInfo,
+    conn: Shared,
+}
+
 /// Close a driver that may be broken: a panic in `close` must not poison the connection
 /// lock or take the caller down.
 fn close_quietly(driver: &mut dyn Driver) {
@@ -71,9 +81,9 @@ fn close_quietly(driver: &mut dyn Driver) {
 #[derive(Default)]
 pub struct Hub {
     registry: Registry,
-    /// Device info lives beside the connection lock, so listing devices never waits for a
-    /// running print.
-    conns: Mutex<BTreeMap<String, (DeviceInfo, Shared)>>,
+    conns: Mutex<BTreeMap<String, Entry>>,
+    /// Id of the next connection.
+    next_id: AtomicU64,
     /// Platform BLE stack; when set it replaces btleplug for `ble:` addresses and scans.
     native_ble: Option<Arc<dyn NativeBleHost>>,
     /// Addresses a `connect` is opening right now. Callers no longer queue behind one
@@ -148,6 +158,7 @@ impl Hub {
         Self {
             registry: Registry::builtin().clone(),
             conns: Mutex::default(),
+            next_id: AtomicU64::default(),
             native_ble: None,
             opening: Mutex::default(),
             opened: Condvar::new(),
@@ -184,6 +195,7 @@ impl Hub {
         &self,
         host: &Arc<dyn NativeBleHost>,
         address: &str,
+        conn_id: u64,
         id: &str,
         model: Option<Model>,
     ) -> Result<Box<dyn Driver>, DeviceError> {
@@ -195,7 +207,7 @@ impl Hub {
                 name: String::new(),
             },
             |sink| {
-                let (link, n) = host.connect(id, address, sink)?;
+                let (link, n) = host.connect(id, address, conn_id, sink)?;
                 name = n;
                 Ok::<_, labely_transport::TransportError>(link)
             },
@@ -261,7 +273,7 @@ impl Hub {
         }
     }
 
-    fn open(&self, address: &str) -> Result<Connection, DeviceError> {
+    fn open(&self, address: &str, conn_id: u64) -> Result<Connection, DeviceError> {
         let (scheme, rest) = address
             .split_once(':')
             .ok_or_else(|| DeviceError::NotFound(format!("'{address}': expected scheme:target")))?;
@@ -318,7 +330,10 @@ impl Hub {
             "ble" => {
                 let (id, model) = self.target_and_model(address, rest)?;
                 match &self.native_ble {
-                    Some(host) => (self.open_native_ble(host, address, id, model)?, None),
+                    Some(host) => (
+                        self.open_native_ble(host, address, conn_id, id, model)?,
+                        None,
+                    ),
                     None => (self.open_ble(id, model)?, None),
                 }
             }
@@ -405,7 +420,7 @@ impl Hub {
     fn conn(&self, address: &str) -> Result<Arc<Mutex<Connection>>, DeviceError> {
         locked(&self.conns)?
             .get(address)
-            .map(|(_, c)| c.clone())
+            .map(|e| e.conn.clone())
             .ok_or_else(|| {
                 DeviceError::Unavailable(format!("{address} is not connected; run device.connect"))
             })
@@ -439,7 +454,7 @@ impl Hub {
             if let Ok(mut conns) = self.conns.lock()
                 && conns
                     .get(address)
-                    .is_some_and(|(_, cur)| Arc::ptr_eq(cur, &c))
+                    .is_some_and(|cur| Arc::ptr_eq(&cur.conn, &c))
             {
                 conns.remove(address);
             }
@@ -514,20 +529,25 @@ impl DeviceHub for Hub {
         let Ok(conns) = self.conns.lock() else {
             return Vec::new();
         };
-        conns.values().map(|(info, _)| info.clone()).collect()
+        conns.values().map(|e| e.info.clone()).collect()
     }
 
     fn connect(&self, address: &str) -> Result<DeviceInfo, DeviceError> {
         // A connect that waited here finds the connection the first one made.
         let _turn = self.claim(address)?;
-        if let Some((info, _)) = locked(&self.conns)?.get(address) {
-            return Ok(info.clone());
+        if let Some(e) = locked(&self.conns)?.get(address) {
+            return Ok(e.info.clone());
         }
-        let conn = self.open(address)?;
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let conn = self.open(address, id)?;
         let info = conn.info.clone();
         locked(&self.conns)?.insert(
             address.to_owned(),
-            (info.clone(), Arc::new(Mutex::new(conn))),
+            Entry {
+                id,
+                info: info.clone(),
+                conn: Arc::new(Mutex::new(conn)),
+            },
         );
         Ok(info)
     }
@@ -540,17 +560,19 @@ impl DeviceHub for Hub {
         Ok(())
     }
 
-    fn evict(&self, address: &str) {
+    fn evict(&self, address: &str, conn_id: u64) -> bool {
         let removed = match self.conns.lock() {
+            Ok(conns) if conns.get(address).is_some_and(|e| e.id != conn_id) => return false,
             Ok(mut conns) => conns.remove(address),
             Err(_) => None,
         };
         // A print holding the connection fails on the dead link and closes it itself.
-        if let Some((_, c)) = removed
-            && let Ok(mut conn) = c.try_lock()
+        if let Some(e) = removed
+            && let Ok(mut conn) = e.conn.try_lock()
         {
             close_quietly(conn.driver.as_mut());
         }
+        true
     }
 
     fn status(&self, address: &str) -> Result<DeviceStatus, DeviceError> {
@@ -632,10 +654,14 @@ mod tests {
             info: info.clone(),
             _sim: None,
         };
-        hub.conns
-            .lock()
-            .unwrap()
-            .insert(ADDRESS.to_owned(), (info, Arc::new(Mutex::new(conn))));
+        hub.conns.lock().unwrap().insert(
+            ADDRESS.to_owned(),
+            Entry {
+                id: 0,
+                info,
+                conn: Arc::new(Mutex::new(conn)),
+            },
+        );
         hub
     }
 

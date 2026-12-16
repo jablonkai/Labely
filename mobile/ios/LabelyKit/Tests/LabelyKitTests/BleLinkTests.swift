@@ -1,3 +1,4 @@
+import CoreBluetooth
 import Foundation
 import LabelyFFI
 import Testing
@@ -32,6 +33,7 @@ private final class FakePeripheral: BlePeripheralPort, @unchecked Sendable {
         onConnect(link)
     }
 
+    func resumeConnecting() { calls.append("resume") }
     func cancelConnection() { calls.append("cancel") }
 
     func discoverServices() {
@@ -321,6 +323,85 @@ struct BleLinkTests {
         other.disconnect()
         other.disconnect()
         #expect(sink.drops == 1)
+    }
+
+    @Test func aLateDisconnectOfTheOldLinkLeavesTheNewOneAlone() throws {
+        let id = UUID()
+        let links = BleLinks()
+        let old = link()
+        queue.sync { links.add(old, for: id) }
+        try old.open()
+        old.disconnect()
+        #expect(queue.sync { links[id] } == nil)
+
+        // The new link asks to connect; only then does CoreBluetooth report the old one's end.
+        let p = FakePeripheral()
+        p.onConnect = { l in
+            links.didDisconnect(id)
+            l.complete(.connect, nil)
+        }
+        let new = link(p)
+        queue.sync { links.add(new, for: id) }
+        try new.open()
+        #expect(p.calls == ["connect", "resume", "services", "characteristics:0", "subscribe:0"])
+        #expect(queue.sync { links[id] } === new)
+        #expect(sink.drops == 0)
+
+        // Closing the old link again removes nothing; a drop of the new one is reported.
+        old.disconnect()
+        #expect(queue.sync { links[id] } === new)
+        queue.sync { links.didDisconnect(id) }
+        #expect(sink.drops == 1)
+        #expect(queue.sync { links[id] } == nil)
+    }
+
+    @Test func closingADroppedLinkDoesNotCancelTheNextConnection() throws {
+        let l = try opened()
+        queue.sync { l.dropped() }
+        l.disconnect()
+        #expect(!peripheral.calls.contains("cancel"))
+    }
+
+    @Test func aFailedOpenLeavesNoLinkBehind() {
+        let id = UUID()
+        let links = BleLinks()
+        peripheral.onConnect = { _ in }
+        let l = link()
+        queue.sync { links.add(l, for: id) }
+        #expect(throws: BleError.self) { try l.open() }
+        l.disconnect()
+        #expect(peripheral.calls == ["connect", "cancel"])
+        #expect(queue.sync { links[id] } == nil)
+    }
+
+    @Test func turningBluetoothOffDropsEveryLink() throws {
+        let links = BleLinks()
+        let l = link()
+        let id = UUID()
+        queue.sync { links.add(l, for: id) }
+        try l.open()
+        queue.sync { links.dropAll() }
+        #expect(sink.drops == 1)
+        #expect(queue.sync { links[id] } == nil)
+    }
+
+    @Test func oneStateChangeWakesEveryWaiter() {
+        let state = BluetoothState()
+        let waiters = (0..<3).map { _ in async { _ = state.settled(timeout: 60) } }
+        state.set(.resetting) // not an answer yet
+        state.set(.poweredOn)
+        for w in waiters { #expect(joined(w)) }
+        #expect(state.current == .poweredOn)
+        #expect(state.settled(timeout: 0) == .poweredOn)
+    }
+
+    @Test func aStateThatNeverSettlesTimesOut() {
+        let state = BluetoothState()
+        #expect(state.settled(timeout: 0) == .unknown)
+        // Earlier changes do not count as an answer to a later wait.
+        state.set(.poweredOn)
+        state.set(.resetting)
+        #expect(state.settled(timeout: 0) == .resetting)
     }
 
     @Test func theNameFallsBackToTheIdentifier() throws {
