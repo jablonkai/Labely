@@ -735,9 +735,15 @@ fn hub_evicts_a_connection_whose_link_dropped() {
 
     // A dropped link reported from outside (the shell) is evicted without a driver call.
     host.drop_link();
-    hub.evict(address);
+    let lost = host.last_conn_id();
+    assert!(hub.evict(address, lost));
     assert!(hub.connected().is_empty());
     hub.connect(address).unwrap();
+    hub.status(address).unwrap();
+
+    // A late report about that link leaves the new connection alone (issue #256).
+    assert!(!hub.evict(address, lost));
+    assert!(host.link_open(), "the new link was closed");
     hub.status(address).unwrap();
     hub.disconnect(address).unwrap();
 }
