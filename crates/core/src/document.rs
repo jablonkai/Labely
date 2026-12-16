@@ -1189,14 +1189,23 @@ impl TableProps {
         self.merges.iter().find(|m| m.contains(row, col))
     }
 
+    /// `Err` when a table cannot have `rows × cols` cells. Check untrusted sizes with this
+    /// before [`TableProps::new`], which allocates every cell.
+    pub fn check_size(rows: usize, cols: usize) -> Result<(), String> {
+        let ok = 1..=MAX_TABLE_DIM;
+        if ok.contains(&rows) && ok.contains(&cols) {
+            Ok(())
+        } else {
+            Err(format!(
+                "a table needs 1–{MAX_TABLE_DIM} rows and columns, got {rows}×{cols}"
+            ))
+        }
+    }
+
     /// Check sizes, weights and merges; `Err` names the problem.
     pub fn validate(&self) -> Result<(), String> {
         let (rows, cols) = (self.row_heights.len(), self.column_widths.len());
-        if rows == 0 || cols == 0 || rows > MAX_TABLE_DIM || cols > MAX_TABLE_DIM {
-            return Err(format!(
-                "a table needs 1–{MAX_TABLE_DIM} rows and columns, got {rows}×{cols}"
-            ));
-        }
+        Self::check_size(rows, cols)?;
         if let Some(w) = self
             .column_widths
             .iter()
@@ -1211,10 +1220,10 @@ impl TableProps {
             return Err(format!("`cells` must be {rows} rows of {cols} cells"));
         }
         for (i, m) in self.merges.iter().enumerate() {
-            if m.rows == 0 || m.cols == 0 || m.rows * m.cols < 2 {
+            if !m.spans_several() {
                 return Err(format!("merge {i} must span at least two cells"));
             }
-            if m.row + m.rows > rows || m.col + m.cols > cols {
+            if !m.fits(rows, cols) {
                 return Err(format!("merge {i} extends outside the {rows}×{cols} table"));
             }
             if self.merges[..i].iter().any(|o| o.overlaps(m)) {
@@ -1253,17 +1262,31 @@ pub struct CellRange {
     pub cols: usize,
 }
 
+// Ranges come from files and commands, so nothing here may overflow on huge values.
 impl CellRange {
     pub fn contains(&self, row: usize, col: usize) -> bool {
-        (self.row..self.row + self.rows).contains(&row)
-            && (self.col..self.col + self.cols).contains(&col)
+        row.checked_sub(self.row).is_some_and(|d| d < self.rows)
+            && col.checked_sub(self.col).is_some_and(|d| d < self.cols)
     }
 
     pub fn overlaps(&self, o: &CellRange) -> bool {
-        self.row < o.row + o.rows
-            && o.row < self.row + self.rows
-            && self.col < o.col + o.cols
-            && o.col < self.col + self.cols
+        // `a < b + len`
+        let before_end = |a: usize, b: usize, len: usize| a.checked_sub(b).is_none_or(|d| d < len);
+        before_end(self.row, o.row, o.rows)
+            && before_end(o.row, self.row, self.rows)
+            && before_end(self.col, o.col, o.cols)
+            && before_end(o.col, self.col, self.cols)
+    }
+
+    /// Whether the range covers at least two cells.
+    pub(crate) fn spans_several(&self) -> bool {
+        self.rows > 0 && self.cols > 0 && (self.rows > 1 || self.cols > 1)
+    }
+
+    /// Whether the range lies inside a `rows × cols` table.
+    pub(crate) fn fits(&self, rows: usize, cols: usize) -> bool {
+        self.row.checked_add(self.rows).is_some_and(|e| e <= rows)
+            && self.col.checked_add(self.cols).is_some_and(|e| e <= cols)
     }
 }
 
@@ -1362,6 +1385,42 @@ mod tests {
         assert_eq!(e["text"], "Hi");
         let back: Document = serde_json::from_value(v).unwrap();
         assert_eq!(back, d);
+    }
+
+    #[test]
+    fn huge_cell_ranges_do_not_overflow() {
+        let range = |row, col, rows, cols| CellRange {
+            row,
+            col,
+            rows,
+            cols,
+        };
+        let max = usize::MAX;
+        for m in [
+            range(max, 0, 2, 1),
+            range(0, max, 1, 2),
+            range(1, 0, max, 1),
+            range(0, 1, 1, max),
+            range(0, 0, max, max),
+            // The product wraps to 0.
+            range(0, 0, 1 << (usize::BITS / 2), 1 << (usize::BITS / 2)),
+        ] {
+            let mut t = TableProps::new(2, 2);
+            t.merges.push(m);
+            let e = t.validate().unwrap_err();
+            assert!(e.contains("extends outside"), "{m:?}: {e}");
+        }
+        let far = range(max, max, 2, 2);
+        assert!(far.contains(max, max));
+        assert!(!far.contains(0, 0));
+        assert!(far.overlaps(&far));
+        assert!(!far.overlaps(&range(0, 0, 2, 2)));
+        assert!(!range(0, 0, 2, 2).overlaps(&far));
+
+        let m = range(1, 1, 2, 2);
+        assert!(m.contains(2, 2) && !m.contains(3, 2) && !m.contains(0, 1));
+        assert!(m.overlaps(&range(2, 2, 1, 1)));
+        assert!(!m.overlaps(&range(3, 1, 1, 2)), "touching is not overlap");
     }
 
     #[test]

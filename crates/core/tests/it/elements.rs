@@ -48,6 +48,75 @@ fn add_table_shapes_and_cells() {
 }
 
 #[test]
+fn oversized_tables_are_refused_before_allocating() {
+    let mut s = session_with_doc();
+    let before = s.doc(None).unwrap().clone();
+    let huge = usize::MAX;
+    // 65 columns in one row and many short rows: small JSON, big grid.
+    let mut wide = vec![vec![""; 65]];
+    wide.resize(65, vec![]);
+    for size in [
+        json!({"row_count": huge, "column_count": huge}),
+        json!({"row_count": huge}),
+        json!({"column_count": huge}),
+        json!({"row_count": 65}),
+        json!({"column_count": 0}),
+        json!({"cells": wide}),
+    ] {
+        let mut p = json!({"x_mm": 1, "y_mm": 1, "width_mm": 30, "height_mm": 20});
+        p.as_object_mut()
+            .unwrap()
+            .extend(size.as_object().unwrap().clone());
+        let e = err(&mut s, "element.add_table", p);
+        assert_eq!(e.code, ErrorCode::BadParams);
+        assert!(e.message.contains("1–64 rows and columns"), "{}", e.message);
+    }
+    assert_eq!(*s.doc(None).unwrap(), before);
+    ok(
+        &mut s,
+        "element.add_table",
+        json!({"x_mm": 1, "y_mm": 1, "width_mm": 30, "height_mm": 20,
+               "row_count": 64, "column_count": 64}),
+    );
+}
+
+#[test]
+fn huge_merges_are_refused() {
+    let mut s = session_with_doc();
+    let id = table(&mut s);
+    let before = s.doc(None).unwrap().clone();
+    let huge = usize::MAX;
+    let merges = [
+        json!({"row": huge, "col": 0, "rows": 2, "cols": 1}),
+        json!({"row": 0, "col": huge, "rows": 1, "cols": 2}),
+        json!({"row": 1, "col": 0, "rows": huge, "cols": 1}),
+        json!({"row": 0, "col": 0, "rows": huge, "cols": huge}),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("merge.labely");
+    for m in merges {
+        let mut op = m.clone();
+        op["op"] = json!("merge");
+        let e = err(&mut s, "element.table_edit", json!({"id": id, "edit": op}));
+        assert_eq!(e.code, ErrorCode::BadParams);
+        assert!(e.message.contains("extends outside"), "{}", e.message);
+
+        // doc.open refuses a file with the same merge.
+        let mut file = serde_json::to_value(&before).unwrap();
+        file["pages"][0]["elements"][0]["merges"] = json!([m]);
+        std::fs::write(&path, file.to_string()).unwrap();
+        let mut fresh = labely_testkit::test_session();
+        let e = err(
+            &mut fresh,
+            "doc.open",
+            json!({"path": path.to_str().unwrap()}),
+        );
+        assert!(e.message.contains("extends outside"), "{}", e.message);
+    }
+    assert_eq!(*s.doc(None).unwrap(), before);
+}
+
+#[test]
 fn table_edits_rows_columns_and_merges() {
     let mut s = session_with_doc();
     let id = table(&mut s);
