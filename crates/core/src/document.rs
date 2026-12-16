@@ -799,6 +799,9 @@ pub struct TextSpan {
     pub font_size_pt: Option<f64>,
 }
 
+/// Largest font size of an element, points (a 353 mm em).
+pub const MAX_FONT_PT: f64 = 1000.0;
+
 /// Most spans on one text element.
 pub const MAX_SPANS: usize = 256;
 

@@ -6,7 +6,7 @@
 use base64::Engine as _;
 
 use super::Import;
-use crate::commands::element::{MAX_IMAGE_BYTES, sha256_hex, validate_element};
+use crate::commands::element::{MAX_IMAGE_BYTES, clamp_element, sha256_hex, validate_element};
 use crate::document::{
     Asset, BarcodeProps, Code2dProps, DEFAULT_FONT, Dither, Document, EccLevel, Element, ElementId,
     ElementKind, HAlign, HumanReadable, ImageFit, ImageProps, LabelSpec, LineProps, MediaType,
@@ -961,6 +961,7 @@ impl Zpl {
         }
         for mut e in std::mem::take(&mut self.elements) {
             e.id = doc.alloc_id();
+            clamp_element(&mut e);
             match validate_element(&e) {
                 Ok(()) => {
                     if let Some(page) = doc.pages.first_mut() {

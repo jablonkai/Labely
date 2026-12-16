@@ -22,6 +22,8 @@ const LINE_HEIGHT: f32 = 1.2;
 pub(crate) struct TextStyle {
     pub family: String,
     pub size_px: f32,
+    /// Largest size of any run; a tiny base size can give a span a huge `scale`.
+    pub max_px: f32,
     pub line_spacing: f32,
     pub letter_spacing_px: f32,
     pub bold: bool,
@@ -138,7 +140,7 @@ impl TextEngine {
     /// Shape styled `runs` into a box `box_w` dots wide; `st` gives the base size and the
     /// paragraph settings.
     pub fn layout_runs(&mut self, runs: &[Run], st: &TextStyle, box_w: f32) -> Laid {
-        let size = st.size_px.max(0.5);
+        let size = st.size_px.min(st.max_px).max(0.5);
         let spacing = LINE_HEIGHT * st.line_spacing.max(0.05);
         let line_h = (size * spacing).max(0.5);
         let mut buf = Buffer::new(&mut self.fs, Metrics::new(size, line_h));
@@ -149,7 +151,7 @@ impl TextEngine {
         });
         buf.set_size(Some(box_w.max(1.0)), None);
         let attrs_for = |bold: bool, italic: bool, underline: bool, scale: f32| {
-            let size = (size * scale).max(0.5);
+            let size = (size * scale).min(st.max_px).max(0.5);
             let mut a = Attrs::new()
                 .family(Family::Name(&st.family))
                 .weight(if bold { Weight::BOLD } else { Weight::NORMAL })
@@ -260,6 +262,7 @@ mod tests {
         let st = TextStyle {
             family: DEFAULT_FONT.into(),
             size_px: 20.0,
+            max_px: 1000.0,
             line_spacing: 1.0,
             letter_spacing_px: 0.0,
             bold: false,

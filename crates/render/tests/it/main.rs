@@ -2041,3 +2041,76 @@ fn fitted_length_stops_at_the_maximum_and_ignores_other_media() {
     assert!(r.fit.is_none());
     assert_eq!(r.out.bitmap, render(&d.doc, 203).bitmap);
 }
+
+/// `kind` alone in a 40 × 20 mm box on a 50 × 30 mm label, at 203 dpi.
+fn alone(kind: ElementKind) -> RenderOutput {
+    let mut d = Doc::new(50.0, 30.0);
+    d.add(2.0, 2.0, 40.0, 20.0, 0.0, kind);
+    render(&d.doc, 203)
+}
+
+#[test]
+fn huge_fonts_shrink_like_large_ones() {
+    let shrink = |pt: f64| {
+        let mut t = text("Hello", pt);
+        t.fit = TextFit::Shrink;
+        alone(ElementKind::Text(t)).bitmap
+    };
+    let large = shrink(1000.0);
+    assert!(large.count_black() > 0);
+    for pt in [1e18, f64::MAX] {
+        assert!(shrink(pt) == large, "{pt}");
+    }
+}
+
+#[test]
+fn a_span_over_a_tiny_base_size_is_capped() {
+    let mut t = text("ab", 1e-30);
+    t.spans = vec![TextSpan {
+        start: 0,
+        end: 1,
+        bold: None,
+        italic: None,
+        underline: None,
+        font_size_pt: Some(1000.0),
+    }];
+    let out = alone(ElementKind::Text(t));
+    assert!(
+        out.issues
+            .iter()
+            .any(|i| matches!(i, RenderIssue::TextOverflow { .. }))
+    );
+}
+
+#[test]
+fn a_huge_table_stroke_fills_the_table() {
+    let draw = |stroke: f64| {
+        let mut t = TableProps::new(2, 2);
+        t.stroke_mm = stroke;
+        for (i, cell) in t.cells.iter_mut().flatten().enumerate() {
+            cell.text = "x".into();
+            cell.invert = i % 2 == 0;
+        }
+        alone(ElementKind::Table(t)).bitmap
+    };
+    let full = draw(100.0);
+    assert_eq!(full, alone(rect(0.0, true, 0.0)).bitmap);
+    for stroke in [1e30, f64::MAX] {
+        assert!(draw(stroke) == full, "{stroke}");
+    }
+}
+
+#[test]
+fn dashes_are_at_least_a_dot() {
+    let draw = |dash: [f64; 2]| {
+        alone(ElementKind::Line(LineProps {
+            stroke_mm: 1.0,
+            dash_mm: Some(dash),
+        }))
+        .bitmap
+    };
+    let dotted = draw([0.1, 0.1]);
+    assert!(dotted.count_black() > 0);
+    assert!(draw([1e-7, 1e-7]) == dotted);
+    assert!(draw([2e-4, 2e-4]) == dotted);
+}

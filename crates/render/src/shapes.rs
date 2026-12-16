@@ -103,11 +103,13 @@ pub(crate) fn draw_line(
         line_cap: LineCap::Butt,
         ..Stroke::default()
     };
-    if let Some([dash, gap]) = p.dash_mm {
-        let (d, g) = (dash as f32 * dots_per_mm, gap as f32 * dots_per_mm);
-        if d > 0.0 && g > 0.0 {
-            stroke.dash = StrokeDash::new(vec![d, g], 0.0);
-        }
+    if let Some([dash, gap]) = p.dash_mm
+        && dash > 0.0
+        && gap > 0.0
+    {
+        // Shorter than a dot cannot print, and costs the dasher up to a million dashes.
+        let dots = |mm: f64| (mm as f32 * dots_per_mm).max(1.0);
+        stroke.dash = StrokeDash::new(vec![dots(dash), dots(gap)], 0.0);
     }
     pm.stroke_path(&path, &black(), &stroke, ts, None);
 }
