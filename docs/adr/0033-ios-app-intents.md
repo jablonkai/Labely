@@ -40,6 +40,10 @@ conformance cannot be guarded by `#available` while the app targets iOS 18.
   - **No printer** given uses the connected printer, else the only known one.
 - **Print consent.** `printLabel` fails until the user turns on "Allow assistants to print" in
   Settings. It is stored in `UserDefaults` and is off by default, as on Android.
+- **Unlocked device.** Every intent and entity sets `requiresAuthentication`, so nobody can list
+  the saved labels or print from the lock screen. The system applies the entities' policy from
+  iOS 27.3. `PrintLabelIntent` does not ask for a confirmation as well: that would stop every
+  unattended shortcut, and the print consent already is a deliberate choice.
 - **Errors.** `Assistant` throws `AssistantError`, whose cases carry the data and no text. The
   app turns them into localised messages through `CustomLocalizedStringResourceConvertible`.
   Other engine failures pass their message through.
@@ -53,8 +57,8 @@ conformance cannot be guarded by `#available` while the app targets iOS 18.
   `LabelyKit` tests, and builds the app, which runs the App Intents metadata processor.
 
 ## Consequences
-- Shortcuts and Siri can make and print labels without opening the app. A print still needs the
-  user's consent once.
+- Shortcuts and Siri can make and print labels without opening the app, but only while the
+  device is unlocked. A print still needs the user's consent once.
 - No `LongRunningIntent`: a print waits up to five minutes for its job. When the app targets
   iOS 27, `PrintLabelIntent` can adopt it.
 - The app has no `bluetooth-central` background mode. Whether an intent run in the background

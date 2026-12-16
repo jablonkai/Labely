@@ -5,12 +5,16 @@ import LabelyKit
 // `LabelyKit.Assistant`, shared with the tests; these types only describe the functions to the
 // system and turn results and errors into what Shortcuts and Siri show. Every resource key
 // starts with `intent_` so `cargo xtask i18n-check` finds it in `Localizable.xcstrings`.
+//
+// Every intent and entity needs an unlocked device: the default policy would let anyone list the
+// saved labels or print from the lock screen. The system reads the entities' policy from iOS 27.3.
 
 // MARK: - Entities
 
 struct LabelEntity: AppEntity {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "intent_t_label")
     static let defaultQuery = LabelQuery()
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     /// The file name in the label folder.
     let id: String
@@ -57,6 +61,7 @@ struct LabelQuery: EntityQuery {
 struct TemplateEntity: AppEntity {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "intent_t_template")
     static let defaultQuery = TemplateQuery()
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     /// The template ref, such as `starter:price-tag`.
     let id: String
@@ -102,6 +107,7 @@ struct TemplateQuery: EntityStringQuery {
 struct PrinterEntity: AppEntity {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "intent_t_printer")
     static let defaultQuery = PrinterQuery()
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     /// The printer address, such as `ble:<uuid>`.
     let id: String
@@ -151,6 +157,7 @@ struct PrinterQuery: EntityQuery {
 struct CreateLabelFromTextIntent: AppIntent {
     static let title: LocalizedStringResource = "intent_text_title"
     static let description = IntentDescription("intent_text_desc")
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     @Parameter(title: "intent_p_text", inputOptions: String.IntentInputOptions(multiline: true))
     var text: String
@@ -171,6 +178,7 @@ struct CreateLabelFromTextIntent: AppIntent {
 struct CreateLabelFromTemplateIntent: AppIntent {
     static let title: LocalizedStringResource = "intent_template_title"
     static let description = IntentDescription("intent_template_desc")
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     @Parameter(title: "intent_p_template")
     var template: TemplateEntity
@@ -194,6 +202,7 @@ struct CreateLabelFromTemplateIntent: AppIntent {
 struct ListTemplatesIntent: AppIntent {
     static let title: LocalizedStringResource = "intent_templates_title"
     static let description = IntentDescription("intent_templates_desc")
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     @Parameter(title: "intent_p_query")
     var query: String?
@@ -207,6 +216,7 @@ struct ListTemplatesIntent: AppIntent {
 struct ListPrintersIntent: AppIntent {
     static let title: LocalizedStringResource = "intent_printers_title"
     static let description = IntentDescription("intent_printers_desc")
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     @Parameter(title: "intent_p_scan", default: false)
     var scan: Bool
@@ -220,6 +230,7 @@ struct ListPrintersIntent: AppIntent {
 struct GetPrinterStatusIntent: AppIntent {
     static let title: LocalizedStringResource = "intent_status_title"
     static let description = IntentDescription("intent_status_desc")
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     /// No printer uses the connected one, else the only known one.
     @Parameter(title: "intent_p_printer")
@@ -245,6 +256,7 @@ struct GetPrinterStatusIntent: AppIntent {
 struct PrintLabelIntent: AppIntent {
     static let title: LocalizedStringResource = "intent_print_title"
     static let description = IntentDescription("intent_print_desc")
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
     @Parameter(title: "intent_p_label")
     var label: LabelEntity
