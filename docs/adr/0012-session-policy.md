@@ -20,8 +20,10 @@ and new file-taking commands could slip past it.
   (default: the current directory) and prints only with `--allow-print`. The studio runs agent
   calls under a restricted policy: `--agent-root` dirs (default: home), and printing only while
   "Allow agents to print" is ticked. User actions keep the unrestricted policy.
-- **Paths.** Paths are canonicalised; paths for writing canonicalise their parent. `..` cannot
-  escape a root.
+- **Paths.** Paths are canonicalised; `..` cannot escape a root. Update (#245): for a path that
+  does not exist yet, every existing part is canonicalised, and writing through a symlink whose
+  target does not exist is refused. `check_path` returns the resolved path, which is the one to
+  read or write; results and documents keep the path as it was given.
 
 ## Consequences
 - Update (#215): `labely watch` is the one CLI command that restricts itself, to the watched

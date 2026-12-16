@@ -33,20 +33,34 @@ impl Policy {
     /// No file access outside `roots`, printing off.
     pub fn restricted(roots: Vec<PathBuf>) -> Self {
         Self {
-            file_roots: Some(roots.iter().map(|r| normalize(r)).collect()),
+            file_roots: Some(
+                roots
+                    .iter()
+                    .filter_map(|r| resolve(r, false).ok())
+                    .collect(),
+            ),
             allow_print: false,
         }
     }
 
     /// Resolve `path` and check it lies under a root. `write` paths need not exist yet.
+    ///
+    /// Read or write the returned path, not `path`: it has the symlinks resolved. Show and
+    /// store `path`, as the resolved form can look foreign (`/private/var/…`, `\\?\C:\…`).
     pub fn check_path(&self, path: &str, write: bool) -> Result<PathBuf, CommandError> {
         let p = PathBuf::from(path);
         let Some(roots) = &self.file_roots else {
             return Ok(p);
         };
-        let resolved = resolve(&p, write);
+        let Ok(resolved) = resolve(&p, write) else {
+            return Err(CommandError::new(
+                ErrorCode::Forbidden,
+                format!("`{path}` goes through a symbolic link whose target does not exist"),
+            )
+            .with_hint("write to a path without the broken link"));
+        };
         if roots.iter().any(|r| resolved.starts_with(r)) {
-            return Ok(p);
+            return Ok(resolved);
         }
         Err(CommandError::new(
             ErrorCode::Forbidden,
@@ -73,34 +87,21 @@ impl Policy {
     }
 }
 
-/// Absolute, `..`-free path; symlinks resolved for the existing part.
-fn resolve(p: &Path, write: bool) -> PathBuf {
-    if let Ok(c) = p.canonicalize() {
-        return c;
-    }
-    if write && let (Some(parent), Some(name)) = (p.parent(), p.file_name()) {
-        let parent = if parent.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            parent
-        };
-        if let Ok(c) = parent.canonicalize() {
-            return c.join(name);
-        }
-    }
-    normalize(p)
-}
+/// `path` ends at, or goes through, a symlink whose target does not exist.
+#[derive(Debug)]
+struct Dangling;
 
-/// Lexical normalisation against the current directory.
-fn normalize(p: &Path) -> PathBuf {
-    if let Ok(c) = p.canonicalize() {
-        return c;
+/// Absolute, `..`-free path with the symlinks of its existing part resolved. Components that
+/// do not exist are kept by name. With `write`, a dangling symlink is an error: writing
+/// would create its target.
+fn resolve(p: &Path, write: bool) -> Result<PathBuf, Dangling> {
+    // `absolute` also applies the Windows rules for `..`, trailing dots and device names.
+    // It refuses only the empty path, which means the current directory here.
+    let abs = std::path::absolute(p)
+        .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join(p));
+    if let Ok(c) = abs.canonicalize() {
+        return Ok(c);
     }
-    let abs = if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        std::env::current_dir().unwrap_or_default().join(p)
-    };
     let mut out = PathBuf::new();
     for c in abs.components() {
         match c {
@@ -108,10 +109,19 @@ fn normalize(p: &Path) -> PathBuf {
                 out.pop();
             }
             Component::CurDir => {}
-            other => out.push(other),
+            // `C:` alone means the current directory of that drive: wait for the root.
+            Component::Prefix(_) => out.push(c),
+            other => {
+                out.push(other);
+                if let Ok(c) = out.canonicalize() {
+                    out = c;
+                } else if write && out.is_symlink() {
+                    return Err(Dangling);
+                }
+            }
         }
     }
-    out
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -136,5 +146,56 @@ mod tests {
         );
         assert!(p.check_print("print.submit").is_err());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn missing_directories_stay_below_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let p = Policy::restricted(vec![dir.path().to_path_buf()]);
+        let check = |rel: &str| p.check_path(dir.path().join(rel).to_str().unwrap(), true);
+        assert_eq!(
+            check("a/b/c.png").unwrap(),
+            root.join("a").join("b").join("c.png")
+        );
+        assert_eq!(check("a/../c.png").unwrap(), root.join("c.png"));
+        assert!(check("a/../../c.png").is_err());
+
+        // A root that does not exist yet.
+        let p = Policy::restricted(vec![dir.path().join("later")]);
+        let inside = dir.path().join("later").join("x.png");
+        assert!(p.check_path(inside.to_str().unwrap(), true).is_ok());
+        assert!(check("later/x.png").is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_do_not_lead_out_of_the_root() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("real")).unwrap();
+        symlink(outside.path(), root.join("out")).unwrap();
+        symlink(outside.path().join("new.png"), root.join("dangling")).unwrap();
+        symlink(root.join("real"), root.join("in")).unwrap();
+        let p = Policy::restricted(vec![root.clone()]);
+        let check = |rel: &str, write| p.check_path(root.join(rel).to_str().unwrap(), write);
+        for rel in [
+            "out/x.png",
+            "out/sub/dir",
+            "missing/../out/sub/dir",
+            "dangling",
+            "dangling/sub",
+        ] {
+            let e = check(rel, true).unwrap_err();
+            assert_eq!(e.code, ErrorCode::Forbidden, "{rel}");
+        }
+        assert!(check("out/sub/dir", false).is_err());
+        // A link that stays inside is followed, and the real path comes back.
+        assert_eq!(
+            check("in/sub/x.png", true).unwrap(),
+            root.join("real/sub/x.png")
+        );
     }
 }
