@@ -42,6 +42,20 @@
         "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "O Labely escaneia códigos de barras e códigos QR para as suas etiquetas. A imagem da câmera fica neste dispositivo." } },
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Labely сканирует штрихкоды и QR-коды для ваших этикеток. Изображение с камеры остаётся на этом устройстве." } }
       }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Labely verbindet sich über Ihr lokales Netzwerk mit Ihrem Etikettendrucker." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Labely connects to your label printer over your local network." } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Labely se conecta a tu impresora de etiquetas a través de la red local." } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Labely se connecte à votre imprimante d’étiquettes via votre réseau local." } },
+        "hu" : { "stringUnit" : { "state" : "translated", "value" : "A Labely a helyi hálózaton keresztül csatlakozik a címkenyomtatóhoz." } },
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Labely si connette alla tua stampante di etichette tramite la rete locale." } },
+        "nl" : { "stringUnit" : { "state" : "translated", "value" : "Labely maakt via je lokale netwerk verbinding met je labelprinter." } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Labely łączy się z drukarką etykiet przez sieć lokalną." } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "O Labely se conecta à sua impressora de etiquetas pela rede local." } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Labely подключается к вашему принтеру этикеток по локальной сети." } }
+      }
     }
   },
   "version" : "1.0"
