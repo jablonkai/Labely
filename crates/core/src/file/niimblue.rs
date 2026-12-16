@@ -656,10 +656,11 @@ impl Importer {
             let offset_ok = offset.is_empty()
                 || (offset.len() >= 3
                     && matches!(offset.as_bytes()[0], b'+' | b'-')
+                    // Before the slice: an ASCII unit puts its end on a char boundary.
+                    && offset.ends_with(['y', 'M', 'w', 'd', 'h', 'm', 's'])
                     && offset[1..offset.len() - 1]
                         .bytes()
-                        .all(|b| b.is_ascii_digit())
-                    && offset.ends_with(['y', 'M', 'w', 'd', 'h', 'm', 's']));
+                        .all(|b| b.is_ascii_digit()));
             if !offset_ok {
                 return None;
             }
@@ -850,6 +851,15 @@ mod tests {
         assert_eq!(im.bindings("{$times} {a b} {"), "{$times} {a b} {");
         assert_eq!(im.warnings.len(), 1, "{:?}", im.warnings);
         assert_eq!(im.bindings("{x+1d}"), "{x+1d}");
+    }
+
+    #[test]
+    fn non_ascii_bindings_stay_as_text() {
+        let mut im = importer();
+        for s in ["{dt+é}", "{dt-é}", "{dt+1é}", "{dt+éd}", "{dt+日}", "{dté}"] {
+            assert_eq!(im.bindings(s), s);
+        }
+        assert_eq!(im.bindings("{dt+1d|[é]YY é}"), "{{now+1d:é%y é}}");
     }
 
     #[test]
