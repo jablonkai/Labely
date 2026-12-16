@@ -627,10 +627,11 @@ public final class AppState {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) }
     }
 
+    /// The time, and a random suffix as two labels can be made in the same millisecond (#259).
     private static func stamp() -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyyMMdd-HHmmss-SSS"
-        return f.string(from: Date())
+        return "\(f.string(from: Date()))-\(UUID().uuidString.prefix(8).lowercased())"
     }
 }
