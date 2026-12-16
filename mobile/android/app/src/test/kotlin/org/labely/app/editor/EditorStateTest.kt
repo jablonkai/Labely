@@ -15,6 +15,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -41,6 +42,28 @@ class EditorStateTest {
     private val app get() = (context as LabelyApplication).state
 
     private val csv = "Name;Price;EAN\nApple;649;5998001234561\nPear;899;5998001234562\nBanana;749;5998001234563\n"
+
+    // ---- saving ----
+
+    @Test
+    fun rapidFirstEditsSaveOneFile() {
+        val before = labelFiles()
+        val ed = editor()
+        assertNull(ed.doc!!.path)
+        onMain { listOf(ed.addText("a"), ed.addText("b"), ed.addText("c")).joinAll() }
+        assertEquals(3, ed.doc!!.elements.size)
+        assertTrue(ed.saved)
+        val path = ed.doc!!.path!!
+        assertEquals(setOf(path), labelFiles() - before)
+        assertEquals(listOf(path), app.recents.map { it.path }.filter { it !in before })
+    }
+
+    @Test
+    fun newLabelPathsNeverRepeat() {
+        assertEquals(2000, List(2000) { app.newDocPath() }.toSet().size)
+    }
+
+    private fun labelFiles() = app.labelsDir.listFiles().orEmpty().map { it.path }.filter { it.endsWith(".labely") }.toSet()
 
     // ---- data merge ----
 

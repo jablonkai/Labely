@@ -106,6 +106,23 @@ struct StateTests {
         #expect(app.message == nil)
     }
 
+    @Test func rapidFirstEditsSaveOneFile() async throws {
+        await app.newLabel(widthMm: 50, heightMm: 30).value
+        let ed = try #require(app.editor)
+        #expect(ed.doc?.path == nil)
+        let edits = ["a", "b", "c"].map { ed.addText($0) }
+        for edit in edits { await edit.value }
+        #expect(ed.doc?.elements.count == 3 && ed.saved)
+        let path = try #require(ed.doc?.path)
+        let files = try FileManager.default.contentsOfDirectory(atPath: app.labelsDir.path).filter { $0.hasSuffix(".labely") }
+        #expect(files == [URL(fileURLWithPath: path).lastPathComponent])
+        #expect(app.recents.map(\.path) == [path])
+    }
+
+    @Test func newLabelPathsNeverRepeat() {
+        #expect(Set((0..<2000).map { _ in app.newDocURL() }).count == 2000)
+    }
+
     @Test func editsSaveAsTheyHappen() async throws {
         await app.newLabel(widthMm: 50, heightMm: 30).value
         let ed = try #require(app.editor)

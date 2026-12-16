@@ -118,6 +118,9 @@ class EditorState(val app: AppState, val docId: String) {
     /** False while an edit is not yet on disk. Edits are saved as they happen. */
     var saved by mutableStateOf(true)
         private set
+
+    /** The file a new document saves to, picked once so that overlapping edits share it (#259). */
+    private var newPath: String? = null
     private var printJob: Job? = null
 
     /** The data source, the rows read so far (paged) and the record the canvas shows (1-based). */
@@ -864,9 +867,10 @@ class EditorState(val app: AppState, val docId: String) {
     /** Save to the document's own path, or a new file in app storage. */
     suspend fun save() {
         val d = doc ?: return
-        val path = d.path ?: app.newDocPath()
+        val path = d.path ?: newPath ?: app.newDocPath().also { newPath = it }
         engine.call("doc.save", "doc_id" to docId, "path" to path)
-        if (d.path == null) doc = d.copy(path = path)
+        // Another edit may have read the document back meanwhile: only add the path to it.
+        doc?.let { if (it.path == null) doc = it.copy(path = path) }
         saved = true
         app.remember(Recent(path, d.name, d.label.widthMm, d.label.heightMm), preview)
     }

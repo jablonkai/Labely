@@ -100,6 +100,8 @@ public final class EditorState: Identifiable {
     /// False while an edit is not yet on disk. Edits are saved as they happen.
     public internal(set) var saved = true
 
+    /// The file a new document saves to, picked once so that overlapping edits share it (#259).
+    @ObservationIgnored private var newPath: String?
     @ObservationIgnored private var printTask: Task<Void, Never>?
 
     var engine: Engine { app.engine }
@@ -303,13 +305,12 @@ public final class EditorState: Identifiable {
 
     /// Save to the document's own path, or a new file in app storage.
     func save() async throws {
-        guard var d = doc else { return }
-        let path = d.path ?? app.newDocURL().path
+        guard let d = doc else { return }
+        let path = d.path ?? newPath ?? app.newDocURL().path
+        if d.path == nil { newPath = path }
         try await engine.call("doc.save", ["doc_id": JSON(docId), "path": JSON(path)])
-        if d.path == nil {
-            d.path = path
-            doc = d
-        }
+        // Another edit may have read the document back meanwhile: only add the path to it.
+        if doc?.path == nil { doc?.path = path }
         saved = true
         app.remember(Recent(path: path, name: d.name, widthMm: d.label.widthMm, heightMm: d.label.heightMm), preview: preview)
     }

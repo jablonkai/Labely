@@ -1034,6 +1034,8 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         private const val MAX_LABEL_THUMBS = 64
         private const val MAX_KNOWN = 8
 
-        private fun stamp(): String = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"))
+        /** The time, and a random suffix as two labels can be made in the same millisecond (#259). */
+        private fun stamp(): String =
+            LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")) + "-" + UUID.randomUUID().toString().take(8)
     }
 }
