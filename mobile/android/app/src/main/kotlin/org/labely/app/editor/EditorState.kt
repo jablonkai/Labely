@@ -835,14 +835,20 @@ class EditorState(val app: AppState, val docId: String) {
     /** Use a paper of the library for this label (`paper.apply`). */
     fun applyPaper(id: String) = exec("paper.apply", "id" to id)
 
+    /** The barcode of the roll that automatic paper has dealt with, so it happens once per roll (#260). */
+    private var autoAppliedBarcode: String? = null
+
     /**
      * Read the loaded roll and compare it with this label. With "use the detected paper
-     * automatically" on, a recognised roll of another size becomes the label's paper.
+     * automatically" on, a recognised roll of another size becomes the label's paper. Each roll
+     * is considered once, also when it already fits, so a size the user picks later stays.
      */
     fun detectPaper() = app.scope.launch {
         val d = app.detectPaper(docId) ?: return@launch
         val paper = d.paper
-        if (app.autoApplyPaper && paper != null && d.matchesLabel == false) {
+        if (!app.autoApplyPaper || paper == null || d.matchesLabel == null || d.barcode == autoAppliedBarcode) return@launch
+        autoAppliedBarcode = d.barcode
+        if (!d.matchesLabel) {
             applyPaper(paper.id).join()
             app.detectPaper(docId)
         }
