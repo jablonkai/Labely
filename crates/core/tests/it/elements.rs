@@ -593,3 +593,178 @@ fn duplicates_out_of_range_are_refused() {
     ok(&mut s, "doc.save", json!({"path": path}));
     ok(&mut s, "doc.open", json!({"path": path}));
 }
+
+fn far_rect(s: &mut labely_core::Session, x: f64, y: f64) -> u64 {
+    ok(
+        s,
+        "element.add_rect",
+        json!({"x_mm": x, "y_mm": y, "width_mm": 5, "height_mm": 5}),
+    )["id"]
+        .as_u64()
+        .unwrap()
+}
+
+/// Save the active document and open the file again.
+fn reopen(s: &mut labely_core::Session) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.labely");
+    let path = path.to_str().unwrap();
+    ok(s, "doc.save", json!({"path": path}));
+    ok(s, "doc.open", json!({"path": path}));
+}
+
+/// Issue #340: the command is refused, changes nothing, and the file still opens.
+fn refused(s: &mut labely_core::Session, id: &str, params: serde_json::Value, element: u64) {
+    let before = s.doc(None).unwrap().clone();
+    let journal = s.journal().len();
+    let e = err(s, id, params);
+    assert_eq!(e.code, ErrorCode::BadParams, "{id}");
+    let named = format!("element {element}");
+    assert!(e.message.contains(&named), "{id}: {}", e.message);
+    assert_eq!(*s.doc(None).unwrap(), before, "{id}");
+    assert_eq!(s.journal().len(), journal, "{id}");
+    reopen(s);
+}
+
+#[test]
+fn rotating_the_label_past_the_range_is_refused() {
+    // Turning clockwise maps y to 30 - y - 5, anticlockwise x to 40 - x - 5.
+    for (x, y, bad, good) in [(1.0, -9_990.0, "cw", "ccw"), (-9_990.0, 1.0, "ccw", "cw")] {
+        let mut s = session_with_doc();
+        let id = far_rect(&mut s, x, y);
+        refused(&mut s, "doc.rotate_label", json!({"direction": bad}), id);
+        ok(&mut s, "doc.rotate_label", json!({"direction": good}));
+        reopen(&mut s);
+    }
+}
+
+#[test]
+fn mirror_copies_past_the_range_are_refused() {
+    for (axis, far, label) in [
+        ("horizontal", (-9_990.0, 1.0), "width_mm"),
+        ("vertical", (1.0, -9_990.0), "height_mm"),
+    ] {
+        let (x, y) = far;
+        let mut s = session_with_doc();
+        let id = far_rect(&mut s, x, y);
+        let mirror = json!({"id": id, "axis": axis});
+        refused(&mut s, "element.mirror", mirror.clone(), id + 1);
+
+        ok(
+            &mut s,
+            "element.move",
+            json!({"id": id, "x_mm": 1, "y_mm": 1}),
+        );
+        let copy = ok(&mut s, "element.mirror", mirror)["id"].as_u64().unwrap();
+        for (cmd, params) in [
+            ("element.move", json!({"id": id, "x_mm": x, "y_mm": y})),
+            (
+                "element.set_props",
+                json!({"id": id, "props": {"x_mm": x, "y_mm": y}}),
+            ),
+            (
+                "command.batch",
+                json!({"steps": [
+                    {"id": "element.move", "params": {"id": id, "x_mm": x, "y_mm": y}},
+                ]}),
+            ),
+        ] {
+            refused(&mut s, cmd, params, copy);
+        }
+
+        // A larger label pushes the copy of an element left of or above it outwards.
+        let (near_x, near_y) = (x / 2.0, y / 2.0);
+        ok(
+            &mut s,
+            "element.move",
+            json!({"id": id, "x_mm": near_x, "y_mm": near_y}),
+        );
+        refused(&mut s, "doc.set_label", json!({label: 9_000}), copy);
+
+        // Unlinked, the copy stays where it is.
+        ok(
+            &mut s,
+            "element.set_props",
+            json!({"id": copy, "props": {"mirror": null}}),
+        );
+        ok(&mut s, "doc.set_label", json!({label: 9_000}));
+        reopen(&mut s);
+    }
+}
+
+#[test]
+fn pasted_mirror_copies_past_the_range_are_refused() {
+    let mut s = session_with_doc();
+    let id = far_rect(&mut s, 1.0, 1.0);
+    ok(&mut s, "element.mirror", json!({"id": id}));
+    let mut elements = serde_json::to_value(&s.doc(None).unwrap().pages[0].elements).unwrap();
+    elements[0]["x_mm"] = json!(-9_990);
+    refused(
+        &mut s,
+        "element.paste",
+        json!({"elements": elements}),
+        id + 3,
+    );
+}
+
+/// A document that is out of range already can still be edited and repaired.
+#[test]
+fn out_of_range_documents_can_be_repaired() {
+    let mut s = session_with_doc();
+    let far = far_rect(&mut s, 1.0, 1.0);
+    let other = far_rect(&mut s, 2.0, 2.0);
+    let copy = ok(&mut s, "element.mirror", json!({"id": far}))["id"]
+        .as_u64()
+        .unwrap();
+    ok(&mut s, "element.lock", json!({"ids": [far]}));
+    let mut doc = s.doc(None).unwrap().clone();
+    for e in &mut doc.pages[0].elements {
+        if e.id.0 == far {
+            e.x_mm = 20_000.0;
+        } else if e.id.0 == copy {
+            e.x_mm = -19_965.0;
+        }
+    }
+    s.adopt_unsaved(doc, None);
+
+    ok(
+        &mut s,
+        "element.move",
+        json!({"id": other, "x_mm": 3, "y_mm": 3}),
+    );
+    ok(&mut s, "doc.set_label", json!({"width_mm": 50}));
+    ok(&mut s, "doc.rotate_label", json!({}));
+    ok(&mut s, "history.undo", json!({}));
+    ok(
+        &mut s,
+        "element.lock",
+        json!({"ids": [far], "locked": false}),
+    );
+    ok(
+        &mut s,
+        "element.move",
+        json!({"id": far, "x_mm": 1, "y_mm": 1}),
+    );
+    // Undo may go back to the broken state, and redo to the repaired one.
+    ok(&mut s, "history.undo", json!({}));
+    ok(&mut s, "history.redo", json!({}));
+    reopen(&mut s);
+}
+
+/// A drag is a run of coalesced moves: the ones past the limit are skipped, the rest go on
+/// in the same undo step.
+#[test]
+fn a_drag_past_the_range_stops_at_the_last_valid_position() {
+    let mut s = session_with_doc();
+    let id = far_rect(&mut s, 1.0, 1.0);
+    ok(&mut s, "element.mirror", json!({"id": id}));
+    let drag = |x: f64| json!({"id": id, "x_mm": x, "y_mm": 1, "coalesce": "drag"});
+    let x = |s: &labely_core::Session| s.doc(None).unwrap().elements().next().unwrap().x_mm;
+    ok(&mut s, "element.move", drag(-9_000.0));
+    err(&mut s, "element.move", drag(-9_990.0));
+    assert_eq!(x(&s), -9_000.0);
+    ok(&mut s, "element.move", drag(-8_000.0));
+    assert_eq!(x(&s), -8_000.0);
+    ok(&mut s, "history.undo", json!({}));
+    assert_eq!(x(&s), 1.0);
+}
