@@ -61,6 +61,15 @@ enum PickedFile {
         return bytes
     }
 
+    /// Remove the copy of a file that iOS put into the app's `Inbox` to hand it over; a file
+    /// anywhere else is not the app's to remove.
+    static func discardInboxCopy(_ url: URL, home: URL = URL(fileURLWithPath: NSHomeDirectory())) {
+        let file = url.resolvingSymlinksInPath()
+        guard file.path.hasPrefix(home.resolvingSymlinksInPath().path + "/"),
+              file.deletingLastPathComponent().lastPathComponent.hasSuffix("Inbox") else { return }
+        try? FileManager.default.removeItem(at: file)
+    }
+
     private static func copyNow(_ url: URL, to target: URL) throws {
         try Data().write(to: target, options: .withoutOverwriting)
         do {

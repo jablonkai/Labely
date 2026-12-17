@@ -45,9 +45,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import org.labely.app.AppState
 import org.labely.app.PRESET_SIZES
 import org.labely.app.R
 import org.labely.app.engine.Detected
+import org.labely.app.engine.Label
+import org.labely.app.engine.Paper
 import org.labely.app.ui.Chip
 import org.labely.app.ui.LengthField
 import org.labely.app.ui.SearchField
@@ -174,23 +177,33 @@ fun LayersSheet(ed: EditorState, onDismiss: () -> Unit) {
 }
 
 /**
- * M11 · Új címke: size presets, custom size, paper type and orientation. Used for a new label
- * and, with another title, for changing the open one.
+ * M11 · Új címke: size presets, custom size, paper type and orientation, the roll in the
+ * printer ("Use this size") and the paper library. A chosen paper also sets the corner radius,
+ * until another size is set by hand.
  */
 @Composable
 fun LabelSheet(
+    app: AppState,
     title: String,
     confirm: String,
     initial: Triple<Double, Double, String>,
     onDismiss: () -> Unit,
-    /** Reads the roll in the connected printer; null when no printer is connected. */
-    detect: (suspend () -> Detected?)? = null,
-    onConfirm: (Double, Double, String) -> Unit,
+    /** Width, height, media and corner radius. */
+    onConfirm: (Double, Double, String, Double) -> Unit,
 ) {
     var w by remember { mutableDoubleStateOf(initial.first) }
     var h by remember { mutableDoubleStateOf(initial.second) }
     var media by remember { mutableStateOf(initial.third) }
     var mediaMenu by remember { mutableStateOf(false) }
+    var papers by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<Paper?>(null) }
+    val radius = picked?.takeIf { it.widthMm == w && it.heightMm == h }?.cornerRadiusMm ?: 0.0
+    fun use(p: Paper) {
+        picked = p
+        w = p.widthMm
+        h = p.heightMm
+        media = p.media
+    }
     Sheet(title, onDismiss) {
         Box(Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(16.dp)).background(Palette.canvas), contentAlignment = Alignment.Center) {
             val scale = minOf(200.0 / w, 100.0 / h)
@@ -202,7 +215,7 @@ fun LabelSheet(
                 }
             }
         }
-        if (detect != null) {
+        if (app.printer != null) {
             // "Read the loaded paper" and "Use this size", as in the studio's New label dialog.
             val scope = rememberCoroutineScope()
             var reading by remember { mutableStateOf(false) }
@@ -213,7 +226,7 @@ fun LabelSheet(
                 {
                     reading = true
                     scope.launch {
-                        found = detect()
+                        found = app.detectPaper()
                         read = true
                         reading = false
                     }
@@ -230,11 +243,7 @@ fun LabelSheet(
                         Text(
                             stringResource(R.string.paper_use_size),
                             style = Type.bodyStrong.copy(color = Palette.primary),
-                            modifier = Modifier.clickable {
-                                w = paper.widthMm
-                                h = paper.heightMm
-                                media = paper.media
-                            },
+                            modifier = Modifier.clickable { use(paper) },
                         )
                     }
                 }
@@ -282,11 +291,17 @@ fun LabelSheet(
                 ) { i -> if ((i == 0) != (w >= h)) { val t = w; w = h; h = t } }
             }
         }
+        Group {
+            ListRow(stringResource(R.string.paper_library), stringResource(R.string.paper_library_sub), onClick = { papers = true }, leading = { IconTile(Ic.Label) }) {
+                LIcon(Ic.ChevRight, Palette.muted, 18.dp)
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SecondaryButton(stringResource(R.string.cancel), onDismiss, Modifier.weight(1f).height(52.dp))
-            PrimaryButton(confirm, { onConfirm(w, h, media) }, Modifier.weight(1f))
+            PrimaryButton(confirm, { onConfirm(w, h, media, radius) }, Modifier.weight(1f))
         }
     }
+    if (papers) PaperSheet(app, Label(w, h, media, app.modelId, null, radius), ::use) { papers = false }
 }
 
 /**

@@ -3,6 +3,8 @@ package org.labely.app
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import java.time.Duration
@@ -24,6 +26,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 /** A print job keeps the phone awake and ends with the right state (#74), on the simulator. */
 @RunWith(RobolectricTestRunner::class)
@@ -38,11 +41,11 @@ class PrintServiceTest {
     fun onlyAJobThatCanPrintKeepsThePhoneAwake() {
         assertNull(PrintActivity.of(emptyList(), paused = false))
         assertNull(PrintActivity.of(listOf(job("done", 5), job("failed", 2), job("cancelled")), paused = false))
-        assertEquals(PrintActivity(0, 5), PrintActivity.of(listOf(job("done", 5), job("queued")), paused = false))
+        assertEquals(PrintActivity(0, 5, SIM_ADDRESS), PrintActivity.of(listOf(job("done", 5), job("queued")), paused = false))
         // The job being printed is the one shown, not the ones waiting behind it.
-        assertEquals(PrintActivity(3, 5), PrintActivity.of(listOf(job("queued", total = 9), job("printing", 3)), paused = false))
+        assertEquals(PrintActivity(3, 5, SIM_ADDRESS), PrintActivity.of(listOf(job("queued", total = 9), job("printing", 3)), paused = false))
         // A paused queue finishes the running job and starts no new one.
-        assertEquals(PrintActivity(3, 5), PrintActivity.of(listOf(job("printing", 3), job("queued")), paused = true))
+        assertEquals(PrintActivity(3, 5, SIM_ADDRESS), PrintActivity.of(listOf(job("printing", 3), job("queued")), paused = true))
         assertNull(PrintActivity.of(listOf(job("queued")), paused = true))
     }
 
@@ -66,15 +69,37 @@ class PrintServiceTest {
     }
 
     @Test
-    fun theServiceStartsOnlyWithABluetoothPermission() {
-        // Android 14+ refuses a connectedDevice service without one; the job prints as before.
-        assertFalse(PrintService.allowed(context))
-        assertFalse(PrintService.start(context))
+    fun aBluetoothJobStartsTheServiceOnlyWithABluetoothPermission() {
+        val address = "ble:AA:BB:CC:DD:EE:FF"
+        assertFalse(PrintService.allowed(context, address))
+        assertFalse(PrintService.start(context, address))
+        assertFalse(PrintService.allowed(context, SIM_ADDRESS))
         assertFalse(startedServices().contains(PrintService::class.java.name))
 
         shadowOf(context as Application).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT)
-        assertTrue(PrintService.start(context))
+        assertTrue(PrintService.start(context, address))
         assertTrue(startedServices().contains(PrintService::class.java.name))
+    }
+
+    /** Issue #288: a network printer needs no Bluetooth permission, only Android 17's for the local network. */
+    @Test
+    fun aNetworkJobStartsTheServiceWithoutBluetooth() {
+        val address = "tcp:192.168.1.50"
+        // What lets Android 14+ start a connectedDevice service without Bluetooth.
+        val declared = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
+        assertTrue(Manifest.permission.CHANGE_NETWORK_STATE in declared)
+        assertTrue(PrintService.start(context, address))
+        assertTrue(startedServices().contains(PrintService::class.java.name))
+
+        val sdk = Build.VERSION.SDK_INT
+        ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", 37)
+        try {
+            assertFalse(PrintService.start(context, address))
+            shadowOf(context as Application).grantPermissions(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            assertTrue(PrintService.allowed(context, address))
+        } finally {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
+        }
     }
 
     @Test

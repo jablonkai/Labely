@@ -526,6 +526,7 @@
     <string name="paper_auto_apply">Erkanntes Papier automatisch verwenden</string>
     <string name="paper_auto_apply_sub">Eine erkannte Rolle legt die Größe des Etiketts fest</string>
     <string name="paper_library">Papier</string>
+    <string name="paper_library_sub">Größen bekannter Etikettenrollen</string>
     <string name="paper_link">Verknüpfen</string>
     <string name="paper_link_hint">Verknüpfen Sie diese Rolle über das Menü einer Zeile mit einem Papier oder fügen Sie eigenes Papier hinzu.</string>
     <string name="paper_link_loaded">Eingelegte Rolle verknüpfen</string>

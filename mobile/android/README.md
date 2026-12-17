@@ -43,7 +43,7 @@ the user has connected to the printer in the app once.
 
 While a job prints the screen stays on, and `PrintService` (a `connectedDevice` foreground
 service with a wake lock) keeps the job running when the app is in the background or the phone
-is locked (ADR-0045). A Play release needs the foreground-service declaration for it.
+is locked (ADR-0045). A network printer needs no Bluetooth permission for it. A Play release needs the foreground-service declaration for it.
 
 Other apps can hand things to `MainActivity` (#225): a picture shared with `ACTION_SEND`
 (`image/*`) starts a new label of the default size with the picture on it, and a `.labely` file

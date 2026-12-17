@@ -20,9 +20,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.labely.app.engine.JobInfo
+import org.labely.app.net.localNetworkProblem
 
-/** The print the queue is working on: labels done and labels in all (0 when not known yet). */
-data class PrintActivity(val done: Int, val total: Int) {
+/** The print the queue is working on: labels done, labels in all (0 when not known yet) and the printer's address. */
+data class PrintActivity(val done: Int, val total: Int, val address: String) {
     companion object {
         /**
          * What [jobs] keep the phone awake for, or null when nothing prints: the job being
@@ -33,7 +34,7 @@ data class PrintActivity(val done: Int, val total: Int) {
             val job = jobs.firstOrNull { it.state == "printing" }
                 ?: jobs.firstOrNull { it.state == "queued" && !paused }
                 ?: return null
-            return PrintActivity(job.pagesDone, job.pagesTotal)
+            return PrintActivity(job.pagesDone, job.pagesTotal, job.address)
         }
     }
 }
@@ -130,18 +131,23 @@ class PrintService : Service() {
         private const val WAKE_MS = 10 * 60 * 1000L
 
         /**
-         * Whether the system lets this app run a `connectedDevice` service: from Android 14 on
-         * it needs a granted Bluetooth permission. Without one (the simulator, or a network
-         * printer before any Bluetooth search) the screen staying on is the only guard.
+         * Whether a job on the printer at [address] may run in a `connectedDevice` service. From
+         * Android 14 on the system wants a permission for a device connection: a granted
+         * Bluetooth one, or `CHANGE_NETWORK_STATE`, which the manifest declares for network
+         * printers. A `tcp:` job needs only the local-network permission of Android 17; any
+         * other job needs Bluetooth, and without it the screen staying on is the only guard.
          */
-        fun allowed(context: Context): Boolean =
+        fun allowed(context: Context, address: String): Boolean =
+            if (address.startsWith("tcp:")) localNetworkProblem(context, address) == null else bluetoothAllowed(context)
+
+        private fun bluetoothAllowed(context: Context): Boolean =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
                 context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED ||
                 context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
 
-        /** Start the service for a job that began. Returns false when it may not run. */
-        fun start(context: Context): Boolean {
-            if (!allowed(context)) return false
+        /** Start the service for a job on the printer at [address]. Returns false when it may not run. */
+        fun start(context: Context, address: String): Boolean {
+            if (!allowed(context, address)) return false
             return try {
                 context.startForegroundService(Intent(context, PrintService::class.java))
                 true

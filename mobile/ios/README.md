@@ -44,6 +44,13 @@ While a job prints the screen does not lock itself, and the `bluetooth-central` 
 of `Labely/Info.plist` keeps a Bluetooth job running in the background or with the phone locked
 (`PrintAwake` in `LabelyApp.swift`, ADR-0045).
 
+Other apps can hand over files (`onOpenURL` in `LabelyApp.swift`): a `.labely` file opens as a new
+label, and a picture starts a new label of the default size with the picture on it, as on Android.
+Both are document types of `Labely/Info.plist`, so iOS should offer Labely where an app shares a
+file, such as Files or a Mail attachment; which apps do is an open hand check on a device (#288).
+An app that shares only image data needs a Share Extension, which Labely does not have: it takes
+a bundle id, an App Group and a provisioning profile of its own.
+
 The App Intents are in `Labely/Intents.swift` (ADR-0033); their logic is
 `LabelyKit/Sources/LabelyKit/Assistant.swift`. Intent strings are `intent_…` keys in
 `Localizable.xcstrings`, and the App Shortcuts phrases are in `AppShortcuts.xcstrings`. To try

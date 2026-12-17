@@ -190,14 +190,14 @@ private fun App(state: AppState) {
 
     if (newLabel) {
         LabelSheet(
+            state,
             title = stringResource(R.string.new_label),
             confirm = stringResource(R.string.create),
             initial = Triple(PRESET_SIZES[0].first, PRESET_SIZES[0].second, "gap"),
             onDismiss = { newLabel = false },
-            detect = if (state.printer != null) ({ state.detectPaper() }) else null,
-        ) { w, h, media ->
+        ) { w, h, media, radius ->
             newLabel = false
-            state.newLabel(w, h, media)
+            state.newLabel(w, h, media, radius)
         }
     }
 }
