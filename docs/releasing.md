@@ -92,6 +92,19 @@ To update an action by hand, take the SHA with the same `gh api` command and cha
 and the comment in every workflow. The actions of `release.yml` are pinned in
 `dist-workspace.toml` (`[dist.github-action-commits]`), and only by hand.
 
+## AppImage tools
+
+`cargo xtask package` downloads AppRun, linuxdeploy, the linuxdeploy AppImage plugin and the
+AppImage runtime from fixed releases and checks their SHA-256 (ADR-0038). Nothing updates these
+pins by itself. To update one, change its tag and the digests of all four architectures in
+`appimage_tools` in `xtask/src/main.rs`:
+
+- Take a versioned release, never `continuous`.
+- Compute each digest from your own download, and compare it with the one GitHub reports, if
+  there is one: `gh api repos/<owner>/<repo>/releases/tags/<tag> --jq '.assets[]|.name,.digest'`.
+- With a new cargo-packager version, check in its `src/package/appimage/` that the file names
+  are still the same. It downloads a file itself when it does not find it under its name.
+
 ## Changing the release workflow
 
 `.github/workflows/release.yml` is generated. Change `dist-workspace.toml`, take out its
