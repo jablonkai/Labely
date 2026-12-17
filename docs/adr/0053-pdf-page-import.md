@@ -102,7 +102,8 @@ Facts about `hayro`, measured in this repo:
   the CLI and the studio and has no feature of its own. Without it both commands answer
   `disabled` ("this renderer cannot read PDF files"). `cargo xtask ci` also runs clippy on
   `labely-render`, `labely-printers`, `labely-cli`, `labely-studio` and `labely-ffi` with
-  `--no-default-features`, and the render and CLI tests of that state. It is the way out if 5 MB is too much for a phone:
+  `--no-default-features`, and the render, studio, FFI and CLI import tests of that state. It
+  is the way out if 5 MB is too much for a phone:
   `cargo ndk … build -p labely-ffi --no-default-features`.
 - **Frontends.**
   - *Studio:* Insert → PDF page…, and File → Open on a `.pdf` while a label is open

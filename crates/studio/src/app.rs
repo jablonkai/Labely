@@ -313,8 +313,8 @@ pub struct UiState {
     pub gallery: crate::templates::Gallery,
     /// Print history page, loaded when it is opened.
     pub history: Option<crate::jobs::HistoryView>,
-    /// Dialog to open when the current one closes (e.g. "From a template instead").
-    pub dialog_next: Option<Dialog>,
+    /// Dialogs to open when the current one closes, one after the other.
+    pub dialog_next: VecDeque<Dialog>,
     /// Templates pane: search text and the Starter / Mine switch.
     pub template_query: String,
     pub templates_own: bool,
@@ -407,7 +407,7 @@ impl Default for UiState {
             scan_models: std::collections::BTreeMap::new(),
             gallery: crate::templates::Gallery::default(),
             history: None,
-            dialog_next: None,
+            dialog_next: VecDeque::new(),
             template_query: String::new(),
             templates_own: false,
             canvas_size: None,
@@ -787,7 +787,7 @@ impl LabelyApp {
         if self.ui.quit.is_none() {
             self.ui.quit = Some(Quit::default());
             self.ui.dialog = None;
-            self.ui.dialog_next = None;
+            self.ui.dialog_next.clear();
             self.pdf_preview = None;
         }
     }

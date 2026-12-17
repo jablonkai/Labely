@@ -75,7 +75,8 @@ impl std::fmt::Debug for Preview {
 }
 
 /// Read `path` and open the dialog on its first page for the label in front, in a later
-/// frame; a file that cannot be read is reported in the status bar.
+/// frame; a file that cannot be read is reported in the status bar. A PDF opened before this
+/// one is read or its dialog is closed has its turn first.
 pub fn open(app: &mut LabelyApp, path: &Path) {
     let Some(doc_id) = app.session.active_doc_id().map(str::to_owned) else {
         return;
@@ -83,7 +84,7 @@ pub fn open(app: &mut LabelyApp, path: &Path) {
     let path = path.display().to_string();
     let params = json!({"path": path, "max_px": 0});
     let read = move |mut s: Session| s.execute("pdf.page", params);
-    work::start(app, Kind::PdfOpen, read, move |app, _, env| {
+    work::queue(app, Kind::PdfOpen, read, move |app, _, env| {
         crate::devices::report(app, &env);
         let Some(r) = env.result.filter(|_| env.ok && app.ui.quit.is_none()) else {
             return;
@@ -111,7 +112,7 @@ pub fn open(app: &mut LabelyApp, path: &Path) {
         if app.ui.dialog.is_none() {
             app.ui.dialog = Some(dialog);
         } else {
-            app.ui.dialog_next = Some(dialog);
+            app.ui.dialog_next.push_back(dialog);
         }
     });
 }
@@ -208,7 +209,7 @@ fn start_import(app: &mut LabelyApp, f: &mut PdfForm) {
             }
             app.select(&env.created);
             app.pdf_preview = None;
-            app.ui.dialog = app.ui.dialog_next.take();
+            app.ui.dialog = app.ui.dialog_next.pop_front();
         },
     );
 }

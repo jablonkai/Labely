@@ -615,7 +615,8 @@ pub fn image_png(image: &egui::ColorImage) -> Result<Vec<u8>, png::EncodingError
 /// Insert → Image…. The engine bounds the size and reports an image that is too large.
 ///
 /// A screenshot takes long to encode, so that runs off the UI thread; the image then goes to
-/// the label it was pasted on, also when another one is in front by then.
+/// the label it was pasted on, also when another one is in front by then. Images pasted
+/// meanwhile follow in their order.
 pub fn paste_image(app: &mut LabelyApp, image: Arc<egui::ColorImage>) {
     use base64::Engine as _;
     let Some(doc_id) = app.session.active_doc_id().map(str::to_owned) else {
@@ -626,7 +627,7 @@ pub fn paste_image(app: &mut LabelyApp, image: Arc<egui::ColorImage>) {
     };
     let encode =
         move |_| image_png(&image).map(|png| base64::engine::general_purpose::STANDARD.encode(png));
-    work::start(app, Kind::PasteImage, encode, move |app, _, data| {
+    work::queue(app, Kind::PasteImage, encode, move |app, _, data| {
         let data = match data {
             Ok(data) => data,
             Err(e) => return app.set_status(e.to_string(), true),

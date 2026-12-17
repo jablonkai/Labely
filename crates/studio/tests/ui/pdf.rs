@@ -181,3 +181,33 @@ fn a_pdf_import_fits_the_label_as_it_is_or_adds_nothing() {
     let image = doc.elements().next().expect("the page");
     assert!((image.width_mm - 30.0).abs() < 0.05, "{}", image.width_mm);
 }
+
+/// Issue #280: PDFs opened while the first one is still being read are offered one after the
+/// other, in their order.
+#[test]
+fn pdfs_opened_in_a_row_are_offered_in_turn() {
+    use labely_studio::app::Dialog;
+    let dir = tempfile::tempdir().unwrap();
+    let files = ["a.pdf", "b.pdf", "c.pdf"].map(|name| dir.path().join(name));
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 15}));
+    for file in &files {
+        assert!(app.run("export.pdf", json!({"path": file})).ok);
+    }
+    for file in &files {
+        labely_studio::menu::open_document(&mut app, file);
+    }
+    wait_work(&mut app);
+    let mut h = harness(app);
+    for file in &files {
+        settle_work(&mut h);
+        h.run();
+        match &h.state().ui.dialog {
+            Some(Dialog::PdfImport(f)) => assert_eq!(f.path, file.display().to_string()),
+            other => panic!("no import dialog for {}: {other:?}", file.display()),
+        }
+        h.get_all_by_label("Cancel").last().unwrap().click();
+        h.step();
+    }
+    assert_eq!(h.state().ui.dialog, None);
+}
