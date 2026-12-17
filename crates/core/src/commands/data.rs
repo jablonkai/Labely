@@ -11,6 +11,7 @@ use crate::command::{Command, CommandError, CommandMeta, Ctx, element_mut};
 use crate::document::{
     DataSource, Document, ElementId, ElementKind, SerialKind, SerialRestart, SerialSpec,
 };
+use crate::workbook::read_workbook;
 
 /// Most records a data source may hold.
 pub const MAX_ROWS: usize = 10_000;
@@ -318,63 +319,6 @@ impl Command for AttachCsv {
     }
 }
 
-/// Spreadsheet cell as display text. Whole floats print without a fraction; dates as ISO.
-fn cell_text(c: &calamine::Data) -> String {
-    use calamine::Data;
-    match c {
-        Data::Float(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{}", *f as i64),
-        Data::DateTime(d) if d.is_datetime() => {
-            let (y, mo, da, h, mi, s, _) = d.to_ymd_hms_milli();
-            if (h, mi, s) == (0, 0, 0) {
-                format!("{y:04}-{mo:02}-{da:02}")
-            } else if s == 0 {
-                format!("{y:04}-{mo:02}-{da:02} {h:02}:{mi:02}")
-            } else {
-                format!("{y:04}-{mo:02}-{da:02} {h:02}:{mi:02}:{s:02}")
-            }
-        }
-        other => other.to_string(),
-    }
-}
-
-/// Raw rows of one sheet, its name, and every sheet name.
-pub type Workbook = (Vec<Vec<String>>, String, Vec<String>);
-
-/// Read one sheet of a workbook (xlsx, xlsm, xls, ods) into raw rows. Blank rows are skipped,
-/// so they do not count towards the row cap; reading stops once the cap is exceeded.
-pub fn read_workbook(bytes: Vec<u8>, sheet: Option<&str>) -> Result<Workbook, CommandError> {
-    use calamine::Reader;
-    let mut wb =
-        calamine::open_workbook_auto_from_rs(std::io::Cursor::new(bytes)).map_err(|e| {
-            CommandError::bad_params(format!("not a readable spreadsheet: {e}"))
-                .with_param("path")
-                .with_hint("use .xlsx, .xls or .ods, or export the sheet as CSV")
-        })?;
-    let sheets = wb.sheet_names();
-    let name = match sheet {
-        Some(s) if sheets.iter().any(|n| n == s) => s.to_owned(),
-        Some(s) => {
-            return Err(CommandError::not_found(format!("no sheet named `{s}`"))
-                .with_param("sheet")
-                .with_accepted(sheets.clone()));
-        }
-        None => sheets
-            .first()
-            .cloned()
-            .ok_or_else(|| CommandError::bad_params("the workbook has no sheets"))?,
-    };
-    let range = wb.worksheet_range(&name).map_err(|e| {
-        CommandError::bad_params(format!("cannot read sheet `{name}`: {e}")).with_param("sheet")
-    })?;
-    let rows = range
-        .rows()
-        .map(|r| r.iter().map(cell_text).collect::<Vec<String>>())
-        .filter(|r| !is_blank(r))
-        .take(MAX_RAW_ROWS)
-        .collect();
-    Ok((rows, name, sheets))
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttachXlsxParams {
@@ -410,7 +354,7 @@ impl Command for AttachXlsx {
 
     fn run(ctx: &mut Ctx<'_>, p: AttachXlsxParams) -> Result<DataSummary, CommandError> {
         let bytes = read_file(ctx, &p.path)?;
-        let (raw, sheet, sheets) = read_workbook(bytes, p.sheet.as_deref())?;
+        let (raw, sheet, sheets) = read_workbook(&bytes, p.sheet.as_deref(), MAX_RAW_ROWS)?;
         let (source, warnings) = build_source(raw, p.header.unwrap_or(true), file_name(&p.path))?;
         let mut out = attach(ctx, p.doc_id.as_deref(), source, warnings)?;
         out.sheet = Some(sheet);
