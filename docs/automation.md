@@ -74,7 +74,7 @@ this computer.
 
 | Field | Meaning |
 |---|---|
-| `template` | Path of the document to print. Must be below a folder agents may use (Settings → Agents, or `--agent-root`; default: `Documents/Labely`), and not hidden. Without it the document open in the studio is printed, as a queued job: see below. |
+| `template` | Path of the document to print. Must be below a folder agents may use (Settings → Agents, or `--agent-root`; default: `Documents/Labely`), and not hidden. Without it the document open in the studio is printed, by default as a queued job: see below. |
 | `data` | The records, one label each: `{"rows": [{column: value}]}`, `{"path": file}` (CSV or spreadsheet below the roots; `sheet`, `header`, `delimiter` as in `data.attach_*`) or `{"text": csv}`. Needs `template`. |
 | everything else | The `print.submit` params: `address`, `copies`, `records`, `count`, `copies_column`, `density`, `variables`, `cut`, `wait`, … See [agents/tools.md](agents/tools.md). |
 
@@ -83,8 +83,9 @@ The answer is the command envelope ([agents/usage.md](agents/usage.md#envelopes)
 `{"ok": false, "error": {"code", "message", "hint"}, "step": "<failed command>"}`.
 
 **Without `template`** the call does not wait for the printer: it answers 200 as soon as the
-job is queued, with `result.job_id` and `result.state` (`queued` or `printing`). `"wait":
-true` is refused (400) there. Ask for the outcome with
+job is queued, with `result.job_id` and `result.state` (`queued` or `printing`). With
+`"wait": true` it answers when the job has ended, as a template job does. Ask for the outcome
+of a queued job with
 
 ```sh
 curl -s http://127.0.0.1:7878/print/<job_id> -H "Authorization: Bearer $TOKEN"
@@ -96,7 +97,7 @@ not send a print again because an answer was slow or lost: look the job up first
 
 | Status | When |
 |---|---|
-| 200 | Printed; or queued, without `template` or with `"wait": false`. |
+| 200 | Printed; or queued, with `"wait": false` (the default without `template`). |
 | 400 | The body is not the JSON described above, or the request has no `Host` header or several (`bad_params`). |
 | 401 | No or wrong bearer token. |
 | 403 | Printing is not allowed, a path is outside the roots, or the `Origin` or `Host` is not local. |

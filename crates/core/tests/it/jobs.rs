@@ -367,6 +367,179 @@ fn printer_commands_do_not_hold_the_shared_session() {
     );
 }
 
+fn rect(x: u32) -> Value {
+    json!({"x_mm": x, "y_mm": 1, "width_mm": 5, "height_mm": 5})
+}
+
+fn count(s: &std::sync::Mutex<labely_core::Session>, doc: &str) -> usize {
+    let s = s.lock().unwrap();
+    s.doc(Some(doc)).map_or(0, |d| d.elements().count())
+}
+
+/// Issue #342: a non-atomic batch leaves the session free while one of its steps waits, also
+/// a step of a nested batch, and edits made meanwhile stay.
+#[test]
+fn a_batch_that_prints_does_not_hold_the_shared_session() {
+    let TestKit {
+        session, devices, ..
+    } = kit_with_label();
+    let session = std::sync::Arc::new(std::sync::Mutex::new(session));
+    let print = json!({"id": "print.submit", "params": {}});
+    let nested =
+        json!({"id": "command.batch", "params": {"atomic": false, "steps": [print.clone()]}});
+    for (i, waits) in [print, nested].into_iter().enumerate() {
+        let before = count(&session, "doc1");
+        devices.hold_prints(true);
+        let s2 = std::sync::Arc::clone(&session);
+        let steps = json!([
+            {"id": "element.add_rect", "params": rect(10)},
+            waits,
+            {"id": "element.move", "params": {"id": "$0.id", "x_mm": 20, "y_mm": 2}},
+            {"id": "element.move", "params": {"id": 999, "x_mm": 1, "y_mm": 1}},
+            {"id": "element.add_rect", "params": rect(1)},
+        ]);
+        let batch = std::thread::spawn(move || {
+            shared(
+                &s2,
+                "command.batch",
+                json!({"atomic": false, "steps": steps}),
+            )
+        });
+        assert!(devices.wait_held(), "the print reached the printer");
+        assert!(session.try_lock().is_ok(), "the session is unlocked");
+        assert_eq!(count(&session, "doc1"), before + 1, "step 0 is applied");
+        let user = shared(&session, "element.add_rect", rect(15));
+        assert!(user.ok, "{:?}", user.error);
+        devices.hold_prints(false);
+
+        let env = batch.join().unwrap();
+        assert!(env.ok, "{:?}", env.error);
+        let r = env.result.unwrap();
+        assert_eq!((&r["completed"], &r["failed"]), (&json!(3), &json!(1)));
+        assert_eq!(r["results"].as_array().unwrap().len(), 4, "it stopped: {r}");
+        assert_eq!(r["results"][3]["error"]["code"], "not_found");
+        assert_eq!(env.created.len(), 1);
+        assert!(!env.created.contains(&user.created[0]));
+        assert_eq!(env.warnings.len(), 1, "{:?}", env.warnings);
+        assert_eq!(count(&session, "doc1"), before + 2);
+        assert_eq!(devices.prints().len(), i + 1, "printed once");
+    }
+    let s = session.lock().unwrap();
+    assert_eq!(s.undo_label(None), Some("element.move"));
+}
+
+/// The batch is refused as a whole, before any step, as in a session of its own.
+#[test]
+fn a_bad_batch_with_a_waiting_step_runs_nothing() {
+    let TestKit {
+        session, devices, ..
+    } = kit_with_label();
+    let session = std::sync::Mutex::new(session);
+    for atomic in [true, false] {
+        let env = shared(
+            &session,
+            "command.batch",
+            json!({"atomic": atomic, "steps": [
+                {"id": "print.submit", "params": {}},
+                {"id": "paper.detect", "params": {}},
+                {"id": "no.such", "params": {}}
+            ]}),
+        );
+        assert!(!env.ok);
+    }
+    let mut steps = json!([{"id": "print.submit", "params": {}}]);
+    for _ in 0..4 {
+        steps = json!([{"id": "command.batch", "params": {"atomic": false, "steps": steps}}]);
+    }
+    let deep = json!({"atomic": false, "steps": steps});
+    let env = shared(&session, "command.batch", deep);
+    assert!(
+        env.warnings.iter().any(|w| w.contains("nested too deeply")),
+        "{env:?}"
+    );
+    assert!(devices.prints().is_empty());
+}
+
+/// Issue #342: an atomic batch that asks the printer leaves the session free, and applies as
+/// one step or, when its document changed meanwhile, not at all.
+#[test]
+fn an_atomic_batch_that_asks_the_printer_applies_whole_or_not_at_all() {
+    let TestKit {
+        session, devices, ..
+    } = kit_with_label();
+    let session = std::sync::Arc::new(std::sync::Mutex::new(session));
+    let size = json!({"width_mm": 30, "height_mm": 15});
+    assert!(shared(&session, "doc.new", size.clone()).ok);
+    assert!(shared(&session, "doc.activate", json!({"doc_id": "doc1"})).ok);
+    // Run the batch, and `user` commands while it waits for the printer.
+    let run = |steps: Value, user: &[(&str, Value)]| {
+        devices.hold_io(true);
+        let s2 = std::sync::Arc::clone(&session);
+        let batch =
+            std::thread::spawn(move || shared(&s2, "command.batch", json!({"steps": steps})));
+        assert!(devices.wait_held(), "the batch reached the printer");
+        assert!(session.try_lock().is_ok(), "the session is unlocked");
+        for (id, params) in user {
+            let env = shared(&session, id, params.clone());
+            assert!(env.ok, "{id}: {:?}", env.error);
+        }
+        devices.hold_io(false);
+        batch.join().unwrap()
+    };
+    let edit = json!([
+        {"id": "element.add_rect", "params": rect(10)},
+        {"id": "paper.detect", "params": {}},
+        {"id": "element.move", "params": {"id": "$0.id", "x_mm": 20, "y_mm": 2}},
+    ]);
+
+    // The user edits the same label: their edit stays, the batch did nothing.
+    let env = run(edit.clone(), &[("element.add_rect", rect(15))]);
+    let e = env.error.expect("a conflict");
+    assert_eq!(e.code, ErrorCode::Cancelled);
+    assert!(e.message.ends_with("nothing was changed") && e.hint.is_some());
+    assert_eq!(count(&session, "doc1"), 2);
+    let journal = session.lock().unwrap().journal().len();
+
+    // An edit of another label is no conflict, and the user keeps looking at it.
+    assert!(shared(&session, "history.undo", json!({})).ok);
+    let other = json!({"doc_id": "doc2", "x_mm": 1, "y_mm": 1, "width_mm": 5, "height_mm": 5});
+    let env = run(
+        edit.clone(),
+        &[
+            ("element.add_rect", other),
+            ("doc.activate", json!({"doc_id": "doc2"})),
+        ],
+    );
+    assert!(env.ok, "{:?}", env.error);
+    assert_eq!((count(&session, "doc1"), count(&session, "doc2")), (2, 1));
+    {
+        let s = session.lock().unwrap();
+        assert_eq!(s.active_doc_id(), Some("doc2"));
+        assert_eq!(s.undo_label(Some("doc1")), Some("command.batch"));
+        assert!(!s.can_redo(Some("doc1")));
+        assert!(s.journal().len() > journal);
+    }
+    let doc1 = json!({"doc_id": "doc1"});
+    assert!(shared(&session, "history.undo", doc1.clone()).ok);
+    assert_eq!(count(&session, "doc1"), 1, "one undo step");
+
+    // A label the batch opened; but not when the user opened one with the same id.
+    let open = json!([
+        {"id": "doc.new", "params": size},
+        {"id": "device.status", "params": {}},
+    ]);
+    assert!(!run(open.clone(), &[("doc.new", size.clone())]).ok);
+    assert_eq!(session.lock().unwrap().doc_ids().count(), 3);
+    let env = run(open, &[]);
+    assert!(env.ok, "{:?}", env.error);
+    assert_eq!(session.lock().unwrap().active_doc_id(), Some("doc4"));
+
+    // The user closed the label.
+    assert!(shared(&session, "doc.activate", json!({"doc_id": "doc1"})).ok);
+    assert!(!run(edit, &[("doc.close", doc1)]).ok);
+    assert_eq!(session.lock().unwrap().doc_ids().count(), 3);
+}
+
 /// Issue #92: a panic in the driver fails the job instead of killing the worker.
 #[test]
 fn a_driver_panic_fails_the_job_and_the_queue_goes_on() {

@@ -288,6 +288,66 @@ fn slow_agent_device_commands_do_not_freeze_the_window() {
     assert_eq!(env["result"]["devices"][0]["address"], "sim:found");
 }
 
+/// Issue #342: a batch with printer commands does not freeze the window either, and never
+/// overwrites what the user does meanwhile.
+#[test]
+fn agent_batches_with_printer_commands_do_not_freeze_the_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = GatedHub::new(&["sim:found"]);
+    hub.set_open(true);
+    let (mut h, info) = agent_harness(&hub, dir.path());
+    let app = h.state_mut();
+    assert!(app.run("device.connect", json!({"address": "sim:"})).ok);
+    let size = json!({"width_mm": 40, "height_mm": 25});
+    assert!(app.run("doc.new", size).ok);
+    let rect = json!({"x_mm": 1, "y_mm": 1, "width_mm": 5, "height_mm": 5});
+    let count = |app: &LabelyApp| app.session.doc(None).unwrap().elements().count();
+
+    // (step that waits, atomic, the user edits meanwhile) -> elements the batch adds
+    for (id, atomic, edits, added) in [
+        ("device.scan", false, true, 2),
+        ("device.settings", true, false, 2),
+        ("device.settings", true, true, 0),
+    ] {
+        let what = format!("{id} atomic {atomic} edits {edits}");
+        hub.set_open(false);
+        hub.open_later();
+        hub.calls.store(0, std::sync::atomic::Ordering::SeqCst);
+        let before = count(h.state());
+        let add = json!({"id": "element.add_rect", "params": rect});
+        let batch = json!({"atomic": atomic, "steps": [add, {"id": id, "params": {}}, add]});
+        let agent = agent_call(&info, "command.batch", batch);
+        frames_until(&mut h, |_| hub.called());
+        h.step();
+        assert!(!hub.is_open() && !agent.is_finished(), "{what}: it froze");
+        if edits {
+            assert!(h.state_mut().run("element.add_rect", rect.clone()).ok);
+        }
+        hub.set_open(true);
+        frames_until(&mut h, |_| agent.is_finished());
+        let env = agent.join().unwrap().unwrap();
+        assert_eq!(env["ok"], added > 0, "{what}: {env}");
+        if added == 0 {
+            assert_eq!(env["error"]["code"], "cancelled", "{what}: {env}");
+        }
+        assert_eq!(
+            count(h.state()),
+            before + added + usize::from(edits),
+            "{what}"
+        );
+    }
+    h.step();
+    assert!(
+        h.state()
+            .ui
+            .agent_log
+            .iter()
+            .any(|l| l == "✖ command.batch"),
+        "{:?}",
+        h.state().ui.agent_log
+    );
+}
+
 /// Issue #261: an agent that waits for a printer does not hold up closing the studio.
 #[test]
 fn the_studio_closes_while_an_agent_waits_for_a_printer() {

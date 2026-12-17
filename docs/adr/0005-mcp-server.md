@@ -31,7 +31,15 @@
   deferred during gestures and dialogs. Update (#261): a command that waits for a printer or
   the print queue (`CommandMeta::detached`) only starts there. It runs on the thread of the
   call, on a detached copy of the session under the agent policy of that moment, with no
-  deadline.
+  deadline. Update (#342): a `command.batch` with such steps does not hold the UI thread (or
+  the lock of `execute_shared`) either.
+  - Non-atomic: each step is a call of its own. It promised no more than that, and a step that
+    printed or connected is never run twice because of an edit elsewhere.
+  - Atomic: it runs on a detached copy, and the UI thread takes the result over in one go
+    (`Session::adopt_batch`). When the user edited or closed a document it touched, it fails
+    with `cancelled` and changes nothing. Its printer steps only read, so a repeat is safe.
+  - Refusing these steps in a batch was rejected: atomic batches use `paper.detect` and
+    `device.status` results in later steps (#172).
 
 ## Consequences
 - Update (#215): the studio's listener also serves `POST /print` behind the same guard

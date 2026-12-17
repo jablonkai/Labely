@@ -61,7 +61,7 @@ Error codes are stable:
 | `not_found` | An id or path does not exist. `accepted` lists the valid ones. |
 | `device_unavailable` | The printer is off, out of range or not connected. |
 | `device_error` | The printer reported a problem. Follow the `hint`. |
-| `cancelled` | The call was cancelled. In the studio this happens when the UI did not take the call within 30 s; a print it started may take longer. A cancelled print job also reports it. |
+| `cancelled` | The call was cancelled. In the studio this happens when the UI did not take the call within 30 s; a print it started may take longer. An atomic batch that asked a printer also reports it when the user changed its document meanwhile; nothing was changed, so repeat it. A cancelled print job also reports it. |
 | `forbidden` | Blocked by policy: a path outside the allowed folders, a hidden file, Labely's own data, or printing, or connecting to an address of your own, while agent printing is off. |
 | `internal` | A bug in Labely. The state is unchanged. |
 
@@ -98,7 +98,9 @@ user sees.
 - **Waiting.** Calls wait while the user is dragging or has a dialog open.
 - **Selection.** `selection.get` returns what the user selected. Use it for requests like
   "make the selected text bold".
-- **Undo.** The user can undo agent edits. A batch is one step.
+- **Printer steps in a batch.** The user can edit while they wait; see
+  [tools.md](tools.md#batches-that-wait-for-a-printer).
+- **Undo.** The user can undo agent edits. An atomic batch is one step.
 - **Restart.** `labely mcp` reads the connection file before every call. When the studio
   restarted, also on another port or with a new token, the next call goes to the new studio.
   Its first result says so, in `warnings` or in the error `hint`, because the earlier
