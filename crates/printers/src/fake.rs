@@ -133,6 +133,7 @@ impl Driver for FakePrinter {
             }
             let head = prepare_for_head(&job.pages.page(i)?.bitmap, &self.model);
             let file = format!("page-{:02}.png", i + 1);
+            control.start_page();
             write_png(&job_dir.join(&file), &head)?;
             pages.push(PageRecord {
                 file,

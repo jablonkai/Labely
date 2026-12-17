@@ -337,6 +337,9 @@ impl Driver for StreamDriver {
                 hint: "load paper and print again".into(),
             });
         }
+        // Not every printer answers a status request. A link that is known to be down is found
+        // here, while no page has been sent.
+        self.transport.recv(Duration::ZERO).map_err(io_err)?;
         let mut printed = 0;
         for index in 0..count {
             // The other pages one at a time, each asked for when the one before it is
@@ -351,6 +354,7 @@ impl Driver for StreamDriver {
                 if control.is_cancelled() {
                     return Err(DeviceError::Cancelled);
                 }
+                control.start_page();
                 self.send(bytes)?;
                 if self.language == Language::MarklifeL11 {
                     let done = self.wait_for(MARKLIFE_DONE_TIMEOUT, |r| {

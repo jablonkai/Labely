@@ -116,20 +116,25 @@ struct Settled {
 }
 
 impl Settled {
-    /// The candidates that are complete as far as can be seen: not empty, and unchanged for
-    /// `settle`. A one-shot run has only the modification time to go by. A watcher also
-    /// wants the same size and time on two polls in a row, and then accepts either an old
-    /// enough modification time or having seen the file unchanged for long enough itself
-    /// (for a writer whose clock is ahead).
-    fn ready(&mut self, found: &[Candidate], settle: Duration, once: bool) -> Vec<Candidate> {
+    /// The candidates that are complete as far as can be seen at `tick`: not empty, and
+    /// unchanged for `settle`. A one-shot run has only the modification time to go by. A
+    /// watcher goes by what it has seen itself: the same size and time on two polls at least
+    /// `settle` apart. The age of the modification time says nothing there, because the
+    /// clock of a network share can be behind.
+    fn ready(
+        &mut self,
+        found: &[Candidate],
+        settle: Duration,
+        once: bool,
+        tick: Instant,
+    ) -> Vec<Candidate> {
         let now = SystemTime::now();
-        let tick = Instant::now();
         self.seen
             .retain(|name, _| found.iter().any(|c| &c.name == name));
         let mut out = Vec::new();
         for c in found {
-            let aged = now.duration_since(c.modified).is_ok_and(|a| a >= settle);
             if once {
+                let aged = now.duration_since(c.modified).is_ok_and(|a| a >= settle);
                 if c.len > 0 && aged {
                     out.push(c.clone());
                 }
@@ -137,7 +142,7 @@ impl Settled {
             }
             match self.seen.get(&c.name) {
                 Some(&(len, modified, since)) if len == c.len && modified == c.modified => {
-                    if c.len > 0 && (aged || tick.duration_since(since) >= settle) {
+                    if c.len > 0 && tick.duration_since(since) >= settle {
                         out.push(c.clone());
                     }
                 }
@@ -368,13 +373,26 @@ impl<'a> Watcher<'a> {
         anyhow::anyhow!(describe(self.i18n, f.id, &f.error))
     }
 
+    /// Connect to the printer, unless it is connected.
     fn connect(&self) -> Result<(), Failure> {
-        step(
-            &mut self.session(),
-            "device.connect",
-            json!({ "address": self.opts.printer }),
-        )
-        .map(|_| ())
+        let id = "device.connect";
+        let params = json!({ "address": self.opts.printer });
+        let env = step(&mut self.session(), id, params)?;
+        // Every job would be refused as "printer unavailable", and its file would wait for ever.
+        if env.result.is_some_and(|r| r["model"].is_null()) {
+            return Err(Failure {
+                id,
+                error: CommandError::new(ErrorCode::DeviceError, "the printer model is not known")
+                    .with_hint("add ?model=<id> to the address; `labely models` lists the ids"),
+            });
+        }
+        Ok(())
+    }
+
+    /// Drop the connection, so that the next connect opens a new link.
+    fn disconnect(&self) {
+        self.session()
+            .execute("device.disconnect", json!({ "address": self.opts.printer }));
     }
 
     /// A line for the person watching; nothing in JSON mode.
@@ -510,7 +528,10 @@ impl<'a> Watcher<'a> {
         let jobs_before = self.base.jobs().list().len();
         let result = self.print(&work);
         let jobs = self.base.jobs().list();
-        let pages_done: u32 = jobs.iter().skip(jobs_before).map(|j| j.pages_done).sum();
+        let maybe_printed = jobs
+            .iter()
+            .skip(jobs_before)
+            .any(|j| j.pages_done > 0 || self.base.jobs().page_started(&j.id).unwrap_or(true));
         self.base.jobs().clear_finished();
         match result {
             Ok(env) => {
@@ -540,23 +561,35 @@ impl<'a> Watcher<'a> {
                 }));
                 Outcome::Printed
             }
-            // The printer went away before a page was printed: the file has not been used,
-            // so it goes back and waits for the printer.
-            Err(f)
-                if f.error.code == ErrorCode::DeviceUnavailable
-                    && pages_done == 0
-                    && !exists(&source)
-                    && std::fs::rename(&work, &source).is_ok() =>
-            {
-                // Drop a dead connection, so the next connect really reconnects.
-                self.session()
-                    .execute("device.disconnect", json!({ "address": self.opts.printer }));
-                self.warn("cli-watch-requeued", &[("file", Arg::Str(&shown))]);
-                tracing::debug!("{}", describe(self.i18n, f.id, &f.error));
-                Outcome::PrinterGone
-            }
             Err(f) => {
-                let text = describe(self.i18n, f.id, &f.error);
+                let mut text = describe(self.i18n, f.id, &f.error);
+                let gone = f.error.code == ErrorCode::DeviceUnavailable;
+                // The link is dead, or it stopped in the middle of a page that the next job
+                // must not be added to.
+                if gone || maybe_printed {
+                    self.disconnect();
+                }
+                // The printer went away before a page was sent to it: the file has not been
+                // used, so it goes back and waits for the printer. A new file may have taken
+                // its name meanwhile.
+                if gone && !maybe_printed {
+                    match move_new(&work, &self.dir, &c.name) {
+                        Ok(to) => {
+                            let mut file = shown;
+                            if to != source {
+                                file = format!("{file} ({})", self.shown(&to));
+                            }
+                            self.warn("cli-watch-requeued", &[("file", Arg::Str(&file))]);
+                            tracing::debug!("{text}");
+                            return Outcome::PrinterGone;
+                        }
+                        Err(e) => tracing::warn!("cannot put {shown} back: {e}"),
+                    }
+                }
+                if maybe_printed {
+                    text.push('\n');
+                    text.push_str(&self.i18n.t("cli-watch-partial-note"));
+                }
                 let to = self.file_away(&work, &c.name, Some(&text));
                 let to = to.map(|p| self.shown(&p)).unwrap_or_default();
                 self.counts.failed += 1;
@@ -716,6 +749,19 @@ pub fn run(opts: &Options, i18n: &I18n, services: labely_core::Services) -> Resu
             &[("dir", Arg::Str(&w.dir.display().to_string()))],
         );
     }
+    poll(&mut w, &stop)?;
+    w.summary();
+    let unprinted = w.counts.failed + w.counts.blocked;
+    if opts.once && unprinted > 0 {
+        let count = unprinted.to_string();
+        bail!(i18n.t_args("cli-watch-some-failed", &[("count", Arg::Str(&count))]));
+    }
+    Ok(())
+}
+
+/// Look at the folder and print what is ready, once or until `stop` is set.
+fn poll(w: &mut Watcher<'_>, stop: &AtomicBool) -> Result<()> {
+    let (opts, i18n) = (w.opts, w.i18n);
     let mut settled = Settled::default();
     let mut printer_down = false;
     loop {
@@ -728,7 +774,7 @@ pub fn run(opts: &Options, i18n: &I18n, services: labely_core::Services) -> Resu
             }
             Err(e) => return Err(e).with_context(|| format!("reading {}", w.dir.display())),
         };
-        let ready = settled.ready(&found, opts.settle, opts.once);
+        let ready = settled.ready(&found, opts.settle, opts.once, Instant::now());
         w.blocked
             .retain(|name| found.iter().any(|c| &c.name == name));
         if opts.once {
@@ -738,56 +784,52 @@ pub fn run(opts: &Options, i18n: &I18n, services: labely_core::Services) -> Resu
                 w.emit(&json!({"file": shown, "waiting": true}));
             }
         }
-        if !ready.is_empty() {
-            match w.connect() {
-                Ok(()) => {
-                    if printer_down {
-                        w.say("cli-watch-printer-back", &[]);
-                    }
-                    printer_down = false;
-                    for c in &ready {
-                        if stop.load(Ordering::SeqCst) {
-                            break;
-                        }
-                        match w.process(c) {
-                            Outcome::Printed
-                            | Outcome::Failed
-                            | Outcome::Busy
-                            | Outcome::Blocked => {}
-                            Outcome::PrinterGone => {
-                                if opts.once {
-                                    w.summary();
-                                    bail!(i18n.t("error-device-unavailable"));
-                                }
-                                printer_down = true;
-                                break;
-                            }
-                        }
-                    }
+        for c in &ready {
+            if stop.load(Ordering::SeqCst) {
+                break;
+            }
+            // Before every file: a failed job can have dropped the connection.
+            if let Err(f) = w.connect() {
+                // The address was good at the start, so the printer is off, booting or in
+                // trouble. Any other error will not go away by waiting.
+                let transient = matches!(
+                    f.error.code,
+                    ErrorCode::DeviceUnavailable | ErrorCode::DeviceError
+                );
+                if opts.once || !transient {
+                    w.summary();
+                    return Err(w.fail(&f));
                 }
-                Err(f) if f.error.code == ErrorCode::DeviceUnavailable && !opts.once => {
-                    if !printer_down {
-                        let text = describe(i18n, f.id, &f.error);
-                        w.warn("cli-watch-printer-down", &[("error", Arg::Str(&text))]);
+                if !printer_down {
+                    let text = describe(i18n, f.id, &f.error);
+                    w.warn("cli-watch-printer-down", &[("error", Arg::Str(&text))]);
+                }
+                printer_down = true;
+                break;
+            }
+            if printer_down {
+                w.say("cli-watch-printer-back", &[]);
+            }
+            printer_down = false;
+            match w.process(c) {
+                Outcome::Printed | Outcome::Failed | Outcome::Busy | Outcome::Blocked => {}
+                Outcome::PrinterGone => {
+                    if opts.once {
+                        w.summary();
+                        bail!(i18n.t("error-device-unavailable"));
                     }
                     printer_down = true;
+                    break;
                 }
-                Err(f) => return Err(w.fail(&f)),
             }
         }
         if opts.once || stop.load(Ordering::SeqCst) {
             break;
         }
-        sleep(opts.interval, &stop);
+        sleep(opts.interval, stop);
         if stop.load(Ordering::SeqCst) {
             break;
         }
-    }
-    w.summary();
-    let unprinted = w.counts.failed + w.counts.blocked;
-    if opts.once && unprinted > 0 {
-        let count = unprinted.to_string();
-        bail!(i18n.t_args("cli-watch-some-failed", &[("count", Arg::Str(&count))]));
     }
     Ok(())
 }
@@ -795,6 +837,14 @@ pub fn run(opts: &Options, i18n: &I18n, services: labely_core::Services) -> Resu
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+
+    use labely_core::services::{
+        DeviceError, DeviceHub, DeviceInfo, DeviceStatus, JobControl, ModelInfo, PrintReport,
+        PrintRequest,
+    };
+
     use super::*;
 
     fn candidate(name: &str, len: u64, age: Duration) -> Candidate {
@@ -841,74 +891,309 @@ mod tests {
             candidate("fresh.csv", 5, Duration::ZERO),
             candidate("empty.csv", 0, Duration::from_secs(3600)),
         ];
-        let ready = Settled::default().ready(&found, settle, true);
+        let ready = Settled::default().ready(&found, settle, true, Instant::now());
         assert_eq!(ready, std::slice::from_ref(&found[0]));
         // A modification time in the future is not old enough.
         let mut ahead = candidate("ahead.csv", 5, Duration::ZERO);
         ahead.modified += Duration::from_secs(3600);
-        assert!(Settled::default().ready(&[ahead], settle, true).is_empty());
+        assert!(
+            Settled::default()
+                .ready(&[ahead], settle, true, Instant::now())
+                .is_empty()
+        );
     }
 
     #[test]
-    fn a_watcher_wants_two_identical_looks() {
+    fn a_watcher_waits_for_the_settle_time_by_its_own_clock() {
         let mut settled = Settled::default();
-        let old = candidate("a.csv", 5, Duration::from_secs(3600));
         let settle = Duration::from_secs(60);
-        assert!(
-            settled
-                .ready(std::slice::from_ref(&old), settle, false)
+        let start = Instant::now();
+        let mut look = |c: &Candidate, settle: Duration, after: u64| {
+            let tick = start + Duration::from_secs(after);
+            !settled
+                .ready(std::slice::from_ref(c), settle, false, tick)
                 .is_empty()
-        );
-        assert_eq!(
-            settled.ready(std::slice::from_ref(&old), settle, false),
-            std::slice::from_ref(&old)
-        );
+        };
+        // An old modification time proves nothing: the share's clock can be behind.
+        let old = candidate("a.csv", 5, Duration::from_secs(3600));
+        assert!(!look(&old, settle, 0));
+        assert!(!look(&old, settle, 1));
+        assert!(!look(&old, settle, 59));
+        assert!(look(&old, settle, 60));
         // It grew: the wait starts again.
         let mut grown = old.clone();
         grown.len = 9;
-        assert!(
-            settled
-                .ready(std::slice::from_ref(&grown), settle, false)
-                .is_empty()
-        );
-        assert_eq!(
-            settled.ready(std::slice::from_ref(&grown), settle, false),
-            [grown]
-        );
-        // A fresh file waits for the settle time, however often it is seen.
-        let fresh = candidate("b.csv", 5, Duration::ZERO);
-        assert!(
-            settled
-                .ready(std::slice::from_ref(&fresh), settle, false)
-                .is_empty()
-        );
-        assert!(
-            settled
-                .ready(std::slice::from_ref(&fresh), settle, false)
-                .is_empty()
-        );
-        // With no settle time the second look is enough, also for a clock that is ahead.
+        assert!(!look(&grown, settle, 61));
+        assert!(!look(&grown, settle, 120));
+        assert!(look(&grown, settle, 121));
+        // So it does when only the time changed.
+        grown.modified += Duration::from_secs(1);
+        assert!(!look(&grown, settle, 200));
+        assert!(look(&grown, settle, 260));
+        // A clock that is ahead makes no difference; with no settle time the second look is
+        // enough.
         let mut ahead = candidate("c.csv", 5, Duration::ZERO);
         ahead.modified += Duration::from_secs(3600);
-        assert!(
-            settled
-                .ready(std::slice::from_ref(&ahead), Duration::ZERO, false)
-                .is_empty()
-        );
-        assert_eq!(
-            settled.ready(std::slice::from_ref(&ahead), Duration::ZERO, false),
-            [ahead]
-        );
+        assert!(!look(&ahead, Duration::ZERO, 300));
+        assert!(look(&ahead, Duration::ZERO, 300));
         // An empty file is a file whose content has not arrived.
         let empty = candidate("d.csv", 0, Duration::from_secs(3600));
-        assert!(
-            settled
-                .ready(std::slice::from_ref(&empty), settle, false)
-                .is_empty()
-        );
-        assert!(settled.ready(&[empty], settle, false).is_empty());
+        assert!(!look(&empty, settle, 400));
+        assert!(!look(&empty, settle, 4000));
         // Files that are gone are forgotten.
         assert!(settled.seen.len() == 1);
+    }
+
+    /// What the scripted printer does with its next print.
+    enum Print {
+        /// Fail with the error; `true`: after a page went out.
+        Fail(bool, DeviceError),
+        /// Put a new file there, then fail before a page went out.
+        Arrives(PathBuf, DeviceError),
+    }
+
+    /// The fake printer behind a script of failures. It stops the watcher after `last`
+    /// finished jobs, or when the watcher goes on for ever.
+    struct Scripted {
+        inner: labely_printers::Hub,
+        connects: Mutex<VecDeque<DeviceError>>,
+        prints: Mutex<VecDeque<Print>>,
+        no_model: bool,
+        last: usize,
+        stop: Arc<AtomicBool>,
+        log: Mutex<Vec<&'static str>>,
+    }
+
+    impl Scripted {
+        fn new(connects: Vec<DeviceError>, prints: Vec<Print>, last: usize) -> Self {
+            Self {
+                inner: labely_printers::Hub::new(),
+                connects: Mutex::new(connects.into()),
+                prints: Mutex::new(prints.into()),
+                no_model: false,
+                last,
+                stop: Arc::default(),
+                log: Mutex::default(),
+            }
+        }
+
+        fn note(&self, what: &'static str) {
+            let mut log = self.log.lock().unwrap();
+            log.push(what);
+            let printed = log.iter().filter(|l| **l == "printed").count();
+            if printed >= self.last || log.len() > 500 {
+                self.stop.store(true, Ordering::SeqCst);
+            }
+        }
+
+        fn count(&self, what: &str) -> usize {
+            self.log
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|l| **l == what)
+                .count()
+        }
+    }
+
+    impl DeviceHub for Scripted {
+        fn models(&self) -> Vec<ModelInfo> {
+            self.inner.models()
+        }
+        fn scan(&self, timeout_ms: u64) -> Result<Vec<DeviceInfo>, DeviceError> {
+            self.inner.scan(timeout_ms)
+        }
+        fn connected(&self) -> Vec<DeviceInfo> {
+            self.inner.connected()
+        }
+        fn connect(&self, address: &str) -> Result<DeviceInfo, DeviceError> {
+            if let Some(e) = self.connects.lock().unwrap().pop_front() {
+                self.note("refused");
+                return Err(e);
+            }
+            let mut info = self.inner.connect(address)?;
+            if self.no_model {
+                info.model = None;
+            }
+            Ok(info)
+        }
+        fn disconnect(&self, address: &str) -> Result<(), DeviceError> {
+            self.note("disconnected");
+            self.inner.disconnect(address)
+        }
+        fn status(&self, address: &str) -> Result<DeviceStatus, DeviceError> {
+            self.inner.status(address)
+        }
+        fn print(
+            &self,
+            address: &str,
+            job: PrintRequest,
+            control: &JobControl,
+        ) -> Result<PrintReport, DeviceError> {
+            let next = self.prints.lock().unwrap().pop_front();
+            let error = match next {
+                None => {
+                    let report = self.inner.print(address, job, control)?;
+                    self.note("printed");
+                    return Ok(report);
+                }
+                Some(Print::Fail(started, e)) => {
+                    if started {
+                        control.start_page();
+                    }
+                    e
+                }
+                Some(Print::Arrives(path, e)) => {
+                    std::fs::write(path, "name\nNew\n").unwrap();
+                    e
+                }
+            };
+            self.note("failed");
+            Err(error)
+        }
+    }
+
+    /// Options of a daemon on `inbox` in `dir`, which is made, with a fake printer.
+    fn options(dir: &tempfile::TempDir) -> Options {
+        let inbox = dir.path().join("inbox");
+        std::fs::create_dir_all(&inbox).unwrap();
+        Options {
+            dir: inbox,
+            template: concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/templates/name-badge.labely"
+            )
+            .into(),
+            printer: format!("fake:{}", dir.path().join("spool").display()),
+            print: json!({}),
+            once: false,
+            interval: Duration::from_millis(1),
+            settle: Duration::ZERO,
+            json: true,
+        }
+    }
+
+    /// A folder with `files`, watched as a daemon with `hub` as the printer until the script
+    /// ends. Returns the result and the counts.
+    fn watch(hub: &Arc<Scripted>, files: &[&str], dir: &tempfile::TempDir) -> (Result<()>, Counts) {
+        let opts = options(dir);
+        for name in files {
+            std::fs::write(opts.dir.join(name), "name\nAda\n").unwrap();
+        }
+        let i18n = I18n::new(labely_i18n::Lang::En);
+        let mut services = labely_printers::default_services();
+        services.devices = hub.clone();
+        let mut w = Watcher::new(&opts, &i18n, services).unwrap();
+        // Not the user's own history.
+        w.base.set_history_dir(None);
+        let result = poll(&mut w, &hub.stop);
+        (result, w.counts)
+    }
+
+    fn files_in(dir: &tempfile::TempDir, sub: &str) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.path().join("inbox").join(sub))
+            .unwrap()
+            .map(|e| e.unwrap())
+            .filter(|e| e.file_type().unwrap().is_file())
+            .map(|e| e.file_name().into_string().unwrap())
+            .filter(|n| n != LOCK)
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_printer_error_on_reconnect_does_not_end_the_watcher() {
+        let booting = DeviceError::Printer {
+            message: "firmware error".into(),
+            hint: "power-cycle the printer".into(),
+        };
+        let hub = Arc::new(Scripted::new(
+            vec![
+                DeviceError::Other("bad reply".into()),
+                DeviceError::Disconnected,
+                booting,
+            ],
+            Vec::new(),
+            1,
+        ));
+        let dir = tempfile::tempdir().unwrap();
+        let (result, counts) = watch(&hub, &["a.csv"], &dir);
+        result.unwrap();
+        assert_eq!((counts.printed, counts.failed), (1, 0));
+        assert_eq!(hub.count("refused"), 3);
+        assert_eq!(files_in(&dir, DONE), ["a.csv"]);
+    }
+
+    #[test]
+    fn an_error_that_waiting_cannot_cure_ends_the_watcher() {
+        // Not an error of the printer.
+        let hub = Arc::new(Scripted::new(vec![DeviceError::Cancelled], Vec::new(), 1));
+        let dir = tempfile::tempdir().unwrap();
+        let (result, _) = watch(&hub, &["a.csv"], &dir);
+        let text = result.unwrap_err().to_string();
+        assert!(text.contains("[cancelled] (device.connect)"), "{text}");
+        assert_eq!(files_in(&dir, ""), ["a.csv"]);
+
+        // `run` connects first, so a printer of no known model stops it at the start.
+        let mut hub = Scripted::new(Vec::new(), Vec::new(), 1);
+        hub.no_model = true;
+        let dir = tempfile::tempdir().unwrap();
+        let mut services = labely_printers::default_services();
+        services.devices = Arc::new(hub);
+        let text = run(&options(&dir), &I18n::new(labely_i18n::Lang::En), services)
+            .unwrap_err()
+            .to_string();
+        assert!(text.contains("?model="), "{text}");
+    }
+
+    #[test]
+    fn a_file_whose_page_went_out_is_never_printed_again() {
+        // A dropped link, a stall without an answer and a write that timed out.
+        for error in [
+            DeviceError::Disconnected,
+            DeviceError::Timeout("printing stalled at page 0 of 1".into()),
+            DeviceError::Other("i/o error: timed out".into()),
+        ] {
+            let hub = Arc::new(Scripted::new(
+                Vec::new(),
+                vec![Print::Fail(true, error.clone())],
+                1,
+            ));
+            let dir = tempfile::tempdir().unwrap();
+            let (result, counts) = watch(&hub, &["a.csv", "b.csv"], &dir);
+            result.unwrap();
+            assert_eq!((counts.printed, counts.failed), (1, 1), "{error}");
+            assert_eq!(files_in(&dir, DONE).len(), 1, "{error}");
+            assert!(files_in(&dir, "").is_empty(), "{error}");
+            let failed = files_in(&dir, FAILED);
+            assert_eq!(failed.len(), 2, "{failed:?}");
+            let note = dir.path().join("inbox").join(FAILED).join(&failed[1]);
+            let note = std::fs::read_to_string(note).unwrap();
+            assert!(note.contains("may be partly printed"), "{note}");
+            // The next file goes over a new link.
+            assert_eq!(hub.count("disconnected"), 1, "{error}");
+        }
+    }
+
+    #[test]
+    fn an_unprinted_file_goes_back_beside_a_new_one_of_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let arrives = dir.path().join("inbox").join("a.csv");
+        let hub = Arc::new(Scripted::new(
+            Vec::new(),
+            vec![Print::Arrives(arrives, DeviceError::Disconnected)],
+            2,
+        ));
+        let (result, counts) = watch(&hub, &["a.csv"], &dir);
+        result.unwrap();
+        assert_eq!((counts.printed, counts.failed), (2, 0));
+        assert_eq!(files_in(&dir, DONE), ["a-2.csv", "a.csv"]);
+        let done = dir.path().join("inbox").join(DONE);
+        let read = |name: &str| std::fs::read_to_string(done.join(name)).unwrap();
+        assert_eq!(read("a-2.csv"), "name\nAda\n");
+        assert_eq!(read("a.csv"), "name\nNew\n");
+        assert!(files_in(&dir, FAILED).is_empty());
     }
 
     #[test]

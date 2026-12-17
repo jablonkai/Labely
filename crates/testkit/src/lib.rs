@@ -631,6 +631,7 @@ impl DeviceHub for FakeDeviceHub {
                 return Err(DeviceError::Cancelled);
             }
             let page = job.pages.page(index)?;
+            control.start_page();
             printed.pages.push(page.bitmap.clone());
             match (&page.plane, &mut printed.planes) {
                 (PagePlane::None, _) => {}

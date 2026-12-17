@@ -569,6 +569,7 @@ pub struct JobControl {
     cancel: AtomicBool,
     done: AtomicU32,
     total: AtomicU32,
+    page_started: AtomicBool,
     on_progress: OnceLock<ProgressHook>,
 }
 
@@ -578,6 +579,7 @@ impl std::fmt::Debug for JobControl {
             .field("cancel", &self.cancel)
             .field("done", &self.done)
             .field("total", &self.total)
+            .field("page_started", &self.page_started)
             .finish_non_exhaustive()
     }
 }
@@ -612,6 +614,18 @@ impl JobControl {
         {
             hook(done, total);
         }
+    }
+
+    /// Report that a page is about to be sent (called by drivers, before its first byte).
+    /// Whatever happens next, a label may come out.
+    pub fn start_page(&self) {
+        self.page_started.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the driver began to send a page. A failed job that never did printed nothing
+    /// and can be sent again.
+    pub fn page_started(&self) -> bool {
+        self.page_started.load(Ordering::SeqCst)
     }
 
     /// `(pages_done, pages_total)` reported so far.
