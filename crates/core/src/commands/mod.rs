@@ -154,25 +154,14 @@ pub(crate) fn binding_values_at(
     values
 }
 
-/// Every `{{name}}` used in the bindable strings (text, barcode and 2D-code data), as
-/// written: with its modifiers (`qty:03|default=1`). [`crate::binding::key`] gives the name.
+/// Every `{{name}}` used in the [`crate::binding::bindable_strings`], as written: with its
+/// modifiers (`qty:03|default=1`). [`crate::binding::key`] gives the name.
 pub fn bound_names(doc: &Document) -> Vec<String> {
-    use crate::document::ElementKind;
     let mut out: Vec<String> = Vec::new();
     for e in doc.elements() {
-        let s = match &e.kind {
-            ElementKind::Text(t) => &t.text,
-            ElementKind::Barcode(b) => &b.data,
-            ElementKind::Code2d(c) => &c.data,
-            ElementKind::Table(t) => {
-                for c in t.cells.iter().flatten() {
-                    crate::binding::names(&c.text, &mut out);
-                }
-                continue;
-            }
-            _ => continue,
-        };
-        crate::binding::names(s, &mut out);
+        for s in crate::binding::bindable_strings(e) {
+            crate::binding::names(s, &mut out);
+        }
     }
     out
 }
@@ -198,7 +187,9 @@ pub(crate) fn render_options_for(
 }
 
 /// Parse a 1-based record selection such as `1,3,5-7` or `all` into 0-based row indices,
-/// in the given order. `count` is the number of records.
+/// in the given order. `count` is the number of records. A record may be repeated, up to
+/// [`device::MAX_JOB_LABELS`] records in all; every record can be picked once even if there
+/// are more, as a `copies_column` may leave most of them out.
 pub fn parse_records(spec: &str, count: usize) -> Result<Vec<usize>, String> {
     let spec = spec.trim();
     if spec.is_empty() || spec.eq_ignore_ascii_case("all") {
@@ -214,9 +205,10 @@ pub fn parse_records(spec: &str, count: usize) -> Result<Vec<usize>, String> {
         }
         Ok(n - 1)
     };
+    let max = count.max(device::MAX_JOB_LABELS);
     let mut out = Vec::new();
     for part in spec.split(',') {
-        match part.split_once(['-', '–']) {
+        let (a, b) = match part.split_once(['-', '–']) {
             Some((a, b)) => {
                 let a = num(a)?;
                 let b = if b.trim().is_empty() {
@@ -224,13 +216,20 @@ pub fn parse_records(spec: &str, count: usize) -> Result<Vec<usize>, String> {
                 } else {
                     num(b)?
                 };
-                if a <= b {
-                    out.extend(a..=b);
-                } else {
-                    out.extend((b..=a).rev());
-                }
+                (a, b)
             }
-            None => out.push(num(part)?),
+            None => {
+                let n = num(part)?;
+                (n, n)
+            }
+        };
+        if out.len() + a.abs_diff(b) >= max {
+            return Err(format!("the selection has more than {max} records"));
+        }
+        if a <= b {
+            out.extend(a..=b);
+        } else {
+            out.extend((b..=a).rev());
         }
     }
     Ok(out)
@@ -302,6 +301,13 @@ mod tests {
         assert_eq!(parse_records("1, 3,5-7", 9).unwrap(), [0, 2, 4, 5, 6]);
         assert_eq!(parse_records("3-1", 3).unwrap(), [2, 1, 0]);
         assert_eq!(parse_records("8-", 9).unwrap(), [7, 8]);
+        // Repeats are fine, but not without end; every record may always be picked once.
+        assert_eq!(parse_records("1,1,2-1", 2).unwrap(), [0, 0, 1, 0]);
+        let all = 2 * device::MAX_JOB_LABELS;
+        assert_eq!(parse_records("1-", all).unwrap().len(), all);
+        assert!(parse_records("1-,1", all).is_err());
+        let spec = "1-,".repeat(100) + "1";
+        assert!(parse_records(&spec, 100).unwrap_err().contains("5000"));
         assert!(parse_records("0", 3).is_err());
         assert!(parse_records("4", 3).unwrap_err().contains("1–3"));
         assert!(parse_records("x", 3).is_err());

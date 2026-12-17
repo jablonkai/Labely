@@ -717,6 +717,13 @@ impl Document {
                     e.y_mm = ny - e.height_mm / 2.0;
                     let turn = if cw { 90.0 } else { 270.0 };
                     e.rotation_deg = (e.rotation_deg + turn).rem_euclid(360.0);
+                    // The line a copy is reflected across turns too.
+                    if let Some(m) = e.mirror.as_mut() {
+                        m.axis = match m.axis {
+                            MirrorAxis::Horizontal => MirrorAxis::Vertical,
+                            MirrorAxis::Vertical => MirrorAxis::Horizontal,
+                        };
+                    }
                 }
             }
         }

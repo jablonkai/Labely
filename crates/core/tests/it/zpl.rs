@@ -212,3 +212,40 @@ fn dpi_scales_and_bad_files_fail() {
     assert_eq!(e.code, ErrorCode::BadParams);
     assert!(e.message.contains("not a valid ZPL label"), "{}", e.message);
 }
+
+fn open_text(zpl: &str) -> (labely_core::Session, labely_core::Envelope) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("x.zpl");
+    std::fs::write(&path, zpl).unwrap();
+    let mut s = labely_testkit::test_session();
+    let e = s.execute("doc.open", json!({"path": path.to_str().unwrap()}));
+    (s, e)
+}
+
+/// `b` of `^GFa,b,c,d` is the size of the data sent, `c` that of the bitmap.
+#[test]
+fn compressed_graphic_takes_its_size_from_the_field_count() {
+    // 40 rows of FF 00, compressed to fewer bytes than the bitmap has.
+    let z64 = ":Z64:eNr7z/CfqhAAYkIn2Q==:0000";
+    for (b, c) in [
+        (z64.len().to_string(), "80"),
+        ("80".into(), "80"),
+        ("80".into(), ""),
+    ] {
+        let (s, e) = open_text(&format!("^XA^PW100^LL100^FO0,0^GFA,{b},{c},2,{z64}^FS^XZ"));
+        assert!(e.ok, "{:?}", e.error);
+        let els = elements(&s);
+        assert_eq!(els.len(), 1, "b={b} c={c}: {:?}", e.warnings);
+        assert!(frame(&els[0], 0.0, 0.0, 16.0, 40.0), "b={b} c={c}");
+    }
+}
+
+#[test]
+fn oversized_label_is_refused() {
+    for size in ["^PW90000^LL100", "^PW100^LL90000"] {
+        let (_, e) = open_text(&format!("^XA{size}^FO0,0^GB20,20,2^FS^XZ"));
+        let err = e.error.expect("refused");
+        assert_eq!(err.code, ErrorCode::BadParams);
+        assert!(err.message.contains("implausibly large"), "{}", err.message);
+    }
+}

@@ -6,6 +6,7 @@
 use base64::Engine as _;
 use serde_json::{Map, Value};
 
+use crate::commands::doc::validate_label;
 use crate::commands::element::{
     MAX_IMAGE_BYTES, clamp_element, sha256_hex, sniff_mime, validate_element,
 };
@@ -155,6 +156,7 @@ impl Importer {
                 ..LabelSpec::default()
             },
         );
+        validate_label(&doc.label).map_err(|e| e.message)?;
 
         let objects = o
             .get("canvas")

@@ -170,6 +170,26 @@ fn oversize_lines_and_files_are_bounded() {
     assert!(e.message.contains("10000"), "{}", e.message);
 }
 
+/// Soft line breaks go on past the point where a long line is cut off.
+#[test]
+fn overlong_quoted_printable_property_keeps_its_card() {
+    for name in ["PHOTO", "FN"] {
+        let data = "=FF=D8=00=41=\r\n".repeat(MAX_LINE / 12 * 3);
+        let text = format!(
+            "BEGIN:VCARD\r\nVERSION:2.1\r\nN:Pic\r\n\
+             {name};ENCODING=QUOTED-PRINTABLE:{data}=D9\r\nTEL:1\r\nEND:VCARD\r\n"
+        );
+        let c = parse(&text);
+        if name == "PHOTO" {
+            assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+            assert_eq!(c.rows, vec![row(["Pic", "", "", "", "", "", "", "1", ""])]);
+        } else {
+            assert!(c.rows.is_empty());
+            assert!(c.warnings[0].contains("FN is longer"), "{:?}", c.warnings);
+        }
+    }
+}
+
 #[test]
 fn decode_handles_bom_utf16_and_latin1() {
     assert_eq!(decode(b"\xEF\xBB\xBFFN:\xC3\xA9"), "FN:é");
