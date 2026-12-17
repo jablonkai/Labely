@@ -54,6 +54,7 @@ code was copied (ADR-0001).
     - `^FR` on graphics and barcodes, `^LRY`, `^POI`, a non-zero `^LS`/`^LT`;
     - white graphics;
     - `^GFC`;
+    - a `^GF` whose rows are longer than its data, or whose bitmap would exceed 16 MiB;
     - non-dot `^MU`;
     - `^FN` (imported as its default data) and `^SN` (its start value);
     - Code 128 `>` codes after the first.

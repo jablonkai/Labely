@@ -6,7 +6,7 @@
 use base64::Engine as _;
 
 use super::Import;
-use crate::commands::element::{MAX_IMAGE_BYTES, sha256_hex, validate_element};
+use crate::commands::element::{MAX_IMAGE_BYTES, clamp_element, sha256_hex, validate_element};
 use crate::document::{
     Asset, BarcodeProps, Code2dProps, DEFAULT_FONT, Dither, Document, EccLevel, Element, ElementId,
     ElementKind, HAlign, HumanReadable, ImageFit, ImageProps, LabelSpec, LineProps, MediaType,
@@ -672,7 +672,14 @@ impl Zpl {
             self.warn("a `^GF` graphic without a size was skipped");
             return;
         }
-        if total > MAX_IMAGE_BYTES {
+        if row > total {
+            self.warn("a `^GF` graphic with rows longer than its data was skipped");
+            return;
+        }
+        let rows = total.div_ceil(row);
+        // Checked before decoding: the sizes come from the file, so a few bytes could ask for
+        // gigabytes. The rows of the BMP are padded, so it can be larger than `total`.
+        if total > MAX_IMAGE_BYTES || bmp_size(row, rows).is_none_or(|n| n > MAX_IMAGE_BYTES) {
             self.warn("a too large `^GF` graphic was skipped");
             return;
         }
@@ -690,7 +697,6 @@ impl Zpl {
                 return;
             }
         };
-        let rows = total.div_ceil(row);
         let mut bits = bits;
         bits.resize(rows * row, 0);
         let bmp = bmp_1bit(&bits, row, rows);
@@ -955,6 +961,7 @@ impl Zpl {
         }
         for mut e in std::mem::take(&mut self.elements) {
             e.id = doc.alloc_id();
+            clamp_element(&mut e);
             match validate_element(&e) {
                 Ok(()) => {
                     if let Some(page) = doc.pages.first_mut() {
@@ -1214,6 +1221,8 @@ fn decode_ascii(data: &[u8], row: usize, total: usize) -> Result<Vec<u8>, String
 
 /// ZPL compressed hex: `G`–`Y` repeat the next digit 1–19 times, `g`–`z` 20–400 times, `,`
 /// fills the row with 0, `!` with 1 and `:` repeats the previous row.
+///
+/// The caller bounds `total` and makes sure that `row` is not longer.
 fn hex_rle(data: &[u8], row: usize, total: usize) -> Result<Vec<u8>, String> {
     let row_n = row * 2;
     let mut nibbles: Vec<u8> = Vec::with_capacity(total * 2);
@@ -1250,7 +1259,9 @@ fn hex_rle(data: &[u8], row: usize, total: usize) -> Result<Vec<u8>, String> {
                 };
                 #[allow(clippy::cast_possible_truncation)]
                 let v = v as u8;
-                for _ in 0..count.max(1) {
+                // Digits past `total` are dropped, so a repeat never has to go further.
+                let left = (total * 2).saturating_sub(nibbles.len() + cur.len());
+                for _ in 0..count.max(1).min(left) {
                     cur.push(v);
                     if cur.len() == row_n {
                         flush(&mut cur, &mut prev, &mut nibbles);
@@ -1269,17 +1280,27 @@ fn hex_rle(data: &[u8], row: usize, total: usize) -> Result<Vec<u8>, String> {
         .collect())
 }
 
-/// A 1-bit BMP of `rows` rows of `row` bytes; a set bit is black, as in ZPL.
+/// The bytes before the pixels of a 1-bit BMP: file header, info header and palette.
+const BMP_OFFSET: usize = 14 + 40 + 8;
+
+/// The size of the file that [`bmp_1bit`] makes, or `None` if it overflows.
+fn bmp_size(row: usize, rows: usize) -> Option<usize> {
+    row.checked_next_multiple_of(4)?
+        .checked_mul(rows)?
+        .checked_add(BMP_OFFSET)
+}
+
+/// A 1-bit BMP of `rows` rows of `row` bytes; a set bit is black, as in ZPL. The caller checks
+/// [`bmp_size`] first.
 fn bmp_1bit(bits: &[u8], row: usize, rows: usize) -> Vec<u8> {
     let stride = row.div_ceil(4) * 4;
-    let offset = 14 + 40 + 8;
-    let size = offset + stride * rows;
+    let size = BMP_OFFSET + stride * rows;
     let u32le = |v: usize| u32::try_from(v).unwrap_or(u32::MAX).to_le_bytes();
     let mut out = Vec::with_capacity(size);
     out.extend_from_slice(b"BM");
     out.extend_from_slice(&u32le(size));
     out.extend_from_slice(&[0; 4]);
-    out.extend_from_slice(&u32le(offset));
+    out.extend_from_slice(&u32le(BMP_OFFSET));
     out.extend_from_slice(&u32le(40));
     out.extend_from_slice(&u32le(row * 8));
     // A positive height stores the rows bottom-up.
@@ -1347,6 +1368,35 @@ mod tests {
         let mut want = vec![0xFF; 10];
         want.extend([0xF0, 0]);
         assert_eq!(b, want);
+    }
+
+    #[test]
+    fn repeats_stop_at_the_total() {
+        // 400 repeats of `F` into 3 bytes, with a last row that goes past them.
+        let b = hex_rle(b"zF", 2, 3).unwrap_or_default();
+        assert_eq!(b, [0xFF, 0xFF, 0xFF, 0]);
+        let data = [&[b'z'; 100_000][..], b"F"].concat();
+        assert_eq!(decode_ascii(&data, 2, 4), Ok(vec![0xFF; 4]));
+    }
+
+    #[test]
+    fn graphic_fields_with_huge_sizes_are_skipped() {
+        let max = usize::MAX;
+        for gf in [
+            format!("A,1,1,{max},00"),
+            "A,1,1,1000000000,00".to_owned(),
+            "B,1,1,1000000000,0".to_owned(),
+            format!("A,{max},1,{max},00"),
+            // One byte per row: the row padding makes the BMP four times as large.
+            format!("A,{MAX_IMAGE_BYTES},1,1,00"),
+        ] {
+            let mut p = Zpl::new(203.2);
+            p.graphic_field(gf.as_bytes());
+            assert!(p.assets.is_empty() && p.elements.is_empty(), "{gf}");
+            assert_eq!(p.warnings.len(), 1, "{gf}: {:?}", p.warnings);
+        }
+        assert_eq!(bmp_size(1, 2), Some(bmp_1bit(&[0, 0], 1, 2).len()));
+        assert_eq!(bmp_size(max, 1), None);
     }
 
     #[test]

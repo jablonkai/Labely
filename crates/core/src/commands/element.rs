@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-use super::check_mm;
+use super::{MAX_MM, check_mm};
 use crate::command::{Command, CommandError, CommandMeta, Ctx, element, element_mut};
 use crate::document::*;
 use crate::registry::serde_error;
@@ -31,6 +31,11 @@ pub const FRAME_KEYS: &[&str] = &[
 
 /// Largest embeddable image, bytes.
 pub const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Largest line height multiplier.
+const MAX_LINE_SPACING: f64 = 100.0;
+/// Largest letter spacing in either direction, mm.
+const MAX_LETTER_SPACING_MM: f64 = 100.0;
 
 macro_rules! add_params {
     ($(#[$m:meta])* $name:ident { $($(#[$fm:meta])* $field:ident : $ty:ty),* $(,)? }) => {
@@ -84,6 +89,58 @@ pub(crate) struct Frame {
     pub(crate) name: Option<String>,
 }
 
+/// Lower oversized props of an element read from a file to the limits of [`validate_element`],
+/// so a file with a harmless huge value (a "pill" corner radius) still opens.
+pub(crate) fn clamp_element(e: &mut Element) {
+    let cap = |v: &mut f64, max: f64| {
+        if v.is_finite() && *v > max {
+            *v = max;
+        }
+    };
+    match &mut e.kind {
+        ElementKind::Text(t) => {
+            cap(&mut t.font_size_pt, MAX_FONT_PT);
+            cap(&mut t.line_spacing, MAX_LINE_SPACING);
+            if t.letter_spacing_mm.is_finite() {
+                t.letter_spacing_mm = t
+                    .letter_spacing_mm
+                    .clamp(-MAX_LETTER_SPACING_MM, MAX_LETTER_SPACING_MM);
+            }
+            for v in t.spans.iter_mut().filter_map(|s| s.font_size_pt.as_mut()) {
+                cap(v, MAX_FONT_PT);
+            }
+        }
+        ElementKind::Barcode(b) => cap(&mut b.text_size_pt, MAX_FONT_PT),
+        ElementKind::Rect(s) | ElementKind::Ellipse(s) => {
+            cap(&mut s.stroke_mm, MAX_MM);
+            cap(&mut s.corner_radius_mm, MAX_MM);
+        }
+        ElementKind::Line(l) => {
+            cap(&mut l.stroke_mm, MAX_MM);
+            for v in l.dash_mm.iter_mut().flatten() {
+                cap(v, MAX_MM);
+            }
+        }
+        ElementKind::Table(t) => {
+            cap(&mut t.stroke_mm, MAX_MM);
+            cap(&mut t.font_size_pt, MAX_FONT_PT);
+            for v in t
+                .cells
+                .iter_mut()
+                .flatten()
+                .filter_map(|c| c.font_size_pt.as_mut())
+            {
+                cap(v, MAX_FONT_PT);
+            }
+        }
+        ElementKind::Border(b) => {
+            cap(&mut b.stroke_mm, MAX_MM);
+            cap(&mut b.corner_radius_mm, MAX_MM);
+        }
+        ElementKind::Code2d(_) | ElementKind::Image(_) | ElementKind::Icon(_) => {}
+    }
+}
+
 /// Validate frame and props of an element.
 pub(crate) fn validate_element(e: &Element) -> Result<(), CommandError> {
     let is_line = matches!(e.kind, ElementKind::Line(_));
@@ -119,10 +176,34 @@ pub(crate) fn validate_element(e: &Element) -> Result<(), CommandError> {
             )
         }
     };
+    let at_most = |name: &str, v: f64, max: f64| -> Result<(), CommandError> {
+        if v <= max {
+            Ok(())
+        } else {
+            Err(
+                CommandError::bad_params(format!("`{name}` must be <= {max}, got {v}"))
+                    .with_param(name),
+            )
+        }
+    };
+    let font_size =
+        |name: &str, v: f64| positive(name, v).and_then(|()| at_most(name, v, MAX_FONT_PT));
+    let positive_mm =
+        |name: &str, v: f64| positive(name, v).and_then(|()| at_most(name, v, MAX_MM));
+    let non_negative_mm =
+        |name: &str, v: f64| non_negative(name, v).and_then(|()| at_most(name, v, MAX_MM));
     match &e.kind {
         ElementKind::Text(t) => {
-            positive("font_size_pt", t.font_size_pt)?;
+            font_size("font_size_pt", t.font_size_pt)?;
             positive("line_spacing", t.line_spacing)?;
+            at_most("line_spacing", t.line_spacing, MAX_LINE_SPACING)?;
+            let spacing = t.letter_spacing_mm;
+            if !spacing.is_finite() || spacing.abs() > MAX_LETTER_SPACING_MM {
+                return Err(CommandError::bad_params(format!(
+                    "`letter_spacing_mm` must be in -{MAX_LETTER_SPACING_MM}…{MAX_LETTER_SPACING_MM}, got {spacing}"
+                ))
+                .with_param("letter_spacing_mm"));
+            }
             if let Some(v) = t.max_length_mm {
                 positive("max_length_mm", v)?;
             }
@@ -141,11 +222,11 @@ pub(crate) fn validate_element(e: &Element) -> Result<(), CommandError> {
                     .with_param(format!("spans.{i}")));
                 }
                 if let Some(v) = sp.font_size_pt {
-                    positive(&format!("spans.{i}.font_size_pt"), v)?;
+                    font_size(&format!("spans.{i}.font_size_pt"), v)?;
                 }
             }
         }
-        ElementKind::Barcode(b) => positive("text_size_pt", b.text_size_pt)?,
+        ElementKind::Barcode(b) => font_size("text_size_pt", b.text_size_pt)?,
         ElementKind::Code2d(_) => {}
         ElementKind::Image(i) => {
             if let Some(c) = &i.crop {
@@ -162,25 +243,25 @@ pub(crate) fn validate_element(e: &Element) -> Result<(), CommandError> {
             }
         }
         ElementKind::Rect(s) | ElementKind::Ellipse(s) => {
-            non_negative("stroke_mm", s.stroke_mm)?;
-            non_negative("corner_radius_mm", s.corner_radius_mm)?;
+            non_negative_mm("stroke_mm", s.stroke_mm)?;
+            non_negative_mm("corner_radius_mm", s.corner_radius_mm)?;
         }
         ElementKind::Line(l) => {
-            positive("stroke_mm", l.stroke_mm)?;
+            positive_mm("stroke_mm", l.stroke_mm)?;
             if let Some([d, g]) = l.dash_mm {
-                positive("dash_mm", d)?;
-                positive("dash_mm", g)?;
+                positive_mm("dash_mm", d)?;
+                positive_mm("dash_mm", g)?;
             }
         }
         ElementKind::Table(t) => {
-            non_negative("stroke_mm", t.stroke_mm)?;
-            positive("font_size_pt", t.font_size_pt)?;
+            non_negative_mm("stroke_mm", t.stroke_mm)?;
+            font_size("font_size_pt", t.font_size_pt)?;
             t.validate()
                 .map_err(|m| CommandError::bad_params(m).with_param("cells"))?;
             for (r, row) in t.cells.iter().enumerate() {
                 for (c, cell) in row.iter().enumerate() {
                     if let Some(v) = cell.font_size_pt {
-                        positive(&format!("cells.{r}.{c}.font_size_pt"), v)?;
+                        font_size(&format!("cells.{r}.{c}.font_size_pt"), v)?;
                     }
                 }
             }
@@ -193,8 +274,8 @@ pub(crate) fn validate_element(e: &Element) -> Result<(), CommandError> {
             }
         }
         ElementKind::Border(b) => {
-            positive("stroke_mm", b.stroke_mm)?;
-            non_negative("corner_radius_mm", b.corner_radius_mm)?;
+            positive_mm("stroke_mm", b.stroke_mm)?;
+            non_negative_mm("corner_radius_mm", b.corner_radius_mm)?;
         }
     }
     Ok(())

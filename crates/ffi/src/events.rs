@@ -31,8 +31,11 @@ pub trait DeviceEvents: Send + Sync {
 pub(crate) enum Event {
     Job(Box<JobInfo>),
     Device(Value),
-    /// The BLE link of this hub address dropped.
-    Lost(String),
+    /// The BLE link of hub connection `conn_id` at `address` dropped.
+    Lost {
+        address: String,
+        conn_id: u64,
+    },
 }
 
 pub(crate) type Listener = Arc<Mutex<Option<Arc<dyn DeviceEvents>>>>;
@@ -60,11 +63,14 @@ fn deliver(ev: Event, listener: &Listener, hub: &Weak<dyn DeviceHub>) {
             Err(_) => return,
         },
         Event::Device(v) => (None, Some(v.to_string())),
-        Event::Lost(address) => {
+        Event::Lost { address, conn_id } => {
             // Forget the dead connection, so the next device.connect opens a new link.
-            // A print running on it cannot hold this up.
-            if let Some(hub) = hub.upgrade() {
-                hub.evict(&address);
+            // A print running on it cannot hold this up. When the printer has reconnected
+            // meanwhile, the address is not lost and the shell is not told so.
+            if let Some(hub) = hub.upgrade()
+                && !hub.evict(&address, conn_id)
+            {
+                return;
             }
             let v = json!({"address": address, "connected": false, "lost": true});
             (None, Some(v.to_string()))

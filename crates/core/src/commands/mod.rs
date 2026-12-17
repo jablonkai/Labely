@@ -258,6 +258,9 @@ pub(crate) fn check_dpi(dpi: u32) -> Result<u32, CommandError> {
     }
 }
 
+/// Largest length a command accepts, mm.
+pub(crate) const MAX_MM: f64 = 10_000.0;
+
 /// A finite number, optionally strictly positive.
 pub(crate) fn check_mm(name: &str, v: f64, positive: bool) -> Result<f64, CommandError> {
     if !v.is_finite() {
@@ -270,7 +273,7 @@ pub(crate) fn check_mm(name: &str, v: f64, positive: bool) -> Result<f64, Comman
             CommandError::bad_params(format!("`{name}` must be > 0 mm, got {v}")).with_param(name),
         );
     }
-    if v.abs() > 10_000.0 {
+    if v.abs() > MAX_MM {
         return Err(
             CommandError::bad_params(format!("`{name}` = {v} mm is implausibly large"))
                 .with_param(name),

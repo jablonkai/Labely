@@ -525,6 +525,7 @@ pub struct SimBleHost {
     last_link: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
     refuse_connect: std::sync::atomic::AtomicBool,
     links_opened: std::sync::atomic::AtomicUsize,
+    last_conn_id: std::sync::atomic::AtomicU64,
 }
 
 impl SimBleHost {
@@ -540,6 +541,7 @@ impl SimBleHost {
             last_link: Mutex::default(),
             refuse_connect: std::sync::atomic::AtomicBool::new(false),
             links_opened: std::sync::atomic::AtomicUsize::new(0),
+            last_conn_id: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -567,6 +569,11 @@ impl SimBleHost {
     /// Number of links opened so far.
     pub fn links_opened(&self) -> usize {
         self.links_opened.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Connection id the hub gave the most recent link.
+    pub fn last_conn_id(&self) -> u64 {
+        self.last_conn_id.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Whether the most recent link is still open (`false` when there was none).
@@ -629,6 +636,7 @@ impl labely_transport::callback::NativeBleHost for SimBleHost {
         &self,
         address: &str,
         _hub_address: &str,
+        conn_id: u64,
         sink: labely_transport::callback::NotifySink,
     ) -> Result<
         (Arc<dyn labely_transport::callback::NativeLink>, String),
@@ -644,6 +652,7 @@ impl labely_transport::callback::NativeBleHost for SimBleHost {
             config.connect_result = 0;
         }
         self.links_opened.fetch_add(1, Ordering::AcqRel);
+        self.last_conn_id.store(conn_id, Ordering::Release);
         let (sim, transport) = Simulator::start(config);
         let host = Arc::new(Mutex::new(transport));
         let open = Arc::new(AtomicBool::new(true));

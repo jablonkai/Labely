@@ -11,7 +11,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::commands::doc::validate_label;
-use crate::commands::element::validate_element;
+use crate::commands::element::{clamp_element, validate_element};
 use crate::document::{Document, FORMAT_VERSION};
 
 /// File extension of the native format.
@@ -75,18 +75,20 @@ fn from_value(v: Value) -> Result<Document, FileError> {
 
 /// Make a deserialized document satisfy what the commands assume: label and element values
 /// within the validated limits, unique element ids, and `next_id` above every element and
-/// group id. `next_id` is repaired; anything else is refused.
+/// group id. `next_id` is repaired and oversized props are lowered to their limits; anything
+/// else is refused.
 fn validate(doc: &mut Document) -> Result<(), FileError> {
     validate_label(&doc.label)
         .map_err(|e| FileError::Parse(format!("at `label`: {}", e.message)))?;
     let mut ids = HashSet::new();
     let mut max_id = 0u64;
-    for (p, page) in doc.pages.iter().enumerate() {
-        for (i, e) in page.elements.iter().enumerate() {
+    for (p, page) in doc.pages.iter_mut().enumerate() {
+        for (i, e) in page.elements.iter_mut().enumerate() {
             let at = |m: &str| FileError::Parse(format!("at `pages[{p}].elements[{i}]`: {m}"));
             if !ids.insert(e.id) {
                 return Err(at(&format!("duplicate element id {}", e.id.0)));
             }
+            clamp_element(e);
             validate_element(e).map_err(|err| at(&err.message))?;
             max_id = max_id.max(e.id.0).max(e.group.unwrap_or(0));
         }

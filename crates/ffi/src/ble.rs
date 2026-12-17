@@ -96,9 +96,11 @@ pub struct BleNotifySink {
     sink: NotifySink,
     /// Hub address of the link (`ble:<id>[?model=<id>]`), for the lost-link event.
     address: String,
-    /// Set once the link is closed or reported lost, so it is reported at most once and not
-    /// at all after `device.disconnect`.
-    closed: Arc<AtomicBool>,
+    /// The hub's id of the connection, so the event cannot hit a later one.
+    conn_id: u64,
+    /// Set while the link is connected: cleared when it is closed or reported lost, so it is
+    /// reported at most once, and not at all after `device.disconnect` or a failed connect.
+    live: Arc<AtomicBool>,
     events: EventTx,
 }
 
@@ -112,9 +114,12 @@ impl BleNotifySink {
     /// The link dropped.
     pub fn disconnected(&self) {
         self.sink.disconnected();
-        if !self.closed.swap(true, Ordering::AcqRel) {
+        if self.live.swap(false, Ordering::AcqRel) {
             // A send error only means the engine is gone.
-            let _ = self.events.send(Event::Lost(self.address.clone()));
+            let _ = self.events.send(Event::Lost {
+                address: self.address.clone(),
+                conn_id: self.conn_id,
+            });
         }
     }
 }
@@ -133,7 +138,7 @@ impl Host {
 
 struct Link {
     link: Arc<dyn NativeBleLink>,
-    closed: Arc<AtomicBool>,
+    live: Arc<AtomicBool>,
 }
 
 impl NativeLink for Link {
@@ -146,7 +151,7 @@ impl NativeLink for Link {
     }
 
     fn close(&self) {
-        self.closed.store(true, Ordering::Release);
+        self.live.store(false, Ordering::Release);
         self.link.disconnect();
     }
 }
@@ -178,17 +183,21 @@ impl NativeBleHost for Host {
         &self,
         address: &str,
         hub_address: &str,
+        conn_id: u64,
         sink: NotifySink,
     ) -> Result<(Arc<dyn NativeLink>, String), TransportError> {
-        let closed = Arc::new(AtomicBool::new(false));
+        let live = Arc::new(AtomicBool::new(false));
         let sink = Arc::new(BleNotifySink {
             sink,
             address: hub_address.to_owned(),
-            closed: Arc::clone(&closed),
+            conn_id,
+            live: Arc::clone(&live),
             events: self.events.clone(),
         });
         let link = self.ble.connect(address.to_owned(), sink)?;
+        // A link that dropped before this fails the handshake, so connect reports it.
+        live.store(true, Ordering::Release);
         let name = link.name();
-        Ok((Arc::new(Link { link, closed }), name))
+        Ok((Arc::new(Link { link, live }), name))
     }
 }

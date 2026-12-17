@@ -82,7 +82,7 @@ Hints:
 | `qr.parse` | query | data → content {kind, …fields}, exact, ok, problems [{field, kind, message}] |
 | `qr.build` | query | kind (text, url, wifi, contact, email, phone, sms) and its fields → data (escaped), ok, problems |
 | `pdf.page` | query | path or data_base64 (PDF, ≤ 32 MiB), page (1-based, default 1), crop {left, top, right, bottom} (fractions of the page), max_px (preview side, default 1024, ≤ 2048, 0 = none) → pages, page, page_width_mm, page_height_mm, width_mm, height_mm, png_base64, width_px, height_px |
-| `element.set_props` | edit | id, props (any frame or kind property, plus hide_when_empty (leave the element out of a label on which all its bindings are empty), flip_h, flip_v, color `black`/`red` (red prints red on models with `red`); text `spans` [{start, end, bold, italic, underline, font_size_pt}]; image `crop` {left, top, right, bottom} in 0–1; `mirror: null` unlinks a mirror copy) |
+| `element.set_props` | edit | id, props (any frame or kind property, plus hide_when_empty (leave the element out of a label on which all its bindings are empty), flip_h, flip_v, color `black`/`red` (red prints red on models with `red`); text `spans` [{start, end, bold, italic, underline, font_size_pt}]; image `crop` {left, top, right, bottom} in 0–1; `mirror: null` unlinks a mirror copy). Every command that sets them limits font sizes to 1000 pt, line_spacing to 100, letter_spacing_mm to ±100 and strokes, dashes and corner radii to 10 000 mm |
 | `element.move` / `.resize` / `.rotate` | edit | id, x_mm, y_mm / width_mm, height_mm / rotation_deg |
 | `element.delete` | edit | ids |
 | `element.duplicate` | edit | id, dx_mm, dy_mm |
