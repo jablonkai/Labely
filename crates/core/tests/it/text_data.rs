@@ -139,3 +139,44 @@ fn font_list_falls_back_to_the_default_font() {
     let r = ok(&mut s, "font.list", json!({}));
     assert_eq!(r["fonts"], json!(["Noto Sans"]));
 }
+
+#[test]
+fn rotating_the_label_turns_the_mirror_axis() {
+    let mut s = session_with_doc(); // 40 × 30
+    let src = add_text(&mut s, "Hello"); // 1,1 30×8
+    let mut mirror = |axis: &str| {
+        ok(&mut s, "element.mirror", json!({"id": src, "axis": axis}))["id"]
+            .as_u64()
+            .unwrap()
+    };
+    let (h, v) = (mirror("horizontal"), mirror("vertical"));
+    let before = elements(&s);
+
+    ok(&mut s, "doc.rotate_label", json!({}));
+    // Centres (24, 5) and (16, 25) turn clockwise to (30 − 5, 24) and (30 − 25, 16).
+    for (id, axis, x, y, flip) in [
+        (h, "vertical", 10.0, 20.0, "flip_v"),
+        (v, "horizontal", -10.0, 12.0, "flip_h"),
+    ] {
+        let e = by_id(&s, id);
+        assert_eq!(e["mirror"]["axis"], axis);
+        assert_eq!(
+            (e["x_mm"].as_f64(), e["y_mm"].as_f64()),
+            (Some(x), Some(y)),
+            "{axis}"
+        );
+        // A half turn and the other flip are the same as the flip before the turn.
+        assert_eq!(
+            (e["rotation_deg"].as_f64(), e[flip].as_bool()),
+            (Some(270.0), Some(true))
+        );
+    }
+    ok(&mut s, "doc.rotate_label", json!({"direction": "ccw"}));
+    assert_eq!(elements(&s), before);
+
+    // The content stays, so the copy keeps its axis and follows the new centre line.
+    ok(&mut s, "doc.rotate_label", json!({"rotate_content": false}));
+    let e = by_id(&s, h);
+    assert_eq!(e["mirror"]["axis"], "horizontal");
+    assert_eq!(e["x_mm"].as_f64(), Some(30.0 - 1.0 - 30.0));
+}
