@@ -18,8 +18,8 @@ Connect key. GitHub Actions is stopped for the account, so no workflow can run y
   GitHub release and uploads every file. A pull request only runs `dist plan`.
 - **Custom jobs for the rest.** dist calls three reusable workflows:
   - `release-studio.yml` builds the studio packages next to the CLI archives. It replaces
-    `package.yml` and still runs alone on packaging changes.
-  - `release-mobile.yml` builds the store builds.
+    `package.yml`. `check-studio.yml` calls it on packaging changes.
+  - `release-mobile.yml` builds the store builds. `check-mobile.yml` calls it on changes.
   - `release-checksums.yml` runs after the release is published.
   Whatever a job uploads as an `artifacts-*` artefact goes into the GitHub release.
 - **SHA256SUMS.** The checksum job downloads the files of the published release and uploads one
@@ -43,11 +43,13 @@ Connect key. GitHub Actions is stopped for the account, so no workflow can run y
   release without certificates still publishes unsigned desktop packages. An unset secret is an
   empty variable, which cargo-packager takes as a value; the workflows only set the variables
   when the secrets are there, and the xtask ignores an empty `LABELY_SIGNING_IDENTITY`.
-  [releasing.md](../releasing.md) lists the secrets.
+  [releasing.md](../releasing.md) lists the secrets. The `check-*` workflows pass none on, so
+  a pull request never gets one (#266).
 - **dist 0.34.0 workaround.** dist 0.34.0 writes the custom jobs as
   `uses: $/.github/workflows/...`, which GitHub rejects; 0.33.1 wrote `./`. The three lines are
   fixed by hand, `allow-dirty = ["ci"]` stops dist from comparing the file, and an xtask test
-  fails if the bug comes back.
+  fails if the bug comes back. The read-only workflow token and the tag names passed through
+  `env:` are hand fixes too, with a test (#266).
 
 ## Consequences
 - No workflow has run. `actionlint` accepts the four files and `dist plan` accepts the config,

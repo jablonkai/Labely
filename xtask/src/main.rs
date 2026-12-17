@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
+#[cfg(unix)]
+use sha2::{Digest as _, Sha256};
 
 /// Allowed workspace dependencies per crate (ADR-0003). Anything else is an upward edge.
 const LAYERS: &[(&str, &[&str])] = &[
@@ -728,14 +730,50 @@ const fn default_formats() -> &'static str {
     }
 }
 
-/// The architecture in the name of cargo-packager's `AppRun-<arch>` download.
+/// The name of cargo-packager's `AppRun` download for an architecture, and its SHA-256.
+///
+/// The digests are of the files of the `apprun-old` release (see `fetch_apprun`), downloaded
+/// on 2026-12-17. GitHub reports the same ones for the assets.
 #[cfg(unix)]
-fn apprun_arch(arch: &str) -> &str {
-    match arch {
-        "x86" => "i686",
-        "arm" => "armhf",
-        other => other,
+fn apprun_file(arch: &str) -> Option<(&'static str, &'static str)> {
+    Some(match arch {
+        "x86_64" => (
+            "AppRun-x86_64",
+            "f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f",
+        ),
+        "aarch64" => (
+            "AppRun-aarch64",
+            "072f17c0895a85c490282fe5395c5007e5fc75da727e553b3b8fb680feb11578",
+        ),
+        "x86" => (
+            "AppRun-i686",
+            "a573a682b1a4a3e9b5dddbd1f5785749b7bba6013149b51ae99d0f123fe11691",
+        ),
+        "arm" => (
+            "AppRun-armhf",
+            "b14d89f0762bcf09fc6af2359d936675928b8833ff52a1aeda68cb28a309f6ba",
+        ),
+        _ => return None,
+    })
+}
+
+/// Checks the SHA-256 of a downloaded file and deletes the file when it does not match.
+#[cfg(unix)]
+fn verify_sha256(path: &std::path::Path, expected: &str) -> Result<()> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let actual: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if actual != expected {
+        std::fs::remove_file(path)
+            .with_context(|| format!("deleting {}, which has a wrong SHA-256", path.display()))?;
+        bail!(
+            "{} has the SHA-256 {actual}, not the pinned {expected}; the file was deleted",
+            path.display()
+        );
     }
+    Ok(())
 }
 
 /// Where cargo-packager keeps the tools it downloads on Linux: `.cargo-packager` in the XDG
@@ -768,23 +806,25 @@ fn builds_appimage(formats: &str) -> bool {
 /// cargo-packager 0.11.8 downloads the file only when it is missing and gives it mode 0764.
 /// Its script copies the file into the AppDir, where it arrives as 0744, and appimagetool
 /// refuses an `AppRun` below 0755. So the file is put there first, with `fetch` when it is
-/// missing, and gets the mode the copy needs.
+/// missing, and gets the mode the copy needs once its SHA-256 is the pinned one.
 #[cfg(unix)]
 fn ensure_apprun(
     tools_dir: &std::path::Path,
-    arch: &str,
+    (name, sha256): (&str, &str),
     fetch: impl FnOnce(&str, &std::path::Path) -> Result<()>,
 ) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
 
     let dir = tools_dir.join("AppImage");
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let name = format!("AppRun-{}", apprun_arch(arch));
-    let path = dir.join(&name);
-    if !path.exists() {
+    let path = dir.join(name);
+    if path.exists() {
+        verify_sha256(&path, sha256)?;
+    } else {
         // A partial download must not be taken for the file.
         let partial = dir.join(format!("{name}.partial"));
-        fetch(&name, &partial)?;
+        fetch(name, &partial)?;
+        verify_sha256(&partial, sha256)?;
         std::fs::rename(&partial, &path)
             .with_context(|| format!("moving {} into place", path.display()))?;
     }
@@ -792,7 +832,8 @@ fn ensure_apprun(
         .with_context(|| format!("setting the mode of {}", path.display()))
 }
 
-/// Downloads cargo-packager's `AppRun` (the URL is the one cargo-packager 0.11.8 uses).
+/// Downloads cargo-packager's `AppRun` (the URL is the one cargo-packager 0.11.8 uses). The
+/// files of that release can be replaced, so `ensure_apprun` checks the digest.
 #[cfg(unix)]
 fn fetch_apprun(name: &str, to: &std::path::Path) -> Result<()> {
     let url = format!(
@@ -844,7 +885,9 @@ fn package(formats: Option<String>) -> Result<()> {
         let tools_dir =
             packager_tools_dir(std::env::var_os("XDG_CACHE_HOME"), std::env::var_os("HOME"))
                 .context("finding the cache directory of cargo-packager")?;
-        ensure_apprun(&tools_dir, std::env::consts::ARCH, fetch_apprun)?;
+        let arch = std::env::consts::ARCH;
+        let file = apprun_file(arch).with_context(|| format!("no AppRun for {arch}"))?;
+        ensure_apprun(&tools_dir, file, fetch_apprun)?;
     }
     cmd.args(["--formats", formats]);
     eprintln!("$ cargo packager --config <packager.json> --formats {formats}");
@@ -1156,6 +1199,52 @@ mod tests {
         }
     }
 
+    /// The fixes of docs/releasing.md that a later `dist generate` would undo (#266).
+    #[test]
+    fn release_workflow_keeps_the_hand_fixes() {
+        let release = include_str!("../../.github/workflows/release.yml");
+        let (top, jobs) = release.split_once("\njobs:").unwrap_or_default();
+        assert!(top.contains("\"contents\": \"read\""), "workflow token");
+        assert!(!top.contains("\"write\""), "workflow token");
+        // `host` and `custom-release-checksums`
+        assert_eq!(jobs.matches("\"contents\": \"write\"").count(), 2);
+        // A tag name reaches a shell only through `env:`.
+        for line in jobs.lines().map(str::trim_start) {
+            if line.contains("github.ref_name") || line.contains("outputs.tag") {
+                assert!(
+                    ["tag: ", "tag-flag: ", "TAG: "]
+                        .iter()
+                        .any(|key| line.starts_with(key)),
+                    "{line}"
+                );
+            }
+        }
+    }
+
+    /// The workflows that use signing secrets have no pull request trigger, and the ones that
+    /// call them for a pull request pass no secrets on (#266).
+    #[test]
+    fn pull_requests_get_no_signing_secrets() {
+        for signing in [
+            include_str!("../../.github/workflows/release-studio.yml"),
+            include_str!("../../.github/workflows/release-mobile.yml"),
+        ] {
+            assert!(signing.contains("secrets."));
+            assert!(!signing.contains("pull_request:"));
+        }
+        for check in [
+            include_str!("../../.github/workflows/check-studio.yml"),
+            include_str!("../../.github/workflows/check-mobile.yml"),
+        ] {
+            assert!(check.contains("pull_request:"));
+            assert!(
+                !check
+                    .lines()
+                    .any(|l| l.trim_start().starts_with("secrets:"))
+            );
+        }
+    }
+
     /// The Xcode project repeats the workspace version; Android reads it from Cargo.toml.
     #[test]
     fn ios_version_is_the_workspace_version() {
@@ -1199,41 +1288,55 @@ mod tests {
         assert!(!builds_appimage("app,dmg"));
     }
 
-    /// appimagetool refuses an `AppRun` below mode 0755 (#171).
+    /// appimagetool refuses an `AppRun` below mode 0755 (#171). Only a file with the pinned
+    /// SHA-256 gets that mode (#266).
     #[cfg(unix)]
     #[test]
-    fn ensure_apprun_leaves_an_executable_file() -> Result<()> {
+    fn ensure_apprun_leaves_a_verified_executable_file() -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
 
+        // The SHA-256 of "good".
+        const GOOD: &str = "770e607624d689265ca6c44884d0807d9b054d23c473c106c72be9de08b7376c";
         let tools =
             std::env::temp_dir().join(format!("labely-xtask-apprun-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tools);
         let mode = |path: &std::path::Path| -> Result<u32> {
             Ok(std::fs::metadata(path)?.permissions().mode() & 0o777)
         };
-
-        // Missing: fetched, under the name cargo-packager looks for.
-        ensure_apprun(&tools, "x86", |name, to| {
-            assert_eq!(name, "AppRun-i686");
-            std::fs::write(to, "fetched")?;
-            Ok(())
-        })?;
-        let apprun = tools.join("AppImage/AppRun-i686");
-        assert_eq!(std::fs::read_to_string(&apprun)?, "fetched");
-        assert_eq!(mode(&apprun)?, 0o755);
-        assert!(!tools.join("AppImage/AppRun-i686.partial").exists());
-
-        // Already there with cargo-packager's mode: kept, and made executable for all.
-        let cached = tools.join("AppImage/AppRun-aarch64");
-        std::fs::write(&cached, "cached")?;
-        std::fs::set_permissions(&cached, std::fs::Permissions::from_mode(0o764))?;
-        ensure_apprun(&tools, "aarch64", |_, _| bail!("must not fetch"))?;
-        assert_eq!(std::fs::read_to_string(&cached)?, "cached");
-        assert_eq!(mode(&cached)?, 0o755);
+        let path = tools.join("AppImage/AppRun-test");
+        let partial = tools.join("AppImage/AppRun-test.partial");
+        let file = ("AppRun-test", GOOD);
 
         // A failed fetch leaves no file behind.
-        assert!(ensure_apprun(&tools, "arm", |_, _| bail!("offline")).is_err());
-        assert!(!tools.join("AppImage/AppRun-armhf").exists());
+        assert!(ensure_apprun(&tools, file, |_, _| bail!("offline")).is_err());
+        assert!(!path.exists());
+
+        // A download with another digest is deleted and named in the error.
+        let error = ensure_apprun(&tools, file, |_, to| Ok(std::fs::write(to, "bad")?))
+            .err()
+            .context("a bad download was accepted")?
+            .to_string();
+        assert!(error.contains(GOOD) && error.contains("AppRun-test"));
+        assert!(!path.exists() && !partial.exists());
+
+        // Missing: fetched, under the name cargo-packager looks for.
+        ensure_apprun(&tools, file, |name, to| {
+            assert_eq!(name, "AppRun-test");
+            Ok(std::fs::write(to, "good")?)
+        })?;
+        assert_eq!(std::fs::read_to_string(&path)?, "good");
+        assert_eq!(mode(&path)?, 0o755);
+        assert!(!partial.exists());
+
+        // Already there with cargo-packager's mode: kept, and made executable for all.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o764))?;
+        ensure_apprun(&tools, file, |_, _| bail!("must not fetch"))?;
+        assert_eq!(mode(&path)?, 0o755);
+
+        // Already there with another digest: deleted.
+        std::fs::write(&path, "bad")?;
+        assert!(ensure_apprun(&tools, file, |_, _| bail!("must not fetch")).is_err());
+        assert!(!path.exists());
 
         std::fs::remove_dir_all(&tools)?;
         Ok(())

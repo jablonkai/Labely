@@ -59,15 +59,21 @@ A secret is set as `env:` on the one step that signs, never in `GITHUB_ENV`, and
 removes the key file it wrote (`upload.jks`, `AuthKey.p8`) when it ends. So no other step and
 no post step of an action sees a signing secret. Keep it that way when you change a workflow.
 
+A pull request never gets a signing secret. `release-studio.yml` and `release-mobile.yml` have
+no `pull_request` trigger. `check-studio.yml` and `check-mobile.yml` call them for a pull
+request without `secrets:`, so the same jobs build unsigned packages. An `if:` or an empty
+`env:` in the signing step is not enough, because the runner still receives every secret the
+job names. Starting the two workflows by hand (`workflow_dispatch`) does use the secrets: do
+that only on a branch whose code you have read.
+
 ## Third-party actions
 
-An action that is not GitHub's own (`actions/*`) is pinned to a full commit SHA, with the
+Every action, also GitHub's own (`actions/*`), is pinned to a full commit SHA, with the
 version in a comment: `uses: owner/action@<40-character SHA> # v1.2.3`. `ci.yml` and
 `advisories.yml` run with a read-only token.
 
 Dependabot (`.github/dependabot.yml`) opens one pull request a week with the action updates:
-the new SHA and version comment of each pinned action, and the new major tag of GitHub's own
-actions. Before you merge it, check that:
+the new SHA and version comment of each pinned action. Before you merge it, check that:
 
 - Each pin is still a 40-character SHA with its `# vX.Y.Z` comment, and it is the same in
   every workflow that uses the action.
@@ -78,18 +84,27 @@ actions. Before you merge it, check that:
 - `.github/workflows/release.yml` is not in the diff. Dependabot is told to skip it, because
   the file is generated (see below).
 
-CI on the pull request runs `ci.yml`, and `release-mobile.yml` when that file changes. The
-other release workflows do not run for such a pull request, so read their part of the diff
-with more care.
+CI on the pull request runs `ci.yml`, and `release-studio.yml` or `release-mobile.yml` when
+that file changes. `release-checksums.yml` and the jobs of `release.yml` after the plan do not
+run for a pull request, so read their part of the diff with more care.
 
 To update an action by hand, take the SHA with the same `gh api` command and change the SHA
-and the comment in every workflow.
+and the comment in every workflow. The actions of `release.yml` are pinned in
+`dist-workspace.toml` (`[dist.github-action-commits]`), and only by hand.
 
 ## Changing the release workflow
 
-`.github/workflows/release.yml` is generated. Change `dist-workspace.toml`, run `dist generate`,
-then change the three `uses: $/.github/workflows/` lines to `uses: ./.github/workflows/`
-(a dist 0.34.0 bug; `cargo test -p xtask` checks it).
+`.github/workflows/release.yml` is generated. Change `dist-workspace.toml`, take out its
+`allow-dirty` line (dist refuses to write the file while it is there), run
+`dist generate --mode ci` and put the line back. Then repeat the fixes that dist 0.34.0 has no
+setting for. `git diff` shows them, and `cargo test -p xtask` checks them:
+
+- Change the three `uses: $/.github/workflows/` lines to `uses: ./.github/workflows/`.
+- Set the permissions of the workflow to `"contents": "read"`, and give the `host` job
+  `"contents": "write"`. The checksum job gets its own from `dist-workspace.toml`.
+- Pass the tag to a shell as `TAG` in the `env:` of the step, never as `${{ ... }}` in `run:`.
+  There are five places: `plan`, the two `dist build` steps, `dist host` and
+  `gh release create`. The `Build artifacts` step needs `shell: bash` for that.
 
 ## Local release builds
 

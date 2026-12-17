@@ -1,0 +1,20 @@
+name: Check studio packages
+
+# Builds the packages of release-studio.yml for a pull request, unsigned. The secrets are not
+# passed on (no `secrets:`), so the job that runs the code of the pull request never gets a
+# signing secret (docs/releasing.md).
+on:
+  pull_request:
+    paths:
+      - crates/studio/packaging/**
+      - dist-workspace.toml
+      - xtask/**
+      - .github/workflows/check-studio.yml
+      - .github/workflows/release-studio.yml
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    uses: ./.github/workflows/release-studio.yml

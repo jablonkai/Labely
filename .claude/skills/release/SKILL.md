@@ -23,7 +23,8 @@ codes). Re-read `docs/releasing.md` if anything below seems out of date.
 - It calls three reusable workflows: `release-studio.yml` (studio via `cargo xtask package`),
   `release-mobile.yml` (Android AAB/APK, iOS archive/IPA), and, after publishing,
   `release-checksums.yml` (`SHA256SUMS` over every file). Studio and mobile also have
-  `workflow_dispatch` and path-filtered PR triggers, so they can be test-run without a tag.
+  `workflow_dispatch`, and `check-studio.yml` and `check-mobile.yml` call them, unsigned, for
+  a pull request, so they can be test-run without a tag.
 - Every signing secret is optional; without them the run is green but unsigned and says so
   in a notice. Secret names are in `docs/releasing.md`.
 
@@ -121,6 +122,5 @@ even if an earlier message said "release it" in general terms.
 
 ## Changing the release workflow
 
-Never hand-edit `release.yml` beyond the known fix: change `dist-workspace.toml`, run
-`dist generate`, then change the three `uses: $/.github/workflows/` lines to
-`uses: ./.github/workflows/` (dist 0.34.0 bug; `cargo test -p xtask` checks it).
+Never hand-edit `release.yml` beyond the known fixes: follow "Changing the release workflow" in
+`docs/releasing.md` (`cargo test -p xtask` checks the fixes).
