@@ -1,5 +1,5 @@
-//! Side panels: layers, properties (generated from the command schemas), check results,
-//! printers, the status bar, the welcome screen and the print-raster preview.
+//! Panel contents used by the inspector, the left rail and the dialogs: properties (generated
+//! from the command schemas), serials, check results, printers and the print-raster preview.
 
 use egui::{Context, RichText, Ui};
 use labely_core::document::{SerialKind, SerialRestart};
