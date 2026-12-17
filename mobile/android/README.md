@@ -49,7 +49,8 @@ Other apps can hand things to `MainActivity` (#225): a picture shared with `ACTI
 (`image/*`) starts a new label of the default size with the picture on it, and a `.labely` file
 opened with `ACTION_VIEW` (type `application/x-labely`, or a path ending in `.labely`) opens as
 a new label in app storage. `labely://open#…` links open as in ADR-0057. Both go through the
-engine's document parser and the app's 32 MB and picture limits.
+engine's document parser and the app's 32 MB and picture limits. A shared picture must be a
+`content://` URI; a `file://` label must be a regular file outside the app's own data folder.
 
 ## AppFunctions
 
