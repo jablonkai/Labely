@@ -969,7 +969,8 @@ fn barcode_layer(
     ctx.issues.push(RenderIssue::CodeLayout {
         element_id: el.id,
         module_dots: module,
-        slack_dots: frame_x,
+        slack_x_dots: frame_x,
+        slack_y_dots: 0,
         quiet_modules: if bearer.is_some() { 0 } else { 10 },
     });
     let bar_y = if p.human_readable == HumanReadable::Above {
@@ -1074,7 +1075,8 @@ fn code2d_layer(
     ctx.issues.push(RenderIssue::CodeLayout {
         element_id: el.id,
         module_dots: module,
-        slack_dots: x0.min(y0),
+        slack_x_dots: x0,
+        slack_y_dots: y0,
         quiet_modules: match p.symbology {
             Symbology2d::Qr | Symbology2d::Gs1Qr => 4,
             _ => 1,

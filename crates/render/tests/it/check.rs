@@ -115,6 +115,109 @@ fn quiet_zone_follows_the_fitted_length() {
     }
 }
 
+/// Add `pages` after the first page of the open document. No command makes a second page,
+/// but a file may hold several.
+fn add_pages(s: &mut Session, pages: &[Value]) {
+    let text = labely_core::file::to_json(s.doc(None).unwrap()).unwrap();
+    let mut v: Value = serde_json::from_str(&text).unwrap();
+    for elements in pages {
+        v["pages"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "elements": elements }));
+    }
+    let doc = labely_core::file::from_json(&v.to_string()).unwrap();
+    s.adopt_unsaved(doc, None);
+}
+
+/// An element takes quiet zone only from the codes of its own page.
+#[test]
+fn quiet_zone_ignores_the_other_pages() {
+    let rect = json!({"id": 100, "type": "rect", "x_mm": 31, "y_mm": 5, "width_mm": 5,
+        "height_mm": 20, "fill": true});
+    let qr = json!({"id": 101, "type": "code2d", "symbology": "qr", "data": "LABELY",
+        "x_mm": 10, "y_mm": 5, "width_mm": 20.5, "height_mm": 20.5});
+    for (pages, warns) in [
+        (vec![json!([rect]), json!([qr])], false),
+        (vec![json!([rect, qr])], true),
+    ] {
+        let mut s = session();
+        add_pages(&mut s, &pages);
+        let r = rules(&mut s);
+        assert_eq!(
+            r.contains(&("quiet_zone".to_owned(), Some(101))),
+            warns,
+            "{pages:?}: {r:?}"
+        );
+    }
+}
+
+/// The blank part of a tall or wide 2D box counts on the sides where it is.
+#[test]
+fn quiet_zone_counts_the_blank_part_of_a_2d_box_per_axis() {
+    // (x, y, width, height, rotation, warns) on a 50 × 30 mm label
+    let cases = [
+        // Tall box flush with the top and bottom edge, then with the left edge.
+        (15.0, 0.0, 18.0, 30.0, 0, false),
+        (0.0, 0.0, 18.0, 30.0, 0, true),
+        // Wide box flush with the left and right edge, then with the top edge.
+        (0.0, 6.0, 50.0, 18.0, 0, false),
+        (0.0, 0.0, 50.0, 18.0, 0, true),
+        // A wide box turned into a tall one, and the other way round.
+        (10.0, 6.0, 30.0, 18.0, 90, false),
+        (-6.0, 6.0, 30.0, 18.0, 270, true),
+        (16.0, -10.0, 18.0, 50.0, 90, false),
+    ];
+    for (x, y, w, h, deg, warns) in cases {
+        let mut s = session();
+        let id = add(
+            &mut s,
+            "element.add_code2d",
+            json!({"x_mm": x, "y_mm": y, "width_mm": w, "height_mm": h, "rotation_deg": deg,
+                "data": "LABELY"}),
+        );
+        let r = rules(&mut s);
+        assert_eq!(
+            r.contains(&("quiet_zone".to_owned(), Some(id))),
+            warns,
+            "{x} {y} {w}×{h} at {deg}°: {r:?}"
+        );
+    }
+}
+
+/// A page that cannot be rendered does not shift the round-trip of the pages after it.
+#[test]
+fn a_failed_page_does_not_shift_the_round_trip() {
+    let mut s = session();
+    let env = s.execute(
+        "doc.set_label",
+        json!({"width_mm": 200, "media": "continuous", "fit_length": true, "fit_max_mm": 2700}),
+    );
+    assert!(env.ok, "{:?}", env.error);
+    // So far down that the raster of this page is over the pixel limit.
+    add(
+        &mut s,
+        "element.add_rect",
+        json!({"x_mm": 5, "y_mm": 2650, "width_mm": 10, "height_mm": 10}),
+    );
+    let qr = |id: u64, data: &str| {
+        json!({"id": id, "type": "code2d", "symbology": "qr", "data": data,
+            "x_mm": 10, "y_mm": 5, "width_mm": 20, "height_mm": 20})
+    };
+    let cover = json!({"id": 103, "type": "rect", "x_mm": 5, "y_mm": 2, "width_mm": 30,
+        "height_mm": 26, "fill": true});
+    add_pages(
+        &mut s,
+        &[json!([qr(101, "FIRST")]), json!([qr(102, "SECOND"), cover])],
+    );
+    let r = rules(&mut s);
+    let of = |rule: &str| -> Vec<Option<u64>> {
+        r.iter().filter(|i| i.0 == rule).map(|i| i.1).collect()
+    };
+    assert_eq!(of("render_failed"), [None], "{r:?}");
+    assert_eq!(of("code_unreadable"), [Some(102)], "{r:?}");
+}
+
 /// A box wide enough for the bars but too low for them is not reported as too narrow.
 #[test]
 fn a_low_barcode_box_is_reported_as_a_height_problem() {

@@ -562,7 +562,7 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
                         "raise fit_max_mm with doc.set_label, or shorten the content",
                     ));
                 }
-                pages.push(label);
+                pages.push((page, label));
             }
             Err(e) => issues.push(CheckIssue::new(
                 "render_failed",
@@ -610,8 +610,8 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
     let mut code_text = std::collections::BTreeMap::new();
     let page_issues = pages
         .iter()
-        .flat_map(|p| p.out.issues.iter().map(move |i| (p.fit, i)));
-    for (fit, issue) in page_issues {
+        .flat_map(|(page, l)| l.out.issues.iter().map(move |i| (*page, l.fit, i)));
+    for (page, fit, issue) in page_issues {
         issues.push(match issue {
             RenderIssue::CodeText { element_id, text } => {
                 code_text.insert(*element_id, text.as_str());
@@ -723,7 +723,8 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
             RenderIssue::CodeLayout {
                 element_id,
                 module_dots,
-                slack_dots,
+                slack_x_dots,
+                slack_y_dots,
                 quiet_modules,
             } => {
                 let Some(e) = doc.element(*element_id) else {
@@ -731,19 +732,24 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
                 };
                 let horizontal_only = matches!(e.kind, ElementKind::Barcode(_));
                 let need_mm = f64::from(quiet_modules * module_dots) * 25.4 / f64::from(dpi);
-                let slack_mm = f64::from(*slack_dots) * 25.4 / f64::from(dpi);
+                let mm = |dots: u32| f64::from(dots) * 25.4 / f64::from(dpi);
+                let slack = page_slack(
+                    e.rotation_deg,
+                    (mm(*slack_x_dots), mm(*slack_y_dots)),
+                    horizontal_only,
+                );
                 let bottom = rotated_bounds(e).3;
                 let below_mm = match fit {
                     // A fitted label ends after its last dot, maybe inside the blank part of
                     // the box; no symbol has less below it than the last dot of the label.
                     Some(f) => {
-                        (f.length_mm - bottom).max(f.length_mm - f.content_mm - slack_mm)
+                        (f.length_mm - bottom).max(f.length_mm - f.content_mm - slack.1)
                     }
                     None => (label.height_mm - bottom).max(0.0),
                 };
-                let have_mm = (slack_mm
-                    + clearance(e, &visible, label.width_mm, below_mm, horizontal_only))
-                .max(0.0);
+                let others = doc.pages.get(page).map_or(&[][..], |p| &p.elements);
+                let have_mm =
+                    clearance(e, others, label.width_mm, below_mm, slack, horizontal_only).max(0.0);
                 if have_mm + EPS < need_mm {
                     CheckIssue::new(
                         "quiet_zone",
@@ -764,9 +770,9 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
     }
 
     // Barcode round-trip: every visible code must decode from the rendered raster.
-    for (page_idx, label) in pages.iter().enumerate() {
+    for (page_idx, label) in &pages {
         let decoded = renderer.decode_codes(&label.out.bitmap);
-        let Some(page) = doc.pages.get(page_idx) else {
+        let Some(page) = doc.pages.get(*page_idx) else {
             continue;
         };
         for e in page
@@ -818,14 +824,32 @@ fn collect_bindings(v: &serde_json::Value, out: &mut Vec<String>) {
     }
 }
 
-/// Free space in mm around `e` on its quiet-zone sides, up to the label edge or the nearest
-/// other visible element. `below_mm` is the space down to the end of the label.
+/// The blank `(x, y)` space inside the box of a code, turned with the box to the axes of the
+/// page. Between quarter turns the smaller one counts on every side. A 1D code
+/// (`horizontal_only`) is measured only along its bars, so its x space counts either way.
+fn page_slack(rotation_deg: f64, (x, y): (f64, f64), horizontal_only: bool) -> (f64, f64) {
+    let quarters = rotation_deg.rem_euclid(180.0) / 90.0;
+    if horizontal_only {
+        (x, x)
+    } else if (quarters - quarters.round()).abs() > 1e-9 {
+        (x.min(y), x.min(y))
+    } else if quarters.round() == 1.0 {
+        (y, x)
+    } else {
+        (x, y)
+    }
+}
+
+/// Free space in mm around the symbol of `e` on its quiet-zone sides, up to the label edge or
+/// the nearest other visible element of its page (`others`). `below_mm` is the space from the
+/// box down to the end of the label, `slack` the blank space inside the box per page axis.
 /// `horizontal_only` for 1D codes (left and right of the bars).
 fn clearance(
     e: &Element,
-    others: &[&Element],
+    others: &[Element],
     width_mm: f64,
     below_mm: f64,
+    slack: (f64, f64),
     horizontal_only: bool,
 ) -> f64 {
     let b = rotated_bounds(e);
@@ -847,7 +871,7 @@ fn clearance(
             (_, -1) => b.1.max(0.0),
             _ => below_mm,
         };
-        for o in others.iter().filter(|o| o.id != e.id) {
+        for o in others.iter().filter(|o| !o.hidden && o.id != e.id) {
             let ob = rotated_bounds(o);
             if overlaps(b, ob) {
                 continue; // overlapping elements are a decode problem, not a quiet-zone one
@@ -869,7 +893,7 @@ fn clearance(
             };
             gap = gap.min(d);
         }
-        min = min.min(gap);
+        min = min.min(gap + if dx != 0 { slack.0 } else { slack.1 });
     }
     if min.is_finite() { min } else { 0.0 }
 }
