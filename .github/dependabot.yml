@@ -1,6 +1,5 @@
-# Dependabot keeps the actions in .github/workflows up to date: the SHA pins of the third-party
-# actions, with their `# vX.Y.Z` comments, and the major tags of GitHub's own actions. One
-# grouped pull request a week. See "Third-party actions" in docs/releasing.md.
+# Dependabot keeps the actions in .github/workflows up to date: the SHA pins with their
+# `# vX.Y.Z` comments. One grouped pull request a week. See "Third-party actions" in docs/releasing.md.
 version: 2
 
 updates:

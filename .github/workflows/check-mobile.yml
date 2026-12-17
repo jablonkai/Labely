@@ -1,0 +1,19 @@
+name: Check store builds
+
+# Builds the packages of release-mobile.yml for a pull request, unsigned. The secrets are not
+# passed on (no `secrets:`), so the job that runs the code of the pull request never gets a
+# signing secret (docs/releasing.md).
+on:
+  pull_request:
+    paths:
+      - mobile/android/app/build.gradle.kts
+      - mobile/ios/Labely/ExportOptions.plist
+      - .github/workflows/check-mobile.yml
+      - .github/workflows/release-mobile.yml
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    uses: ./.github/workflows/release-mobile.yml

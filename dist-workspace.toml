@@ -9,13 +9,16 @@ cargo-dist-version = "0.34.0"
 # `dist generate` writes .github/workflows/release.yml (ADR-0039).
 ci = "github"
 # dist 0.34.0 writes the custom jobs as `uses: $/.github/workflows/...`, which GitHub rejects
-# (0.33.1 wrote `./`). After `dist generate`, change the three `$/` to `./` by hand. Until a
-# dist release fixes it, dist must not compare the file with what it would generate.
+# (0.33.1 wrote `./`), and it always gives the whole workflow `contents: write` and writes tag
+# names into shell lines. These are fixed by hand after `dist generate`, so dist must not
+# compare the file with what it would generate. The steps are in docs/releasing.md.
 allow-dirty = ["ci"]
 # The studio packages and the store builds are built next to the CLI archives, and
 # SHA256SUMS is added once the release is published.
 local-artifacts-jobs = ["./release-studio", "./release-mobile"]
 post-announce-jobs = ["./release-checksums"]
+# The only custom job that writes to the release.
+github-custom-job-permissions = { "release-checksums" = { contents = "write" } }
 # A pull request only plans the release.
 pr-run-mode = "plan"
 hosting = "github"
@@ -27,6 +30,12 @@ targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-apple-da
 install-path = "CARGO_HOME"
 # A sha256 file next to every archive
 checksum = "sha256"
+
+# The commits of GitHub's own actions in release.yml. Dependabot does not see them.
+[dist.github-action-commits]
+"actions/checkout" = "d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0"
+"actions/upload-artifact" = "cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2"
+"actions/download-artifact" = "9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2"
 
 # System libraries of the Linux build: BlueZ over D-Bus (BLE) and libudev (serial).
 [dist.dependencies.apt]
