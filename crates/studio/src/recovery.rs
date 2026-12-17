@@ -6,7 +6,7 @@
 //! `doc.save` writes it. The studio writes them itself, into its own data directory; no
 //! command and no agent reaches them. Nothing about printers or print jobs is stored.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, TryLockError};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -89,6 +89,11 @@ pub struct Recovery {
     found: Vec<Found>,
     /// Session directories of crashed studios, locked while their copies are offered.
     orphans: Vec<(PathBuf, File)>,
+    /// Those of them, still locked, where the copy of a restored document stayed because it
+    /// could not be moved to `dir`.
+    kept: Vec<(PathBuf, File)>,
+    /// The documents brought back by [`Self::restore`].
+    restored: BTreeSet<String>,
     skipped: Vec<PathBuf>,
     tx: Option<Sender<Job>>,
     worker: Option<JoinHandle<()>>,
@@ -127,6 +132,8 @@ impl Recovery {
             stale_since: None,
             found: Vec::new(),
             orphans: Vec::new(),
+            kept: Vec::new(),
+            restored: BTreeSet::new(),
             skipped: Vec::new(),
             tx: None,
             worker: None,
@@ -146,7 +153,12 @@ impl Recovery {
         &self.found
     }
 
-    /// Copies that could not be read at start-up; reported once.
+    /// `doc_id` was brought back by [`Self::restore`].
+    pub fn is_restored(&self, doc_id: &str) -> bool {
+        self.restored.contains(doc_id)
+    }
+
+    /// Copies that could not be read at start-up, where they are now; reported once.
     pub fn take_skipped(&mut self) -> Vec<PathBuf> {
         std::mem::take(&mut self.skipped)
     }
@@ -186,8 +198,9 @@ impl Recovery {
                     Err(e) => {
                         tracing::warn!("recovery copy {} skipped: {e}", file.display());
                         // Kept for a rescue by hand, under a name that is not offered again.
-                        let _ = std::fs::rename(&file, file.with_extension(UNREADABLE_EXT));
-                        self.skipped.push(file);
+                        let aside = file.with_extension(UNREADABLE_EXT);
+                        let renamed = std::fs::rename(&file, &aside).is_ok();
+                        self.skipped.push(if renamed { aside } else { file });
                     }
                 }
             }
@@ -208,10 +221,17 @@ impl Recovery {
         let ready = self.ensure_dir();
         for f in std::mem::take(&mut self.found) {
             let id = session.adopt_unsaved(f.doc, f.path.clone());
-            // The copy moves to this studio, so the document stays covered without a gap.
-            let file = self.copy_file(&id);
-            if ready
-                && std::fs::rename(&f.file, &file).is_ok()
+            self.restored.insert(id.clone());
+            // The copy moves to this studio, so the document stays covered without a gap. One
+            // that cannot move stays where it is and is this document's copy there.
+            let moved = self.dir.join(format!("{id}.{EXT}"));
+            let file = if ready && std::fs::rename(&f.file, &moved).is_ok() {
+                moved
+            } else {
+                f.file
+            };
+            // A copy that is gone is written again with the next autosave.
+            if file.is_file()
                 && let Some(doc) = session.doc_arc(Some(&id))
             {
                 self.copies.insert(
@@ -222,9 +242,6 @@ impl Recovery {
                         file,
                     },
                 );
-            } else {
-                // It is written again with the next autosave.
-                let _ = std::fs::remove_file(&f.file);
             }
             ids.push(id);
         }
@@ -242,7 +259,11 @@ impl Recovery {
 
     fn drop_orphans(&mut self) {
         for (dir, lock) in std::mem::take(&mut self.orphans) {
-            remove_session_dir(&dir, lock);
+            if self.copies.values().any(|c| c.file.starts_with(&dir)) {
+                self.kept.push((dir, lock));
+            } else {
+                remove_session_dir(&dir, lock);
+            }
         }
     }
 
@@ -282,10 +303,11 @@ impl Recovery {
             return Some(AUTOSAVE_AFTER - waited);
         }
         self.stale_since = None;
-        if !self.ensure_dir() {
-            return None;
-        }
+        let ready = self.ensure_dir();
         for (id, doc, path) in stale {
+            if !ready && !self.copies.contains_key(id) {
+                continue;
+            }
             let header = Header {
                 recovery: VERSION,
                 path: path.clone(),
@@ -338,15 +360,24 @@ impl Recovery {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
-        self.copies.clear();
+        for copy in std::mem::take(&mut self.copies).into_values() {
+            let _ = std::fs::remove_file(copy.file);
+        }
+        for (dir, lock) in std::mem::take(&mut self.kept) {
+            remove_session_dir(&dir, lock);
+        }
         if let Some(lock) = self.lock.take() {
             drop(lock);
             let _ = std::fs::remove_dir_all(&self.dir);
         }
     }
 
+    /// Where the copy of `doc_id` is, or goes when it has none yet.
     fn copy_file(&self, doc_id: &str) -> PathBuf {
-        self.dir.join(format!("{doc_id}.{EXT}"))
+        self.copies.get(doc_id).map_or_else(
+            || self.dir.join(format!("{doc_id}.{EXT}")),
+            |c| c.file.clone(),
+        )
     }
 
     /// Create and lock this studio's session directory.

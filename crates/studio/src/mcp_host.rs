@@ -100,7 +100,8 @@ pub struct McpHost {
     pub url: String,
     pub conn_path: PathBuf,
     server: HttpServer,
-    _rt: tokio::runtime::Runtime,
+    /// `None` only while dropping.
+    rt: Option<tokio::runtime::Runtime>,
 }
 
 impl std::fmt::Debug for McpHost {
@@ -152,7 +153,7 @@ impl McpHost {
             url: server.url.clone(),
             conn_path,
             server,
-            _rt: rt,
+            rt: Some(rt),
         })
     }
 }
@@ -161,5 +162,10 @@ impl Drop for McpHost {
     fn drop(&mut self) {
         self.server.shutdown();
         connection::remove_own(&self.conn_path);
+        // Dropping the runtime would wait for calls still running, such as a `POST /print`
+        // that waits for its job, and freeze the window that is closing.
+        if let Some(rt) = self.rt.take() {
+            rt.shutdown_background();
+        }
     }
 }

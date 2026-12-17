@@ -291,6 +291,7 @@ pub fn records_table(app: &mut LabelyApp, ui: &mut Ui) {
     let Some(d) = &doc.data else {
         return;
     };
+    crate::dialogs::bind_print_form(app);
     let n = d.rows.len();
     let mut record = app.ui.record.clamp(1, n.max(1));
     ui.horizontal(|ui| {

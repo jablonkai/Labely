@@ -80,7 +80,9 @@ pub struct StudioOptions {
     pub open: Option<PathBuf>,
     /// Open [`Self::open`] for printing, with editing locked (`--print-mode`, ADR-0058).
     pub print_mode: bool,
-    pub lang: Lang,
+    /// UI language of this run, over the saved one (`--lang`); `None`: the saved one, else the
+    /// system's.
+    pub lang: Option<Lang>,
     /// Show native file dialogs (off in tests).
     pub native_dialogs: bool,
     /// Asked for files in place of the native dialogs (tests); it also works with
@@ -112,7 +114,7 @@ impl Default for StudioOptions {
             agent_default_folder: None,
             open: None,
             print_mode: false,
-            lang: Lang::detect(),
+            lang: None,
             native_dialogs: true,
             file_picker: None,
             connection_file: None,
@@ -251,9 +253,12 @@ pub struct UiState {
     pub edit_focus: Option<egui::Id>,
     pub dialog: Option<Dialog>,
     pub status: Option<Status>,
-    /// Last `doc.check` result.
-    pub check: Option<Value>,
+    /// Last `doc.check` result per document, with the content it was run on; read it with
+    /// [`LabelyApp::check_result`].
+    pub checks: std::collections::BTreeMap<String, (Arc<Document>, Value)>,
     pub print: dialogs::PrintForm,
+    /// What the print form held for the documents that are not in front.
+    pub print_kept: std::collections::BTreeMap<String, dialogs::DocPrint>,
     /// Last `device.scan` result.
     pub scanned: Vec<Value>,
     /// Last `paper.detect` result with an RFID tag.
@@ -269,9 +274,9 @@ pub struct UiState {
     pub show_rulers: bool,
     /// The text property field, for reading its selection when styling spans.
     pub text_edit_id: Option<egui::Id>,
-    /// Text of the last studio copy, for Edit → Paste (egui cannot read the system clipboard
-    /// on demand) and to offset pastes into the document it came from.
-    pub clipboard: Option<(String, String)>,
+    /// The last studio copy, for Edit → Paste (egui cannot read the system clipboard on
+    /// demand) and to offset pastes into the document it came from.
+    pub clipboard: Option<menu::Copied>,
     /// The spreadsheet last attached in the studio, for switching sheet or header row.
     pub workbook: Option<Workbook>,
     /// Last `device.status` result per printer address.
@@ -380,8 +385,9 @@ impl Default for UiState {
             edit_focus: None,
             dialog: None,
             status: None,
-            check: None,
+            checks: Default::default(),
             print: dialogs::PrintForm::default(),
+            print_kept: Default::default(),
             scanned: Vec::new(),
             detected: None,
             allow_agent_print: false,
@@ -504,6 +510,12 @@ impl std::fmt::Debug for LabelyApp {
     }
 }
 
+/// The language saved in `prefs`; `None` follows the system.
+fn saved_lang(prefs: &Prefs) -> Option<Lang> {
+    let code = prefs.lang.as_deref()?;
+    Lang::ALL.into_iter().find(|l| l.code() == code)
+}
+
 impl LabelyApp {
     /// Build the app; `ctx` is needed to start the MCP server (it wakes the UI).
     pub fn new(ctx: Option<&Context>, opts: StudioOptions) -> Self {
@@ -517,11 +529,10 @@ impl LabelyApp {
             .unwrap_or_else(|| labely_mcp::connection::data_dir().join(PREFS_FILE));
         let prefs = Prefs::load(&prefs_path);
         let agent_folders = AgentFolders::new(&opts, &prefs);
-        let lang = prefs
+        let lang = opts
             .lang
-            .as_deref()
-            .and_then(|code| Lang::ALL.into_iter().find(|l| l.code() == code))
-            .unwrap_or(opts.lang);
+            .or_else(|| saved_lang(&prefs))
+            .unwrap_or_else(Lang::detect);
         let mut ui = UiState::default();
         if let Some(rgb) = prefs.label_color {
             ui.label_color = rgb;
@@ -657,10 +668,7 @@ impl LabelyApp {
 
     /// The language picked in the preferences; `None` follows the system.
     pub fn lang_choice(&self) -> Option<Lang> {
-        self.prefs
-            .lang
-            .as_deref()
-            .and_then(|code| Lang::ALL.into_iter().find(|l| l.code() == code))
+        saved_lang(&self.prefs)
     }
 
     /// Switch the UI language and save it; `None` follows the system language.
@@ -705,9 +713,29 @@ impl LabelyApp {
         self.ui.fit_pending = true;
         self.ui.record = 1;
         crate::dialogs::prepare_print(self);
-        let env = self.run("doc.check", json!({}));
-        self.ui.check = env.result;
+        self.run_check();
         true
+    }
+
+    /// Run `doc.check` on the active document and keep its result for [`Self::check_result`].
+    pub fn run_check(&mut self) {
+        let env = self.run_reporting("doc.check", json!({}));
+        let session = &self.session;
+        self.ui
+            .checks
+            .retain(|id, _| session.doc(Some(id)).is_some());
+        if let (Some(id), Some(doc), Some(result)) =
+            (session.active_doc_id(), session.doc_arc(None), env.result)
+        {
+            self.ui.checks.insert(id.to_owned(), (doc, result));
+        }
+    }
+
+    /// The `doc.check` result of the active document; `None` when it was not checked or was
+    /// edited since.
+    pub fn check_result(&self) -> Option<&Value> {
+        let (doc, result) = self.ui.checks.get(self.session.active_doc_id()?)?;
+        Arc::ptr_eq(doc, &self.session.doc_arc(None)?).then_some(result)
     }
 
     /// The operator screen is in front: the active document was opened for printing.
@@ -734,6 +762,7 @@ impl LabelyApp {
         if let Some(id) = self.session.active_doc_id() {
             self.ui.operator.remove(id);
         }
+        dialogs::bind_print_form(self);
         self.ui.print.variables.clear();
         self.ui.fit_pending = true;
     }
@@ -747,13 +776,18 @@ impl LabelyApp {
         }
     }
 
-    /// `doc_id` has unsaved changes worth asking about (an empty new document has none).
+    /// `doc_id` has unsaved changes worth asking about. A new document nobody has worked on
+    /// has none: no file, no content, nothing to undo, and not brought back after a crash.
     pub fn needs_save(&self, doc_id: &str) -> bool {
         let empty_new = self.session.doc_path(Some(doc_id)).is_none()
-            && self
-                .session
-                .doc(Some(doc_id))
-                .is_some_and(|d| d.elements().next().is_none());
+            && !self.session.can_undo(Some(doc_id))
+            && !self.recovery.is_restored(doc_id)
+            && self.session.doc(Some(doc_id)).is_some_and(|d| {
+                d.elements().next().is_none()
+                    && d.data.is_none()
+                    && d.serials.is_empty()
+                    && d.variables.is_empty()
+            });
         self.session.is_dirty(Some(doc_id)) && !empty_new
     }
 
@@ -838,6 +872,10 @@ impl LabelyApp {
             QUIT_CONFIRMED.store(true, Ordering::Relaxed);
             // A clean quit: what was not saved, the user chose not to keep.
             self.recovery.finish();
+            // Now, not in `Drop`: a quit from the system on macOS ends the process without it,
+            // and the connection file would stay. Agent calls still waiting get an error.
+            self.pending.clear();
+            self.mcp = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }

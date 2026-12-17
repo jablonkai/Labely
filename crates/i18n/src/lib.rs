@@ -190,16 +190,27 @@ impl Lang {
 type Bundle = FluentBundle<FluentResource>;
 
 fn bundle(lang: Lang) -> Bundle {
+    // A broken or repeated entry must not stop the app; the tests fail on these errors.
+    build(lang, lang.sources()).0
+}
+
+/// The bundle of `sources`, with the syntax errors and duplicate ids found. Valid entries and
+/// the first definition of an id are kept.
+fn build(lang: Lang, sources: &[&str]) -> (Bundle, Vec<String>) {
     let id: LanguageIdentifier = lang.code().parse().unwrap_or_default();
     let mut b = Bundle::new_concurrent(vec![id]);
     b.set_use_isolating(false);
-    for src in lang.sources() {
-        // Syntax errors keep the valid entries; the parity test catches broken files.
-        let res = FluentResource::try_new((*src).to_owned()).unwrap_or_else(|(r, _)| r);
-        // Duplicate ids are a bug caught by tests; keep the first definition.
-        let _ = b.add_resource(res);
+    let mut errors = Vec::new();
+    for src in sources {
+        let res = FluentResource::try_new((*src).to_owned()).unwrap_or_else(|(r, errs)| {
+            errors.extend(errs.iter().map(ToString::to_string));
+            r
+        });
+        if let Err(errs) = b.add_resource(res) {
+            errors.extend(errs.iter().map(ToString::to_string));
+        }
     }
-    b
+    (b, errors)
 }
 
 /// Message lookup for one language with English fallback.
@@ -338,16 +349,23 @@ mod tests {
     #[test]
     fn files_parse_cleanly() {
         for lang in Lang::ALL {
-            for src in lang.sources() {
-                if let Err((_, errs)) = FluentResource::try_new((*src).to_owned()) {
-                    panic!("{}: {errs:?}", lang.code());
-                }
-            }
+            let (_, errors) = build(lang, lang.sources());
+            assert!(errors.is_empty(), "{}: {errors:?}", lang.code());
             let b = I18n::new(lang);
             for k in keys(lang) {
                 assert_ne!(b.t(&k), k, "{}: `{k}` has no value", lang.code());
             }
         }
+    }
+
+    #[test]
+    fn build_reports_duplicate_ids_and_syntax_errors() {
+        let errors = |sources: &[&str]| build(Lang::En, sources).1;
+        assert!(errors(&["a = 1\n", "b = 2\n"]).is_empty());
+        // Within one file, and across the files of a locale.
+        assert_eq!(errors(&["a = 1\na = 2\n"]).len(), 1);
+        assert_eq!(errors(&["a = 1\n", "a = 2\n"]).len(), 1);
+        assert_eq!(errors(&["a = { $x\n"]).len(), 1);
     }
 
     #[test]

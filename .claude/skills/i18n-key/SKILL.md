@@ -125,7 +125,7 @@ Rename in every locale and all code in one change.
 ## 6. Check
 
 ```sh
-cargo xtask i18n-check            # key parity with English: ftl, Android, iOS catalogs, L("key") literals
+cargo xtask i18n-check            # key parity with English, Fluent duplicates and $variables, key literals
 cargo test -p labely-i18n         # ftl parses, every key has a value
 cargo test -p labely-studio menu  # every menu command has a cmd-* label in every language
 ```
@@ -136,8 +136,10 @@ counterpart fails too.
 
 `i18n-check` reports lines such as `hu/studio.ftl: missing \`data-find\`` or
 `…/HomeScreen.swift: key \`home_new\` is not in …/Localizable.xcstrings`. Fix and rerun.
-It only scans Swift files directly in `mobile/ios/Labely/Labely/` and only literal `L("…")`
-keys, so check dynamic keys by hand.
+It also fails on a Fluent id defined twice, a translation whose `$variables` differ from
+English, and an `en/*.ftl` file that `lib.rs` does not embed. In code it only checks literal
+keys, `L("…")` in Swift and `t("…")`/`t_args("…")` in Rust, so check dynamic keys by hand.
+Android and iOS placeholders are not compared.
 
 ## 7. Adding a whole language
 

@@ -1,9 +1,9 @@
 //! Rect, ellipse and line drawing with hard (non anti-aliased) edges.
 
 use labely_core::document::{BorderProps, BorderStyle, LineProps, ShapeProps};
-use tiny_skia::{
-    FillRule, LineCap, Paint, Path, PathBuilder, Pixmap, Rect, Stroke, StrokeDash, Transform,
-};
+use tiny_skia::{LineCap, Paint, Path, PathBuilder, Pixmap, Rect, Stroke, StrokeDash, Transform};
+
+use crate::compose::PageLayer;
 
 fn black() -> Paint<'static> {
     let mut p = Paint::default();
@@ -40,7 +40,7 @@ fn oval(x: f32, y: f32, w: f32, h: f32) -> Option<Path> {
 
 /// Draw a rect (`ellipse == false`) or ellipse filling a `w`×`h` frame placed by `ts`.
 pub(crate) fn draw_shape(
-    pm: &mut Pixmap,
+    layer: &mut PageLayer,
     p: &ShapeProps,
     ellipse: bool,
     w: f32,
@@ -72,7 +72,7 @@ pub(crate) fn draw_shape(
     // Stroke stays inside the frame; a stroke covering the whole frame is a fill.
     if p.fill || s * 2.0 >= w.min(h) {
         if let Some(path) = make(0.0) {
-            pm.fill_path(&path, &paint, FillRule::Winding, ts, None);
+            layer.fill_path(&path, &paint, ts);
         }
         return;
     }
@@ -81,13 +81,13 @@ pub(crate) fn draw_shape(
             width: s,
             ..Stroke::default()
         };
-        pm.stroke_path(&path, &paint, &stroke, ts, None);
+        layer.stroke_path(&path, &paint, &stroke, ts);
     }
 }
 
 /// Draw a line from `(0, 0)` to `(dx, dy)` in frame space placed by `ts`.
 pub(crate) fn draw_line(
-    pm: &mut Pixmap,
+    layer: &mut PageLayer,
     p: &LineProps,
     dx: f32,
     dy: f32,
@@ -111,11 +111,17 @@ pub(crate) fn draw_line(
         let dots = |mm: f64| (mm as f32 * dots_per_mm).max(1.0);
         stroke.dash = StrokeDash::new(vec![dots(dash), dots(gap)], 0.0);
     }
-    pm.stroke_path(&path, &black(), &stroke, ts, None);
+    layer.stroke_path(&path, &black(), &stroke, ts);
 }
 
 /// Stroke `path` with width `w` (dots) and optional dash pattern.
-fn stroke(pm: &mut Pixmap, path: &Path, w: f32, dash: Option<(Vec<f32>, LineCap)>, ts: Transform) {
+fn stroke(
+    layer: &mut PageLayer,
+    path: &Path,
+    w: f32,
+    dash: Option<(Vec<f32>, LineCap)>,
+    ts: Transform,
+) {
     let mut st = Stroke {
         width: w.max(1.0),
         ..Stroke::default()
@@ -124,7 +130,7 @@ fn stroke(pm: &mut Pixmap, path: &Path, w: f32, dash: Option<(Vec<f32>, LineCap)
         st.dash = StrokeDash::new(d, 0.0);
         st.line_cap = cap;
     }
-    pm.stroke_path(path, &black(), &st, ts, None);
+    layer.stroke_path(path, &black(), &st, ts);
 }
 
 /// Rectangle with concave (quarter-circle) corners of radius `r`.
@@ -184,7 +190,7 @@ fn scallop_path(x: f32, y: f32, w: f32, h: f32, pitch: f32) -> Option<Path> {
 
 /// Draw a decorative border inside a `w`×`h` frame placed by `ts`.
 pub(crate) fn draw_border(
-    pm: &mut Pixmap,
+    layer: &mut PageLayer,
     p: &BorderProps,
     w: f32,
     h: f32,
@@ -205,28 +211,28 @@ pub(crate) fn draw_border(
     match p.style {
         BorderStyle::Single => {
             if let Some(path) = rect(s / 2.0) {
-                stroke(pm, &path, s, None, ts);
+                stroke(layer, &path, s, None, ts);
             }
         }
         BorderStyle::Double => {
             for inset in [s / 2.0, s * 2.5] {
                 if let Some(path) = rect(inset) {
-                    stroke(pm, &path, s, None, ts);
+                    stroke(layer, &path, s, None, ts);
                 }
             }
         }
         BorderStyle::ThickThin => {
             if let Some(path) = rect(s) {
-                stroke(pm, &path, 2.0 * s, None, ts);
+                stroke(layer, &path, 2.0 * s, None, ts);
             }
             if let Some(path) = rect(s * 3.5) {
-                stroke(pm, &path, s, None, ts);
+                stroke(layer, &path, s, None, ts);
             }
         }
         BorderStyle::Dashed => {
             if let Some(path) = rect(s / 2.0) {
                 stroke(
-                    pm,
+                    layer,
                     &path,
                     s,
                     Some((vec![s * 4.0, s * 2.0], LineCap::Butt)),
@@ -236,7 +242,7 @@ pub(crate) fn draw_border(
         }
         BorderStyle::Dotted => {
             if let Some(path) = rect(s / 2.0) {
-                stroke(pm, &path, s, Some((vec![s, s * 1.5], LineCap::Butt)), ts);
+                stroke(layer, &path, s, Some((vec![s, s * 1.5], LineCap::Butt)), ts);
             }
         }
         BorderStyle::Corners => {
@@ -258,14 +264,14 @@ pub(crate) fn draw_border(
                 pb.line_to(cx, cy + dy * len);
             }
             if let Some(path) = pb.finish() {
-                stroke(pm, &path, s, None, ts);
+                stroke(layer, &path, s, None, ts);
             }
         }
         BorderStyle::Ticket => {
             let rr = r.max(w.min(h) * 0.12);
             let i = s / 2.0;
             if let Some(path) = ticket_path(i, i, w - s, h - s, rr) {
-                stroke(pm, &path, s, None, ts);
+                stroke(layer, &path, s, None, ts);
             }
         }
         BorderStyle::Scallop => {
@@ -273,7 +279,7 @@ pub(crate) fn draw_border(
             let pitch = (3.0 * dots_per_mm).max(s * 4.0).min(w.min(h) - s);
             let i = s / 2.0 + pitch * 0.35;
             if let Some(path) = scallop_path(i, i, w - 2.0 * i, h - 2.0 * i, pitch) {
-                stroke(pm, &path, s, None, ts);
+                stroke(layer, &path, s, None, ts);
             }
         }
     }

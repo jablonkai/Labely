@@ -687,6 +687,9 @@ fn table_editor(
             );
             ui.horizontal_wrapped(|ui| {
                 let merged = t.merge_at(cr, cc).copied();
+                // First cell and size of what a merge grows: the merge at the cell, or the cell.
+                let (mr, mc, m_rows, m_cols) =
+                    merged.map_or((cr, cc, 1, 1), |m| (m.row, m.col, m.rows, m.cols));
                 let buttons: [(&str, bool, Value); 8] = [
                     ("table-insert-row", rows < 64, json!({"op": "insert_row", "at": cr + 1})),
                     ("table-delete-row", rows > 1, json!({"op": "delete_row", "at": cr})),
@@ -694,13 +697,13 @@ fn table_editor(
                     ("table-delete-column", cols > 1, json!({"op": "delete_column", "at": cc})),
                     (
                         "table-merge-right",
-                        cc + 1 < cols,
-                        json!({"op": "merge", "row": cr, "col": cc, "rows": merged.map_or(1, |m| m.rows), "cols": merged.map_or(1, |m| m.cols) + 1}),
+                        mc + m_cols < cols,
+                        json!({"op": "merge", "row": mr, "col": mc, "rows": m_rows, "cols": m_cols + 1}),
                     ),
                     (
                         "table-merge-down",
-                        cr + 1 < rows,
-                        json!({"op": "merge", "row": cr, "col": cc, "rows": merged.map_or(1, |m| m.rows) + 1, "cols": merged.map_or(1, |m| m.cols)}),
+                        mr + m_rows < rows,
+                        json!({"op": "merge", "row": mr, "col": mc, "rows": m_rows + 1, "cols": m_cols}),
                     ),
                     ("table-split", merged.is_some(), json!({"op": "split", "row": cr, "col": cc})),
                     (
@@ -1036,7 +1039,7 @@ pub(crate) fn check_panel(app: &mut LabelyApp, ui: &mut Ui) {
             menu::invoke(app, "doc.check");
         }
     });
-    let Some(check) = app.ui.check.clone() else {
+    let Some(check) = app.check_result().cloned() else {
         ui.label(app.i18n.t("check-not-run"));
         return;
     };
