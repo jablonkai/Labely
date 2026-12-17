@@ -5,7 +5,7 @@ use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, Ui, vec2};
 use labely_core::address::with_model;
 use labely_core::services::{DeviceInfo, ModelInfo};
 use labely_i18n::Arg;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::app::LabelyApp;
 use crate::devices::AfterConnect;
@@ -470,25 +470,13 @@ fn details(app: &mut LabelyApp, ui: &mut Ui, d: &DeviceInfo) {
                 {
                     crate::paper::open_device(app, Some(d.address.clone()));
                 }
-                if ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new(app.i18n.t("action-disconnect"))
-                                .color(theme::pal().primary),
-                        )
-                        .frame(false),
-                    )
-                    .clicked()
-                    && app
-                        .run_reporting("device.disconnect", json!({"address": d.address}))
-                        .ok
-                {
-                    if app.ui.detected.as_ref().and_then(|x| x["address"].as_str())
-                        == Some(d.address.as_str())
-                    {
-                        app.ui.detected = None;
-                    }
-                    app.ui.printer = None;
+                let off = egui::Button::new(
+                    RichText::new(app.i18n.t("action-disconnect")).color(theme::pal().primary),
+                )
+                .frame(false);
+                let idle = !app.devices.disconnecting(&d.address);
+                if ui.add_enabled(idle, off).clicked() {
+                    menu::disconnect(app, &d.address);
                 }
             });
         });

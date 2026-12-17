@@ -1,6 +1,8 @@
 //! Menus and shortcuts, generated from `CommandMeta.menu` / `.shortcut`, and the actions that
 //! turn a menu pick into a command (adding defaults, asking for a file, opening a dialog).
 
+use std::sync::Arc;
+
 use egui::{Context, Key, KeyboardShortcut, Modifiers, Ui};
 use labely_core::{ElementId, Registry};
 use labely_i18n::{I18n, Lang};
@@ -9,6 +11,7 @@ use serde_json::{Value, json};
 use crate::app::{Dialog, LabelyApp};
 use crate::devices::{self, AfterConnect, Task};
 use crate::dialogs::NewDocForm;
+use crate::work::{self, Kind};
 
 /// Label colours shown on the canvas (not printed): i18n key and RGB.
 pub const LABEL_COLORS: [(&str, [u8; 3]); 6] = [
@@ -457,7 +460,7 @@ pub fn shortcuts(app: &mut LabelyApp, ctx: &Context) {
             // The integration sends `PasteImage` only when the clipboard holds no text, so
             // text wins when both are there (a browser copies an image's URL or alt text
             // with it): Labely element JSON and plain text paste as before.
-            egui::Event::PasteImage(image) => paste_image(app, &image),
+            egui::Event::PasteImage(image) => paste_image(app, image),
             _ => {}
         }
     }
@@ -610,19 +613,32 @@ pub fn image_png(image: &egui::ColorImage) -> Result<Vec<u8>, png::EncodingError
 
 /// Paste a clipboard image as an image element in the middle of the label, sized like
 /// Insert → Image…. The engine bounds the size and reports an image that is too large.
-pub fn paste_image(app: &mut LabelyApp, image: &egui::ColorImage) {
+///
+/// A screenshot takes long to encode, so that runs off the UI thread; the image then goes to
+/// the label it was pasted on, also when another one is in front by then.
+pub fn paste_image(app: &mut LabelyApp, image: Arc<egui::ColorImage>) {
+    use base64::Engine as _;
+    let Some(doc_id) = app.session.active_doc_id().map(str::to_owned) else {
+        return;
+    };
     let Some(mut p) = add_defaults(app, "element.add_image") else {
         return;
     };
-    match image_png(image) {
-        Ok(bytes) => {
-            use base64::Engine as _;
-            p["data_base64"] = json!(base64::engine::general_purpose::STANDARD.encode(bytes));
-            p["mime"] = json!("image/png");
-            add(app, "element.add_image", p);
+    let encode =
+        move |_| image_png(&image).map(|png| base64::engine::general_purpose::STANDARD.encode(png));
+    work::start(app, Kind::PasteImage, encode, move |app, _, data| {
+        let data = match data {
+            Ok(data) => data,
+            Err(e) => return app.set_status(e.to_string(), true),
+        };
+        p["doc_id"] = json!(doc_id);
+        p["data_base64"] = json!(data);
+        p["mime"] = json!("image/png");
+        let env = app.run_reporting("element.add_image", p);
+        if env.ok && app.session.active_doc_id() == Some(doc_id.as_str()) {
+            app.select(&env.created);
         }
-        Err(e) => app.set_status(e.to_string(), true),
-    }
+    });
 }
 
 fn select_all(app: &mut LabelyApp) {
@@ -1159,6 +1175,12 @@ pub fn open_document(app: &mut LabelyApp, path: &std::path::Path) {
 
 pub fn pick_file(app: &mut LabelyApp, exts: &[&str]) -> Option<std::path::PathBuf> {
     crate::files::picker(app)?.open(exts)
+}
+
+/// Disconnect `address`, off the UI thread.
+pub fn disconnect(app: &mut LabelyApp, address: &str) {
+    let address = address.to_owned();
+    devices::start(app, Task::Disconnect { address });
 }
 
 /// Search for printers, off the UI thread; the result lands in `ui.scanned`.

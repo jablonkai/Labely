@@ -91,6 +91,7 @@ class IncomingTest {
         assertEquals(listOf("image"), doc.elements.map { it.type })
         // Saved at once as a new label.
         assertEquals(setOf(doc.path), files() - before)
+        assertTrue(app.importsDir.list().orEmpty().isEmpty())
     }
 
     @Test
@@ -143,6 +144,7 @@ class IncomingTest {
             if (text != null) assertTrue(message, message.contains(context.getString(text)))
             assertNull(app.editor)
         }
+        assertTrue(app.importsDir.list().orEmpty().isEmpty())
         assertEquals(before, files())
     }
 

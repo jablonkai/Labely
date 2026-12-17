@@ -17,6 +17,7 @@ use crate::agent_folders::AgentFolders;
 use crate::mcp_host::{AgentDone, McpCall, McpHost};
 use crate::prefs::{PREFS_FILE, Prefs, Units};
 use crate::recovery::{RECOVERY_DIR, Recovery};
+use crate::work::Kind;
 use crate::{canvas, dialogs, menu, panels};
 
 /// How often the window is repainted while a detached agent command runs.
@@ -191,6 +192,8 @@ pub enum Dialog {
     ConfirmEdit,
     /// Quit while print jobs are queued or printing?
     ConfirmQuit,
+    /// The quit waits for an export to finish.
+    QuitExport,
     /// Restore the unsaved documents a crashed studio left? They are in
     /// [`LabelyApp::recovery`].
     Recover,
@@ -493,6 +496,8 @@ pub struct LabelyApp {
     agent_done: (Sender<AgentDone>, Receiver<AgentDone>),
     /// Printer I/O running off the UI thread.
     pub devices: crate::devices::DeviceWork,
+    /// Exports, PDF reading and image encoding running off the UI thread.
+    pub work: crate::work::Work,
     pub agent_folders: AgentFolders,
     /// "Allow agents to print" as the `POST /print` jobs see it (ADR-0051).
     agent_print: Arc<AtomicBool>,
@@ -566,6 +571,7 @@ impl LabelyApp {
             agent_running: 0,
             agent_done: channel(),
             devices: Default::default(),
+            work: Default::default(),
             agent_folders,
             agent_print: Arc::new(AtomicBool::new(false)),
             opts,
@@ -810,6 +816,7 @@ impl LabelyApp {
             self.ui.quit = Some(Quit::default());
             self.ui.dialog = None;
             self.ui.dialog_next = None;
+            self.pdf_preview = None;
         }
     }
 
@@ -821,7 +828,8 @@ impl LabelyApp {
     }
 
     /// Handle a close request and move a pending quit on: one dialog per unsaved document,
-    /// then one for unfinished print jobs, then the window closes.
+    /// then one for unfinished print jobs, then the window closes. An export in flight is
+    /// never cut off: the window closes when it is written, or stays open when it fails.
     fn quit_step(&mut self, ctx: &Context) {
         // The Dock's Quit, a logout or a shutdown on macOS arrives here.
         if SYSTEM_QUIT_ASKED.swap(false, Ordering::Relaxed) {
@@ -860,7 +868,8 @@ impl LabelyApp {
         if closing || quit_key {
             self.request_quit();
         }
-        if confirmed || self.ui.dialog.is_some() {
+        // A pasted image about to arrive is a change to ask about.
+        if confirmed || self.ui.dialog.is_some() || self.work.running(Kind::PasteImage) {
             return;
         }
         let Some(quit) = self.ui.quit.clone() else {
@@ -878,6 +887,8 @@ impl LabelyApp {
             self.ui.dialog = Some(Dialog::ConfirmClose(id));
         } else if self.session.jobs().is_busy() && !quit.stop_jobs {
             self.ui.dialog = Some(Dialog::ConfirmQuit);
+        } else if self.work.running(Kind::Export) {
+            self.ui.dialog = Some(Dialog::QuitExport);
         } else {
             if let Some(q) = &mut self.ui.quit {
                 q.confirmed = true;
@@ -1136,6 +1147,14 @@ impl LabelyApp {
         let active = self.session.active_doc_id().map(str::to_owned);
         if active != self.ui.last_active {
             self.ui.home = false;
+            if active.is_none() {
+                // No view shows a label: let go of its renders, and of the document in them.
+                self.raster = None;
+                self.smooth = None;
+            }
+            self.ui
+                .checks
+                .retain(|id, _| self.session.doc(Some(id)).is_some());
             self.ui.last_active = active;
             self.ui.inspector_label = false;
         }
@@ -1147,6 +1166,7 @@ impl LabelyApp {
         self.serve_agents(&ctx);
         crate::jobs::watch(self, &ctx);
         crate::devices::poll(self, &ctx);
+        crate::work::poll(self, &ctx);
         self.quit_step(&ctx);
         crate::share::poll(self);
         menu::shortcuts(self, &ctx);

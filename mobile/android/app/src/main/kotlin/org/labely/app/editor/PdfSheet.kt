@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +33,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.labely.app.R
 import org.labely.app.ui.PrimaryButton
 import org.labely.app.ui.Stepper
@@ -41,8 +47,17 @@ import org.labely.app.ui.theme.Ic
 import org.labely.app.ui.theme.Palette
 import org.labely.app.ui.theme.Type
 
-/** A picked PDF (base64, as the engine takes it) and the page the import sheet shows. */
-class PdfImport(val data: String, val shown: PdfPage)
+/** A copy of a picked PDF in the app's storage, and the page the import sheet shows first. */
+class PdfImport(val file: File, val shown: PdfPage) {
+    /** The last call that reads [file]; the engine runs them in order. */
+    var reading: Job? = null
+
+    /** Delete the copy, once nothing reads it any more. */
+    fun discard(scope: CoroutineScope) = scope.launch {
+        reading?.join()
+        withContext(Dispatchers.IO) { file.delete() }
+    }
+}
 
 /**
  * Import a PDF page as an image (`element.add_pdf_page`, ADR-0053): step through the pages,
@@ -56,13 +71,15 @@ fun PdfSheet(ed: EditorState, pdf: PdfImport, onDismiss: () -> Unit) {
     var crop by remember { mutableStateOf(PageCrop.Whole) }
     fun show(page: Int) {
         if (page !in 1..shown.pages || page == shown.page) return
-        app.scope.launch {
+        pdf.reading = app.scope.launch {
             app.report {
-                shown = ed.pdfPage(pdf.data, page)
+                shown = ed.pdfPage(pdf.file, page)
                 crop = PageCrop.Whole
             }
         }
     }
+    // Closed, imported or gone with the screen: the copy is not needed any more.
+    DisposableEffect(pdf) { onDispose { pdf.discard(app.scope) } }
     Sheet(stringResource(R.string.pdf_import_title), onDismiss) {
         if (shown.pages > 1) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -83,7 +100,7 @@ fun PdfSheet(ed: EditorState, pdf: PdfImport, onDismiss: () -> Unit) {
             )
         }
         PrimaryButton(stringResource(R.string.pdf_import), {
-            ed.addPdfPage(pdf.data, shown.page, crop)
+            pdf.reading = ed.addPdfPage(pdf.file, shown.page, crop)
             onDismiss()
         }, Modifier.fillMaxWidth(), icon = Ic.File)
     }

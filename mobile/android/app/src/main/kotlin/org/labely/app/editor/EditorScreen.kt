@@ -165,8 +165,7 @@ fun EditorScreen(ed: EditorState, onClose: () -> Unit) {
         if (uri != null) {
             app.scope.launch {
                 app.report {
-                    val data = java.util.Base64.getEncoder().encodeToString(readPicked(context, uri).second)
-                    pdf = PdfImport(data, ed.pdfPage(data, 1))
+                    pdf = ed.openPdf { readShared(context, uri, it) }
                 }
             }
         }
@@ -189,15 +188,7 @@ fun EditorScreen(ed: EditorState, onClose: () -> Unit) {
     // One record per picture.
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_DATA_IMAGES)) { uris ->
         if (uris.isNotEmpty()) {
-            app.scope.launch {
-                app.report {
-                    val pictures = uris.mapIndexed { i, uri ->
-                        val image = loadImage(context, uri)
-                        "image-${i + 1}.${if (image.mime == "image/png") "png" else "jpg"}" to image.bytes
-                    }
-                    ed.attachImages(pictures).join()
-                }
-            }
+            ed.attachImages(uris.map { uri -> suspend { loadImage(context, uri) } })
         }
     }
     val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

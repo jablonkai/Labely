@@ -14,7 +14,6 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,8 +29,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.labely.app.editor.EditorState
-import org.labely.app.editor.decodeImage
 import org.labely.app.editor.imageFrame
+import org.labely.app.editor.loadImage
 import org.labely.app.editor.readShared
 import org.labely.app.editor.Units
 import org.labely.app.ble.bluetoothProblem
@@ -105,20 +104,24 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     /** Where labels are saved; AppFunctions address labels by their file name here. */
     val labelsDir = File(context.filesDir, "labels")
 
+    /** Inside the engine's data dir, the only place it reads and writes: picked spreadsheets and exports. */
+    val importsDir = File(context.filesDir, "imports")
+    val exportsDir = File(context.filesDir, "exports")
+
     /**
      * Makes [labelsDir] and removes the picked files a killed app left half-opened (#112). It is
-     * the engine thread's first work, so every save finds the folder; [openPicked] waits for it.
+     * the engine thread's first work, so every save finds the folder; [openPicked] and [importFile]
+     * wait for it.
      */
     internal val prepared = scope.launch {
         engine.onWorker {
             labelsDir.mkdirs()
             labelsDir.listFiles { f -> f.name.endsWith(PART_SUFFIX) }?.forEach { it.delete() }
+            // Copies a killed app left behind (#277).
+            importsDir.deleteRecursively()
         }
     }
 
-    /** Inside the engine's data dir, the only place it reads and writes: picked spreadsheets and exports. */
-    val importsDir = File(context.filesDir, "imports")
-    val exportsDir = File(context.filesDir, "exports")
     val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
     var tab by mutableStateOf(Tab.Home)
@@ -673,21 +676,26 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
      */
     fun openImage(uri: Uri) = scope.launch {
         report {
-            val image = decodeImage(context, readShared(context, uri))
+            val image = withImport({ readShared(context, uri, it) }) { file ->
+                if (file.length() == 0L) error(context.getString(R.string.file_empty))
+                loadImage(context, file)
+            }
             val (w, h) = PRESET_SIZES[0]
             val docId = createDoc(w, h).getString("doc_id")
             val ed = try {
                 val f = imageFrame(w, h, image.width, image.height)
-                engine.call(
-                    "element.add_image",
-                    "doc_id" to docId,
-                    "x_mm" to f.xMm,
-                    "y_mm" to f.yMm,
-                    "width_mm" to f.widthMm,
-                    "height_mm" to f.heightMm,
-                    "data_base64" to Base64.getEncoder().encodeToString(image.bytes),
-                    "mime" to image.mime,
-                )
+                withImport({ it.write(image.bytes) }) { file ->
+                    engine.call(
+                        "element.add_image",
+                        "doc_id" to docId,
+                        "x_mm" to f.xMm,
+                        "y_mm" to f.yMm,
+                        "width_mm" to f.widthMm,
+                        "height_mm" to f.heightMm,
+                        "path" to file.path,
+                        "mime" to image.mime,
+                    )
+                }
                 EditorState(this@AppState, docId).also {
                     it.refresh()
                     it.save()
@@ -736,6 +744,34 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
             opened
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { part.delete() }
+        }
+    }
+
+    /**
+     * A new file in [importsDir] with what [write] puts in, so that the engine reads a picked
+     * file by its path and it is not held in memory, nor encoded, for the call (#277). The
+     * caller deletes it; a [write] that fails leaves none.
+     */
+    internal suspend fun importFile(write: (OutputStream) -> Unit): File = withContext(Dispatchers.IO) {
+        prepared.join()
+        importsDir.mkdirs()
+        val file = File(importsDir, UUID.randomUUID().toString())
+        try {
+            file.outputStream().use(write)
+            file
+        } catch (e: Throwable) {
+            file.delete()
+            throw e
+        }
+    }
+
+    /** Run [block] on an [importFile] that [write] fills, and delete it afterwards. */
+    internal suspend fun <T> withImport(write: (OutputStream) -> Unit, block: suspend (File) -> T): T {
+        val file = importFile(write)
+        try {
+            return block(file)
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { file.delete() }
         }
     }
 

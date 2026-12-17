@@ -117,8 +117,9 @@ Cable tail: LabelSpec.tail {side: top|bottom|left|right, length_mm}, a blank str
   server and the studio's agent calls use a restricted policy (`Policy::agent`), which also
   refuses hidden files and Labely's app-data directory; the CLI does not.
 - **Single entry point.** `Session::execute(id, params: Value) -> Envelope`. It is the only
-  mutation path for the studio, CLI, MCP and FFI. The one exception is
-  `Session::adopt_unsaved`, with which the studio brings back a recovery copy (ADR-0046).
+  mutation path for the studio, CLI, MCP and FFI. The exceptions are
+  `Session::adopt_unsaved`, with which the studio brings back a recovery copy (ADR-0046), and
+  `Session::adopt_edit`, with which it takes over what a command did on a detached copy.
 - **Envelope.**
   - Success: `{ok:true, result, changed, created, warnings}`.
   - Failure: `{ok:false, error:{code, message, reason?, param?, accepted?, hint?}}`, with the
@@ -301,15 +302,20 @@ print.submit ─▶ DeviceHub ─▶ PrinterSession (worker thread per printer, 
   - **Edits:** every edit goes through `app.run(id, params)`. MCP calls reach the UI thread over a
     channel with a deadline and are deferred while a gesture or dialog is open. Those that
     wait for a printer (`CommandMeta::detached`) then run off the UI thread, without a deadline.
-  - **Printer I/O:** the user's scan, connect, status and paper detection run the same
-    `device.*` commands on a worker thread (`devices.rs`); the frame loop polls for the result.
+  - **Printer I/O:** everything the user asks of a printer (scan, connect, disconnect, status,
+    paper detection, settings, calibration) runs the same `device.*` commands on a worker
+    thread (`devices.rs`); the frame loop polls for the result.
+  - **Other slow work:** exports, PDF pages and pasted images also run on a worker thread, with
+    a detached session (`work.rs`), one of a kind at a time. The result goes to the document it
+    was started for, or is dropped when that is closed.
   - **Autosave:** unsaved documents are copied to `<app-data>/recovery/` 3 s after a change,
     on a writer thread (`recovery.rs`), and removed when saved, discarded or on a clean quit.
     After a crash the next start offers to restore them (ADR-0046).
   - **Quit:** closing the window, the Quit menu item and, on macOS, a quit from the system
     (the Dock's Quit, logout, shutdown; `mac_terminate.rs`, ADR-0047) ask about each unsaved
-    document and then about unfinished print jobs. "Cancel" keeps the studio and cancels a
-    logout.
+    document and then about unfinished print jobs. A running export is never cut off: the
+    window closes once it is written, and stays open when it fails. "Cancel" keeps the studio
+    and cancels a logout.
   - **Layout:** canvas, layers, properties, data, printer/queue panels and a command palette.
   - **Generated UI:** menus and shortcuts come from `CommandMeta`.
   - **Tests:** egui_kittest interaction tests through the AccessKit tree, without image

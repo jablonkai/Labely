@@ -27,5 +27,6 @@ pub mod share;
 pub mod shell;
 pub mod templates;
 pub mod theme;
+pub mod work;
 
 pub use app::{LabelyApp, StudioOptions};

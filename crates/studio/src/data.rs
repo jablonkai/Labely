@@ -4,7 +4,7 @@
 use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, Ui, vec2};
 use labely_core::{Document, ElementKind};
 use labely_i18n::Arg;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::app::LabelyApp;
 use crate::{icons, menu, panels, theme};
@@ -25,11 +25,9 @@ fn bindable(app: &LabelyApp, doc: &Document) -> bool {
 /// Whether any element uses `{{column}}`.
 fn is_bound(doc: &Document, column: &str) -> bool {
     doc.elements().any(|e| {
-        serde_json::to_value(&e.kind).is_ok_and(|v| {
-            ["text", "data"]
-                .iter()
-                .filter_map(|k| v.get(*k).and_then(Value::as_str))
-                .flat_map(labely_core::binding::tokens)
+        panels::content(&e.kind).is_some_and(|s| {
+            labely_core::binding::tokens(s)
+                .into_iter()
                 .any(|t| t.inner == column || labely_core::binding::key(t.inner) == column)
         })
     })

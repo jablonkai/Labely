@@ -6,6 +6,7 @@ use labely_i18n::Arg;
 use serde_json::{Value, json};
 
 use crate::app::{Dialog, LabelyApp};
+use crate::devices::{self, Task};
 
 /// Media types offered in the forms, with their i18n keys.
 pub const MEDIA: [(&str, &str); 4] = [
@@ -275,9 +276,9 @@ pub fn detect(app: &mut LabelyApp, address: Option<&str>) {
 }
 
 fn start_detect(app: &mut LabelyApp, address: Option<&str>, apply: bool) {
-    crate::devices::start(
+    devices::start(
         app,
-        crate::devices::Task::Detect {
+        Task::Detect {
             address: address.map(str::to_owned),
             apply,
             tell: false,
@@ -337,19 +338,39 @@ pub fn banner(app: &mut LabelyApp, ui: &mut Ui) {
     });
 }
 
+/// What a printer reports of its settings; `None` fields are not supported by it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Settings {
+    pub auto_off_level: Option<u8>,
+    pub sound_power: Option<bool>,
+    pub sound_bluetooth: Option<bool>,
+}
+
+impl Settings {
+    /// The settings in the result of `device.settings` or `device.set_settings`.
+    pub(crate) fn of(env: &labely_core::Envelope) -> Self {
+        let Some(s) = env.result.as_ref().map(|r| &r["settings"]) else {
+            return Self::default();
+        };
+        Self {
+            auto_off_level: s["auto_off_level"].as_u64().map(|l| l as u8),
+            sound_power: s["sound_power"].as_bool(),
+            sound_bluetooth: s["sound_bluetooth"].as_bool(),
+        }
+    }
+}
+
 /// Printer settings dialog state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeviceView {
     pub address: String,
-    /// As read; `None` fields are not supported by the printer.
-    pub auto_off_level: Option<u8>,
-    pub sound_power: Option<bool>,
-    pub sound_bluetooth: Option<bool>,
+    pub settings: Settings,
     /// Paper type to calibrate for.
     pub media: String,
 }
 
-/// Open the settings dialog for `address`, or the single connected printer.
+/// Open the settings dialog for `address`, or the single connected printer. The settings are
+/// read off the UI thread and fill the dialog in a later frame.
 pub fn open_device(app: &mut LabelyApp, address: Option<String>) {
     let Some(address) = address.or_else(|| {
         let c = app.session.services().devices.connected();
@@ -359,11 +380,6 @@ pub fn open_device(app: &mut LabelyApp, address: Option<String>) {
         app.set_status(app.i18n.t("status-pick-printer"), true);
         return;
     };
-    let env = app.run_reporting("device.settings", json!({"address": address}));
-    let s = env
-        .result
-        .map(|r| r["settings"].clone())
-        .unwrap_or(Value::Null);
     let media = app
         .session
         .doc(None)
@@ -372,12 +388,11 @@ pub fn open_device(app: &mut LabelyApp, address: Option<String>) {
         .filter(|m| m != "continuous")
         .unwrap_or_else(|| "gap".to_owned());
     app.ui.dialog = Some(Dialog::Device(DeviceView {
-        address,
-        auto_off_level: s["auto_off_level"].as_u64().map(|l| l as u8),
-        sound_power: s["sound_power"].as_bool(),
-        sound_bluetooth: s["sound_bluetooth"].as_bool(),
+        address: address.clone(),
+        settings: Settings::default(),
         media,
     }));
+    devices::start(app, Task::Settings { address });
 }
 
 /// Returns true when the dialog should close.
@@ -385,12 +400,52 @@ pub fn device(app: &mut LabelyApp, ui: &mut Ui, v: &mut DeviceView) -> bool {
     ui.heading(app.i18n.t("device-title"));
     ui.label(RichText::new(&v.address).weak());
     let mut close = false;
-    let before = (v.auto_off_level, v.sound_power, v.sound_bluetooth);
+    let reading = app.devices.reading_settings(&v.address);
+    let adjusting = app.devices.adjusting(&v.address);
+    if reading {
+        ui.horizontal(|ui| devices::busy_mark(ui, Some(app.i18n.t("status-reading-printer"))));
+    } else {
+        ui.add_enabled_ui(!adjusting, |ui| device_settings(app, ui, v));
+    }
+    ui.separator();
+    ui.label(RichText::new(app.i18n.t("device-calibrate")).strong());
+    ui.label(RichText::new(app.i18n.t("device-calibrate-hint")).weak());
+    ui.horizontal(|ui| {
+        let l = ui.label(app.i18n.t("prop-media")).id;
+        media_combo(app, ui, l, "calibrate-media", &mut v.media, false);
+        let go = ui.add_enabled(
+            !adjusting,
+            egui::Button::new(app.i18n.t("device-calibrate-button")),
+        );
+        if go.clicked() {
+            devices::start(
+                app,
+                Task::Calibrate {
+                    address: v.address.clone(),
+                    media: v.media.clone(),
+                },
+            );
+        }
+        if adjusting {
+            devices::busy_mark(ui, devices::busy_text(app));
+        }
+    });
+    ui.separator();
+    if ui.button(app.i18n.t("action-close")).clicked() {
+        close = true;
+    }
+    close
+}
+
+/// The settings fields of the dialog. A change goes to the printer at once.
+fn device_settings(app: &mut LabelyApp, ui: &mut Ui, v: &mut DeviceView) {
+    let before = v.settings;
+    let s = &mut v.settings;
     egui::Grid::new("device-settings")
         .num_columns(2)
         .show(ui, |ui| {
             let label = ui.label(app.i18n.t("device-auto-off")).id;
-            match v.auto_off_level.as_mut() {
+            match s.auto_off_level.as_mut() {
                 Some(level) => {
                     egui::ComboBox::from_id_salt("auto-off")
                         .selected_text(app.i18n.t(&format!("auto-off-{level}")))
@@ -408,8 +463,8 @@ pub fn device(app: &mut LabelyApp, ui: &mut Ui, v: &mut DeviceView) -> bool {
             }
             ui.end_row();
             for (key, value) in [
-                ("device-sound-power", &mut v.sound_power),
-                ("device-sound-bluetooth", &mut v.sound_bluetooth),
+                ("device-sound-power", &mut s.sound_power),
+                ("device-sound-bluetooth", &mut s.sound_bluetooth),
             ] {
                 let label = ui.label(app.i18n.t(key)).id;
                 match value.as_mut() {
@@ -423,50 +478,25 @@ pub fn device(app: &mut LabelyApp, ui: &mut Ui, v: &mut DeviceView) -> bool {
                 ui.end_row();
             }
         });
-    let after = (v.auto_off_level, v.sound_power, v.sound_bluetooth);
+    let after = v.settings;
     if before != after {
-        let mut p = json!({"address": v.address});
-        if before.0 != after.0 {
-            p["auto_off_level"] = json!(after.0);
+        let mut change = json!({"address": v.address});
+        if before.auto_off_level != after.auto_off_level {
+            change["auto_off_level"] = json!(after.auto_off_level);
         }
-        if before.1 != after.1 {
-            p["sound_power"] = json!(after.1);
+        if before.sound_power != after.sound_power {
+            change["sound_power"] = json!(after.sound_power);
         }
-        if before.2 != after.2 {
-            p["sound_bluetooth"] = json!(after.2);
+        if before.sound_bluetooth != after.sound_bluetooth {
+            change["sound_bluetooth"] = json!(after.sound_bluetooth);
         }
-        let env = app.run_reporting("device.set_settings", p);
-        match env.result {
-            Some(r) => {
-                let s = &r["settings"];
-                v.auto_off_level = s["auto_off_level"].as_u64().map(|l| l as u8);
-                v.sound_power = s["sound_power"].as_bool();
-                v.sound_bluetooth = s["sound_bluetooth"].as_bool();
-                app.set_status(app.i18n.t("status-settings-saved"), false);
-            }
-            None => (v.auto_off_level, v.sound_power, v.sound_bluetooth) = before,
-        }
+        devices::start(
+            app,
+            Task::SetSettings {
+                address: v.address.clone(),
+                change,
+                before,
+            },
+        );
     }
-    ui.separator();
-    ui.label(RichText::new(app.i18n.t("device-calibrate")).strong());
-    ui.label(RichText::new(app.i18n.t("device-calibrate-hint")).weak());
-    ui.horizontal(|ui| {
-        let l = ui.label(app.i18n.t("prop-media")).id;
-        media_combo(app, ui, l, "calibrate-media", &mut v.media, false);
-        if ui.button(app.i18n.t("device-calibrate-button")).clicked()
-            && app
-                .run_reporting(
-                    "device.calibrate",
-                    json!({"address": v.address, "media": v.media}),
-                )
-                .ok
-        {
-            app.set_status(app.i18n.t("status-calibrated"), false);
-        }
-    });
-    ui.separator();
-    if ui.button(app.i18n.t("action-close")).clicked() {
-        close = true;
-    }
-    close
 }

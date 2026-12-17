@@ -5,7 +5,7 @@
 use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, Ui, vec2};
 use labely_core::{Element, ElementId};
 use labely_i18n::Arg;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::app::{LabelyApp, LeftTab};
 use crate::{icons, menu, panels, theme};
@@ -954,11 +954,7 @@ fn element_card(app: &LabelyApp, ui: &mut Ui, e: &Element) {
 
 /// Data column an element's text or data is bound to (`{{column}}`), if any.
 fn bound_column(e: &Element) -> Option<String> {
-    let v = serde_json::to_value(&e.kind).ok()?;
-    let s = v
-        .get("text")
-        .or_else(|| v.get("data"))
-        .and_then(Value::as_str)?;
+    let s = panels::content(&e.kind)?;
     // The name without its modifiers (`{{qty:03}}` is bound to `qty`); dates are no column.
     let first = labely_core::binding::tokens(s).into_iter().next()?;
     let name = labely_core::binding::key(first.inner);
@@ -1118,9 +1114,11 @@ pub fn status_bar(app: &mut LabelyApp, ui: &mut Ui) {
                     .t_args("status-jobs", &[("count", Arg::Num(n as f64))]),
             ));
         }
-        if app.devices.busy() {
-            ui.label(small("·".into()));
-            crate::devices::busy_mark(app, ui);
+        for text in [crate::devices::busy_text(app), crate::work::busy_text(app)] {
+            if text.is_some() {
+                ui.label(small("·".into()));
+                crate::devices::busy_mark(ui, text);
+            }
         }
         if let Some(s) = &app.ui.status
             && let Some(left) = STATUS_SHOWN.checked_sub(s.at.elapsed())
