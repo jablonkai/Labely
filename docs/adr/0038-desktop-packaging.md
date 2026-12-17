@@ -28,10 +28,19 @@ without a Developer ID certificate.
   the name "Labely", the identifier `org.labely.studio`, icons, the macOS plist keys and the deb
   dependencies. The xtask adds the version, the directories and the signing identity, and passes
   the result with `--config`. The xtask tests check that every file the config names exists.
-- **AppRun mode.** cargo-packager 0.11.8, the newest release, copies its `AppRun` into the
-  AppDir with mode 0744, and appimagetool refuses anything below 0755. So before an AppImage
-  build the xtask puts `AppRun-<arch>` into cargo-packager's tools directory itself, with mode
-  0755 (#171), after checking it against a SHA-256 pinned in the xtask (#266).
+- **AppImage tools.** Before an AppImage build the xtask puts the tools into cargo-packager's
+  tools directory itself, each checked against a SHA-256 pinned in the xtask, because
+  cargo-packager 0.11.8, the newest release, downloads only what is missing and checks nothing:
+  - `AppRun-<arch>` (#266), with mode 0755 (#171): cargo-packager copies its own download into
+    the AppDir with mode 0744, and appimagetool refuses anything below 0755.
+  - linuxdeploy and its AppImage plugin, from versioned releases (#351). cargo-packager takes
+    the plugin, which contains appimagetool, from a moving `continuous` tag.
+  - The AppImage runtime, the part of the finished AppImage that starts it, from a versioned
+    release (#351). appimagetool would download it from `continuous`; the plugin passes on the
+    file that `LDAI_RUNTIME_FILE` names.
+
+  GitHub can still replace or delete a file of these releases. The build then fails and does not
+  use another file. See "AppImage tools" in [releasing.md](../releasing.md) for updates.
 - **One profile.** `[profile.dist]` (release with thin LTO) builds both programs.
 - **Signing.** macOS signs with the hardened runtime when `LABELY_SIGNING_IDENTITY` is set, and
   notarises when the `APPLE_*` variables of cargo-packager are set too. Without them the build

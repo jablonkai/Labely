@@ -775,41 +775,126 @@ const fn default_formats() -> &'static str {
     }
 }
 
-/// The name of cargo-packager's `AppRun` download for an architecture, and its SHA-256.
-///
-/// The digests are of the files of the `apprun-old` release (see `fetch_apprun`), downloaded
-/// on 2026-12-17. GitHub reports the same ones for the assets.
+/// A file that the AppImage build runs or packs, pinned by its SHA-256.
 #[cfg(unix)]
-fn apprun_file(arch: &str) -> Option<(&'static str, &'static str)> {
-    Some(match arch {
+struct AppImageTool {
+    /// The name in cargo-packager's tools directory.
+    file: String,
+    url: String,
+    sha256: &'static str,
+}
+
+/// The files that the AppImage build would otherwise download unchecked, for an architecture.
+///
+/// cargo-packager 0.11.8 downloads the first three when they are missing: linuxdeploy from a
+/// release whose files were replaced before, its plugin from the moving `continuous` tag. The
+/// appimagetool inside the plugin downloads the fourth, the runtime that starts the finished
+/// AppImage, from `continuous` too, unless `LDAI_RUNTIME_FILE` names a file.
+///
+/// The digests are of downloads made on 2026-12-17. GitHub reports the same ones, except for
+/// the plugin, whose release is older than GitHub's digests.
+#[cfg(unix)]
+fn appimage_tools(arch: &str) -> Option<[AppImageTool; 4]> {
+    // cargo-packager's name for the architecture, its name for linuxdeploy's, and the name in
+    // the linuxdeploy release.
+    let (arch, linuxdeploy, linuxdeploy_asset, [apprun, deploy, plugin, runtime]) = match arch {
         "x86_64" => (
-            "AppRun-x86_64",
-            "f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f",
+            "x86_64",
+            "x86_64",
+            "x86_64",
+            [
+                "f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f",
+                "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d",
+                "992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3",
+                "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+            ],
         ),
         "aarch64" => (
-            "AppRun-aarch64",
-            "072f17c0895a85c490282fe5395c5007e5fc75da727e553b3b8fb680feb11578",
+            "aarch64",
+            "aarch64",
+            "aarch64",
+            [
+                "072f17c0895a85c490282fe5395c5007e5fc75da727e553b3b8fb680feb11578",
+                "620095110d693282b8ebeb244a95b5e911cf8f65f76c88b4b47d16ae6346fcff",
+                "83c292149274965a865dcd44c135cfca8ba28c6b7de3eb628d4b8b5f248af17c",
+                "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444",
+            ],
         ),
         "x86" => (
-            "AppRun-i686",
-            "a573a682b1a4a3e9b5dddbd1f5785749b7bba6013149b51ae99d0f123fe11691",
+            "i686",
+            "i386",
+            "i386",
+            [
+                "a573a682b1a4a3e9b5dddbd1f5785749b7bba6013149b51ae99d0f123fe11691",
+                "a2a88d142aac42db779483ca07c10dbf318b27f514691107fc88a202faae17b5",
+                "cb2e4bb048f9b6138c8a6aa847a7fe1b3f294d5f64f7506268bba1ce81a96e14",
+                "e72ea0b140a0a16e680713238a6f30aad278b62c4ca17919c554864124515498",
+            ],
         ),
         "arm" => (
-            "AppRun-armhf",
-            "b14d89f0762bcf09fc6af2359d936675928b8833ff52a1aeda68cb28a309f6ba",
+            "armhf",
+            "arm",
+            "armhf",
+            [
+                "b14d89f0762bcf09fc6af2359d936675928b8833ff52a1aeda68cb28a309f6ba",
+                "e359161979fa4bee50b92ce7102fb510299caebf34f711d983fba7a8f4bb1c2e",
+                "c15dc8fb0478c4656a81d664176786e1a42a70746095ca66e1ca1d59ad4b74ea",
+                "e9060d37577b8a29914ec12d8740add24e19ff29012fb1fa0f60daf62db0688d",
+            ],
         ),
         _ => return None,
-    })
+    };
+    let tool = |file: String, repo: &str, tag: &str, asset: String, sha256| AppImageTool {
+        file,
+        url: format!("https://github.com/{repo}/releases/download/{tag}/{asset}"),
+        sha256,
+    };
+    Some([
+        tool(
+            format!("AppRun-{arch}"),
+            "tauri-apps/binary-releases",
+            "apprun-old",
+            format!("AppRun-{arch}"),
+            apprun,
+        ),
+        tool(
+            format!("linuxdeploy-{linuxdeploy}.AppImage"),
+            "linuxdeploy/linuxdeploy",
+            "1-alpha-20251107-1",
+            format!("linuxdeploy-{linuxdeploy_asset}.AppImage"),
+            deploy,
+        ),
+        tool(
+            "linuxdeploy-plugin-appimage.AppImage".into(),
+            "linuxdeploy/linuxdeploy-plugin-appimage",
+            "1-alpha-20250213-1",
+            format!("linuxdeploy-plugin-appimage-{arch}.AppImage"),
+            plugin,
+        ),
+        tool(
+            format!("runtime-{arch}"),
+            "AppImage/type2-runtime",
+            "20251108",
+            format!("runtime-{arch}"),
+            runtime,
+        ),
+    ])
+}
+
+/// The SHA-256 of a file in lower-case hex.
+#[cfg(unix)]
+fn sha256_of(path: &std::path::Path) -> Result<String> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    Ok(Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 /// Checks the SHA-256 of a downloaded file and deletes the file when it does not match.
 #[cfg(unix)]
 fn verify_sha256(path: &std::path::Path, expected: &str) -> Result<()> {
-    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-    let actual: String = Sha256::digest(&bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let actual = sha256_of(path)?;
     if actual != expected {
         std::fs::remove_file(path)
             .with_context(|| format!("deleting {}, which has a wrong SHA-256", path.display()))?;
@@ -846,49 +931,46 @@ fn builds_appimage(formats: &str) -> bool {
         .any(|format| matches!(format.trim(), "appimage" | "all" | "default"))
 }
 
-/// Puts `AppRun-<arch>` into cargo-packager's tools directory with mode 0755.
+/// Puts a tool into cargo-packager's tools directory with mode 0755 and returns its path.
 ///
-/// cargo-packager 0.11.8 downloads the file only when it is missing and gives it mode 0764.
-/// Its script copies the file into the AppDir, where it arrives as 0744, and appimagetool
-/// refuses an `AppRun` below 0755. So the file is put there first, with `fetch` when it is
-/// missing, and gets the mode the copy needs once its SHA-256 is the pinned one.
+/// cargo-packager 0.11.8 uses a file that is already there without a check, and gives its own
+/// downloads mode 0764. `AppRun` then arrives in the AppDir as 0744, and appimagetool refuses
+/// it below 0755.
+///
+/// A file with another digest is fetched again: an earlier cargo-packager may have downloaded
+/// it, and its script overwrites three bytes of linuxdeploy in place on every run.
 #[cfg(unix)]
-fn ensure_apprun(
+fn ensure_appimage_tool(
     tools_dir: &std::path::Path,
-    (name, sha256): (&str, &str),
+    tool: &AppImageTool,
     fetch: impl FnOnce(&str, &std::path::Path) -> Result<()>,
-) -> Result<()> {
+) -> Result<std::path::PathBuf> {
     use std::os::unix::fs::PermissionsExt;
 
     let dir = tools_dir.join("AppImage");
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let path = dir.join(name);
-    if path.exists() {
-        verify_sha256(&path, sha256)?;
-    } else {
+    let path = dir.join(&tool.file);
+    if !path.exists() || sha256_of(&path)? != tool.sha256 {
         // A partial download must not be taken for the file.
-        let partial = dir.join(format!("{name}.partial"));
-        fetch(name, &partial)?;
-        verify_sha256(&partial, sha256)?;
+        let partial = dir.join(format!("{}.partial", tool.file));
+        fetch(&tool.url, &partial)?;
+        verify_sha256(&partial, tool.sha256)?;
         std::fs::rename(&partial, &path)
             .with_context(|| format!("moving {} into place", path.display()))?;
     }
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-        .with_context(|| format!("setting the mode of {}", path.display()))
+        .with_context(|| format!("setting the mode of {}", path.display()))?;
+    Ok(path)
 }
 
-/// Downloads cargo-packager's `AppRun` (the URL is the one cargo-packager 0.11.8 uses). The
-/// files of that release can be replaced, so `ensure_apprun` checks the digest.
+/// Downloads a file. The caller checks its digest.
 #[cfg(unix)]
-fn fetch_apprun(name: &str, to: &std::path::Path) -> Result<()> {
-    let url = format!(
-        "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/{name}"
-    );
+fn download(url: &str, to: &std::path::Path) -> Result<()> {
     eprintln!("$ curl -fsSL --retry 3 -o {} {url}", to.display());
     let status = Command::new("curl")
         .args(["-fsSL", "--retry", "3", "-o"])
         .arg(to)
-        .arg(&url)
+        .arg(url)
         .status()
         .context("running curl")?;
     if !status.success() {
@@ -930,8 +1012,14 @@ fn package(formats: Option<String>) -> Result<()> {
             packager_tools_dir(std::env::var_os("XDG_CACHE_HOME"), std::env::var_os("HOME"))
                 .context("finding the cache directory of cargo-packager")?;
         let arch = std::env::consts::ARCH;
-        let file = apprun_file(arch).with_context(|| format!("no AppRun for {arch}"))?;
-        ensure_apprun(&tools_dir, file, fetch_apprun)?;
+        let [apprun, linuxdeploy, plugin, runtime] =
+            appimage_tools(arch).with_context(|| format!("no AppImage tools for {arch}"))?;
+        for tool in [apprun, linuxdeploy, plugin] {
+            ensure_appimage_tool(&tools_dir, &tool, download)?;
+        }
+        // Without it appimagetool downloads the runtime itself.
+        let runtime = ensure_appimage_tool(&tools_dir, &runtime, download)?;
+        cmd.env("LDAI_RUNTIME_FILE", runtime);
     }
     cmd.args(["--formats", formats]);
     eprintln!("$ cargo packager --config <packager.json> --formats {formats}");
@@ -1372,55 +1460,101 @@ mod tests {
         assert!(!builds_appimage("app,dmg"));
     }
 
-    /// appimagetool refuses an `AppRun` below mode 0755 (#171). Only a file with the pinned
-    /// SHA-256 gets that mode (#266).
+    /// cargo-packager downloads a tool itself when it does not find it under its own name.
     #[cfg(unix)]
     #[test]
-    fn ensure_apprun_leaves_a_verified_executable_file() -> Result<()> {
+    fn appimage_tools_have_the_names_of_cargo_packager_and_fixed_sources() -> Result<()> {
+        let mut digests = BTreeSet::new();
+        for (arch, packager, linuxdeploy) in [
+            ("x86_64", "x86_64", "x86_64"),
+            ("aarch64", "aarch64", "aarch64"),
+            ("x86", "i686", "i386"),
+            ("arm", "armhf", "arm"),
+        ] {
+            let tools = appimage_tools(arch).context(arch)?;
+            assert_eq!(
+                tools.each_ref().map(|tool| tool.file.clone()),
+                [
+                    format!("AppRun-{packager}"),
+                    format!("linuxdeploy-{linuxdeploy}.AppImage"),
+                    "linuxdeploy-plugin-appimage.AppImage".into(),
+                    format!("runtime-{packager}"),
+                ]
+            );
+            for tool in tools {
+                assert!(tool.url.starts_with("https://github.com/"), "{}", tool.url);
+                assert!(!tool.url.contains("/continuous/"), "{}", tool.url);
+                assert_eq!(tool.sha256.len(), 64, "{}", tool.url);
+                assert!(
+                    tool.sha256
+                        .bytes()
+                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+                    "{}",
+                    tool.url
+                );
+                assert!(digests.insert(tool.sha256), "{} repeats a digest", tool.url);
+            }
+        }
+        assert!(appimage_tools("riscv64").is_none());
+        Ok(())
+    }
+
+    /// appimagetool refuses an `AppRun` below mode 0755 (#171). Only a file with the pinned
+    /// SHA-256 gets that mode (#266, #351).
+    #[cfg(unix)]
+    #[test]
+    fn ensure_appimage_tool_leaves_a_verified_executable_file() -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
 
         // The SHA-256 of "good".
         const GOOD: &str = "770e607624d689265ca6c44884d0807d9b054d23c473c106c72be9de08b7376c";
         let tools =
-            std::env::temp_dir().join(format!("labely-xtask-apprun-{}", std::process::id()));
+            std::env::temp_dir().join(format!("labely-xtask-appimage-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tools);
         let mode = |path: &std::path::Path| -> Result<u32> {
             Ok(std::fs::metadata(path)?.permissions().mode() & 0o777)
         };
-        let path = tools.join("AppImage/AppRun-test");
-        let partial = tools.join("AppImage/AppRun-test.partial");
-        let file = ("AppRun-test", GOOD);
+        let path = tools.join("AppImage/tool-test");
+        let partial = tools.join("AppImage/tool-test.partial");
+        let tool = AppImageTool {
+            file: "tool-test".into(),
+            url: "https://example.org/tool".into(),
+            sha256: GOOD,
+        };
 
         // A failed fetch leaves no file behind.
-        assert!(ensure_apprun(&tools, file, |_, _| bail!("offline")).is_err());
+        assert!(ensure_appimage_tool(&tools, &tool, |_, _| bail!("offline")).is_err());
         assert!(!path.exists());
 
         // A download with another digest is deleted and named in the error.
-        let error = ensure_apprun(&tools, file, |_, to| Ok(std::fs::write(to, "bad")?))
+        let error = ensure_appimage_tool(&tools, &tool, |_, to| Ok(std::fs::write(to, "bad")?))
             .err()
             .context("a bad download was accepted")?
             .to_string();
-        assert!(error.contains(GOOD) && error.contains("AppRun-test"));
+        assert!(error.contains(GOOD) && error.contains("tool-test"));
         assert!(!path.exists() && !partial.exists());
 
-        // Missing: fetched, under the name cargo-packager looks for.
-        ensure_apprun(&tools, file, |name, to| {
-            assert_eq!(name, "AppRun-test");
+        // Missing: fetched from its URL, under the name cargo-packager looks for.
+        let fetched = ensure_appimage_tool(&tools, &tool, |url, to| {
+            assert_eq!(url, "https://example.org/tool");
             Ok(std::fs::write(to, "good")?)
         })?;
+        assert_eq!(fetched, path);
         assert_eq!(std::fs::read_to_string(&path)?, "good");
         assert_eq!(mode(&path)?, 0o755);
         assert!(!partial.exists());
 
         // Already there with cargo-packager's mode: kept, and made executable for all.
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o764))?;
-        ensure_apprun(&tools, file, |_, _| bail!("must not fetch"))?;
+        ensure_appimage_tool(&tools, &tool, |_, _| bail!("must not fetch"))?;
         assert_eq!(mode(&path)?, 0o755);
 
-        // Already there with another digest: deleted.
+        // Already there with another digest: never accepted as it is, but fetched again.
         std::fs::write(&path, "bad")?;
-        assert!(ensure_apprun(&tools, file, |_, _| bail!("must not fetch")).is_err());
-        assert!(!path.exists());
+        assert!(ensure_appimage_tool(&tools, &tool, |_, _| bail!("offline")).is_err());
+        ensure_appimage_tool(&tools, &tool, |_, to| Ok(std::fs::write(to, "good")?))?;
+        assert_eq!(std::fs::read_to_string(&path)?, "good");
+        assert_eq!(mode(&path)?, 0o755);
 
         std::fs::remove_dir_all(&tools)?;
         Ok(())
