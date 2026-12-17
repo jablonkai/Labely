@@ -65,11 +65,11 @@ MCP client config:
   never bridges, and `--connect` only bridges. `--connection FILE` points at a different
   studio connection file.
 - **Studio.** The studio serves MCP on `127.0.0.1:7878/mcp`. It requires the bearer token from
-  `<app-data>/mcp-connection.json` and refuses non-local `Origin` headers. Agents can print
-  only while "Allow agents to print" is ticked, and read and write files only in the folders
-  listed in Settings → Agents (default: `Documents/Labely`; `--agent-root DIR` replaces them
-  for one run), with the same refusals as headless. `POST /print` on the same port has the same
-  token, `Origin` check and print switch (ADR-0051).
+  `<app-data>/mcp-connection.json` and refuses non-local `Origin` and `Host` headers. Agents can
+  print only while "Allow agents to print" is ticked, and read and write files only in the
+  folders listed in Settings → Agents (default: `Documents/Labely`; `--agent-root DIR` replaces
+  them for one run), with the same refusals as headless. `POST /print` on the same port has the
+  same token, `Origin` and `Host` checks and print switch (ADR-0051).
 
 Read next:
 - [docs/agents/usage.md](docs/agents/usage.md): the workflow, envelopes and errors.

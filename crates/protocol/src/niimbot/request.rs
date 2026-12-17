@@ -327,7 +327,7 @@ pub fn expected_response(request_cmd: u8, first_payload_byte: Option<u8>) -> Opt
     Some(match request_cmd {
         cmd::CONNECT => cmd::CONNECT_RESP,
         cmd::STATUS_DATA => cmd::STATUS_DATA_RESP,
-        cmd::PRINTER_INFO => cmd::PRINTER_INFO + first_payload_byte?,
+        cmd::PRINTER_INFO => cmd::PRINTER_INFO.checked_add(first_payload_byte?)?,
         cmd::CAPABILITIES => cmd::CAPABILITIES_RESP,
         cmd::HEARTBEAT => match first_payload_byte? {
             1 => cmd::HEARTBEAT_ADV1,
@@ -434,6 +434,8 @@ mod tests {
     #[test]
     fn expected_responses() {
         assert_eq!(expected_response(cmd::PRINTER_INFO, Some(8)), Some(0x48));
+        assert_eq!(expected_response(cmd::PRINTER_INFO, Some(0xBF)), Some(0xFF));
+        assert_eq!(expected_response(cmd::PRINTER_INFO, Some(0xC0)), None);
         assert_eq!(expected_response(cmd::HEARTBEAT, Some(4)), Some(0xD9));
         assert_eq!(expected_response(cmd::ROW_BITMAP, None), None);
     }

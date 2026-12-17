@@ -155,7 +155,9 @@ impl Settled {
     }
 }
 
-/// A name in `dir` that is free: `name`, else `stem-2.ext`, `stem-3.ext`, ….
+/// A name in `dir` that is free: `name`, else `stem-2.ext`, `stem-3.ext`, …. It does not try
+/// every number, as a system may send the same file name all day: it doubles the number until
+/// one is free, then halves the gap to the last taken one.
 fn free_name(dir: &Path, name: &OsString) -> PathBuf {
     let first = dir.join(name);
     if !exists(&first) {
@@ -163,20 +165,29 @@ fn free_name(dir: &Path, name: &OsString) -> PathBuf {
     }
     let path = Path::new(name);
     let stem = path.file_stem().unwrap_or(name.as_os_str());
-    let mut n = 2u64;
-    loop {
+    let numbered = |n: u64| {
         let mut candidate = stem.to_os_string();
         candidate.push(format!("-{n}"));
         if let Some(ext) = path.extension() {
             candidate.push(".");
             candidate.push(ext);
         }
-        let p = dir.join(candidate);
-        if !exists(&p) {
-            return p;
-        }
-        n += 1;
+        dir.join(candidate)
+    };
+    let (mut taken, mut free) = (1u64, 2u64);
+    while exists(&numbered(free)) {
+        taken = free;
+        free *= 2;
     }
+    while free - taken > 1 {
+        let middle = taken + (free - taken) / 2;
+        if exists(&numbered(middle)) {
+            taken = middle;
+        } else {
+            free = middle;
+        }
+    }
+    numbered(free)
 }
 
 /// Move `from` into `dir` under a free name, without ever replacing a file that is there.
@@ -196,11 +207,13 @@ fn move_new(from: &Path, dir: &Path, name: &OsString) -> std::io::Result<PathBuf
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 to = free_name(dir, name);
             }
-            Err(_) => break,
+            Err(_) => {
+                std::fs::rename(from, &to)?;
+                return Ok(to);
+            }
         }
     }
-    std::fs::rename(from, &to)?;
-    Ok(to)
+    Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
 /// Whether a failed claim means "not now": the file is gone (taken or removed), or, on
@@ -1231,6 +1244,12 @@ mod tests {
             error_note(&dir.path().join("orders-3.csv")),
             dir.path().join("orders-3.csv.error.txt")
         );
+        // However many there are, the next number follows the last one.
+        for n in 3..=100 {
+            let next = free_name(dir.path(), &name);
+            assert_eq!(next, dir.path().join(format!("orders-{n}.csv")));
+            std::fs::write(next, "x").unwrap();
+        }
         let bare = OsString::from("orders");
         std::fs::write(dir.path().join("orders"), "x").unwrap();
         assert_eq!(free_name(dir.path(), &bare), dir.path().join("orders-2"));

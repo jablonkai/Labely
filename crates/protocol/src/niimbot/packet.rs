@@ -26,6 +26,8 @@ pub enum PacketError {
     Checksum { cmd: u8, expected: u8, got: u8 },
     #[error("missing 0xAAAA tail for command 0x{0:02X}")]
     BadTail(u8),
+    #[error("a page of {0} rows is above the 65535 limit")]
+    TooManyRows(u32),
 }
 
 /// One NIIMBOT packet (either direction).

@@ -284,10 +284,10 @@ print.submit ─▶ DeviceHub ─▶ PrinterSession (worker thread per printer, 
 
   Output is JSON envelopes with `--json`, or human-readable text otherwise.
 - **MCP (`labely-mcp`, rmcp 3.10, spec 2026-07-28; ADR-0005).**
-  - **Studio:** Streamable HTTP on `127.0.0.1:7878/mcp`, loopback only. It checks `Origin`,
-    requires a bearer token from `<app-data>/mcp-connection.json` (mode 0600), and can be turned
-    off. `POST /print` on the same listener, behind the same guard, prints a template with data
-    in one call, in a session of its own (ADR-0051).
+  - **Studio:** Streamable HTTP on `127.0.0.1:7878/mcp`, loopback only. It checks `Origin`
+    and `Host`, requires a bearer token from `<app-data>/mcp-connection.json` (mode 0600), and
+    can be turned off. `POST /print` on the same listener, behind the same guard, prints a
+    template with data in one call, in a session of its own (ADR-0051).
   - **`labely mcp` (stdio):** forwards to the running studio if one is listening, otherwise it
     serves an in-process headless Session.
   - **Tools:** `command_list`, `command_run`, `command_batch`, `document_get`, `document_new`,
@@ -378,7 +378,8 @@ print.submit ─▶ DeviceHub ─▶ PrinterSession (worker thread per printer, 
 
 - **Network:** none except loopback MCP and the user's printers. No update checks without opt-in
   (Phase 6), and no telemetry.
-- **MCP:** loopback bind, `Origin` check, bearer token, print gating, file-root gating.
+- **MCP:** loopback bind, `Origin` and `Host` checks, bearer token, print gating,
+  file-root gating.
 - **Parsing:** protocol decoders are bounded and fuzzed. File and XLSX imports have size limits.
 
 ## 11. Risks

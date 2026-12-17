@@ -562,7 +562,7 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
                         "raise fit_max_mm with doc.set_label, or shorten the content",
                     ));
                 }
-                pages.push(label.out);
+                pages.push(label);
             }
             Err(e) => issues.push(CheckIssue::new(
                 "render_failed",
@@ -608,7 +608,10 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
 
     let mut encode_failed = gs1_failed.clone();
     let mut code_text = std::collections::BTreeMap::new();
-    for issue in pages.iter().flat_map(|p| p.issues.iter()) {
+    let page_issues = pages
+        .iter()
+        .flat_map(|p| p.out.issues.iter().map(move |i| (p.fit, i)));
+    for (fit, issue) in page_issues {
         issues.push(match issue {
             RenderIssue::CodeText { element_id, text } => {
                 code_text.insert(*element_id, text.as_str());
@@ -665,7 +668,8 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
                     Severity::Error,
                     Some(*element_id),
                     format!("element {} cannot be encoded: {message}", element_id.0),
-                    "fix the data for the symbology, or pick another symbology",
+                    "fix the data for the symbology, pick another symbology, or enlarge a box \
+                     that is too small",
                 )
                 .with_detail(message)
             }
@@ -727,8 +731,19 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
                 };
                 let horizontal_only = matches!(e.kind, ElementKind::Barcode(_));
                 let need_mm = f64::from(quiet_modules * module_dots) * 25.4 / f64::from(dpi);
-                let have_mm = f64::from(*slack_dots) * 25.4 / f64::from(dpi)
-                    + clearance(e, &visible, label, horizontal_only);
+                let slack_mm = f64::from(*slack_dots) * 25.4 / f64::from(dpi);
+                let bottom = rotated_bounds(e).3;
+                let below_mm = match fit {
+                    // A fitted label ends after its last dot, maybe inside the blank part of
+                    // the box; no symbol has less below it than the last dot of the label.
+                    Some(f) => {
+                        (f.length_mm - bottom).max(f.length_mm - f.content_mm - slack_mm)
+                    }
+                    None => (label.height_mm - bottom).max(0.0),
+                };
+                let have_mm = (slack_mm
+                    + clearance(e, &visible, label.width_mm, below_mm, horizontal_only))
+                .max(0.0);
                 if have_mm + EPS < need_mm {
                     CheckIssue::new(
                         "quiet_zone",
@@ -749,8 +764,8 @@ pub fn check_document(ctx: &Ctx<'_>, doc: &Document, o: &CheckOptions) -> Vec<Ch
     }
 
     // Barcode round-trip: every visible code must decode from the rendered raster.
-    for (page_idx, out) in pages.iter().enumerate() {
-        let decoded = renderer.decode_codes(&out.bitmap);
+    for (page_idx, label) in pages.iter().enumerate() {
+        let decoded = renderer.decode_codes(&label.out.bitmap);
         let Some(page) = doc.pages.get(page_idx) else {
             continue;
         };
@@ -804,11 +819,13 @@ fn collect_bindings(v: &serde_json::Value, out: &mut Vec<String>) {
 }
 
 /// Free space in mm around `e` on its quiet-zone sides, up to the label edge or the nearest
-/// other visible element. `horizontal_only` for 1D codes (left and right of the bars).
+/// other visible element. `below_mm` is the space down to the end of the label.
+/// `horizontal_only` for 1D codes (left and right of the bars).
 fn clearance(
     e: &Element,
     others: &[&Element],
-    label: &crate::LabelSpec,
+    width_mm: f64,
+    below_mm: f64,
     horizontal_only: bool,
 ) -> f64 {
     let b = rotated_bounds(e);
@@ -825,10 +842,10 @@ fn clearance(
     let mut min = f64::INFINITY;
     for &(dx, dy) in sides {
         let mut gap = match (dx, dy) {
-            (-1, _) => b.0,
-            (1, _) => label.width_mm - b.2,
-            (_, -1) => b.1,
-            _ => label.height_mm - b.3,
+            (-1, _) => b.0.max(0.0),
+            (1, _) => (width_mm - b.2).max(0.0),
+            (_, -1) => b.1.max(0.0),
+            _ => below_mm,
         };
         for o in others.iter().filter(|o| o.id != e.id) {
             let ob = rotated_bounds(o);
@@ -852,7 +869,7 @@ fn clearance(
             };
             gap = gap.min(d);
         }
-        min = min.min(gap.max(0.0));
+        min = min.min(gap);
     }
     if min.is_finite() { min } else { 0.0 }
 }

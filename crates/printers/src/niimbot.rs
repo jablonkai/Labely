@@ -30,6 +30,10 @@ const CONNECT_ATTEMPTS: u32 = 5;
 const CALIBRATE_TIMEOUT: Duration = Duration::from_secs(20);
 /// Settings reads are optional; give up quickly on firmware that ignores them.
 const SETTING_TIMEOUT: Duration = Duration::from_millis(800);
+/// How long the printer may take to count one more page, however much its percentages move.
+/// It runs per page, so a job may have any number of them. The longest page there can be
+/// (65 535 rows, 8.2 m at 203 dpi) fits in it at 10 mm/s.
+const PAGE_DEADLINE: Duration = Duration::from_secs(15 * 60);
 /// Model ids whose lid bit is inverted (docs/protocol.md §9).
 const LID_INVERTED: &[u16] = &[
     512, 513, 514, 2304, 1792, 3584, 5120, 2560, 3840, 4352, 272, 273, 274,
@@ -79,6 +83,46 @@ impl Run {
             counted,
             at_boundary: true,
         }
+    }
+}
+
+/// The progress of a `WaitPages` step (protocol.md §5.4).
+struct PageWait {
+    stall: Duration,
+    /// Last page counter and print and feed percentages, and when one of them changed.
+    last: (u16, u8, u8),
+    changed: Instant,
+    /// Highest page counter, and when it was reached.
+    highest: u16,
+    advanced: Instant,
+}
+
+impl PageWait {
+    fn new(stall: Duration, now: Instant) -> Self {
+        Self {
+            stall,
+            last: (0, 0, 0),
+            changed: now,
+            highest: 0,
+            advanced: now,
+        }
+    }
+
+    fn update(&mut self, state: (u16, u8, u8), now: Instant) {
+        if state != self.last {
+            self.last = state;
+            self.changed = now;
+        }
+        if state.0 > self.highest {
+            self.highest = state.0;
+            self.advanced = now;
+        }
+    }
+
+    /// Nothing moves any more, or values go up and down and no page gets done.
+    fn stalled(&self, now: Instant) -> bool {
+        now.duration_since(self.changed) > self.stall
+            || now.duration_since(self.advanced) > PAGE_DEADLINE
     }
 }
 
@@ -511,9 +555,8 @@ impl NiimbotDriver {
                     // A change of the page counter or of either in-page percentage is
                     // progress (protocol.md §5.4): a long label takes longer than the
                     // stall time-out to finish one page.
-                    let mut last_change = Instant::now();
-                    let mut last_page = 0u16;
-                    let mut last_percent = (0u8, 0u8);
+                    let stall = Duration::from_millis(u64::from(*stall_timeout_ms));
+                    let mut wait = PageWait::new(stall, Instant::now());
                     loop {
                         let reply =
                             self.exchange(&request::print_status(), cmd::PRINT_STATUS_RESP)?;
@@ -521,16 +564,11 @@ impl NiimbotDriver {
                         if let Some(e) = st.error {
                             return Err(status_error(e));
                         }
-                        if st.page != last_page {
-                            last_page = st.page;
-                            last_change = Instant::now();
+                        if st.page != wait.last.0 {
                             control.set_progress(u32::from(st.page), total);
                         }
-                        let percent = (st.print_percent, st.feed_percent);
-                        if percent != last_percent {
-                            last_percent = percent;
-                            last_change = Instant::now();
-                        }
+                        let state = (st.page, st.print_percent, st.feed_percent);
+                        wait.update(state, Instant::now());
                         if control.is_cancelled() && st.page < *total_pages {
                             return Err(DeviceError::Cancelled);
                         }
@@ -538,9 +576,7 @@ impl NiimbotDriver {
                             run.printed = u32::from(st.page);
                             break;
                         }
-                        if last_change.elapsed()
-                            > Duration::from_millis(u64::from(*stall_timeout_ms))
-                        {
+                        if wait.stalled(Instant::now()) {
                             return Err(DeviceError::Timeout(format!(
                                 "printing stalled at page {} of {total_pages}",
                                 st.page
@@ -980,6 +1016,36 @@ mod tests {
         let steps = steps_with_short_stall(&Bitmap1::new(64, 8));
         let printed = drv.run_steps(&steps, &JobControl::new(), 1);
         assert_eq!(printed, Ok(1));
+    }
+
+    // Issue #285: values that go up and down restarted the stall timer for ever.
+    #[test]
+    fn a_page_that_never_gets_done_stalls_but_a_long_job_does_not() {
+        let start = Instant::now();
+        let stall = Duration::from_secs(10);
+        let poll = Duration::from_secs(5);
+        let mut wait = PageWait::new(stall, start);
+        let mut now = start;
+        while !wait.stalled(now) {
+            assert!(now - start <= PAGE_DEADLINE + poll, "never stalls");
+            now += poll;
+            let tick = (now - start).as_secs() / poll.as_secs();
+            // The counter goes back and forth too.
+            wait.update(((tick % 2) as u16, (tick % 3) as u8, 0), now);
+        }
+        assert!(now - start > PAGE_DEADLINE);
+
+        // 100 pages of 10 minutes each, the percentages starting again on every page.
+        let mut wait = PageWait::new(stall, start);
+        let mut now = start;
+        for page in 0..100u16 {
+            for tick in 0..120u8 {
+                now += poll;
+                wait.update((page, tick.min(100), tick), now);
+                assert!(!wait.stalled(now), "page {page}, tick {tick}");
+            }
+        }
+        assert!(wait.stalled(now + stall + poll));
     }
 
     #[test]

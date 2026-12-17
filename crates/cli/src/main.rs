@@ -99,7 +99,7 @@ enum Cmd {
         /// PDF: records to export, 1-based (`all` by default). PNG: the one record (`3`).
         #[arg(long)]
         records: Option<String>,
-        /// PDF without data: number of labels (serials advance per label).
+        /// PDF without data: number of labels (serials advance per label). A PNG holds one.
         #[arg(long)]
         count: Option<u32>,
         /// Value of a variable for this run only, as `name=value` (repeatable). The
@@ -548,6 +548,9 @@ fn run(cli: Cli) -> Result<()> {
             if sheet.is_some() && !pdf {
                 bail!("--sheet is for PDF export; give a .pdf file in --output");
             }
+            if !pdf && count.is_some_and(|c| c != 1) {
+                bail!("a PNG holds one label; for --count give a .pdf file in --output");
+            }
             if pdf {
                 if let Some(s) = sheet {
                     p["sheet"] = s;
@@ -672,6 +675,10 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Devices { timeout_ms } => {
             let env = ctx.exec("device.scan", json!({ "timeout_ms": timeout_ms }))?;
+            ctx.show(&env)?;
+        }
+        Cmd::Models if ctx.json => {
+            let env = ctx.exec("device.models", json!({}))?;
             ctx.show(&env)?;
         }
         Cmd::Models => {

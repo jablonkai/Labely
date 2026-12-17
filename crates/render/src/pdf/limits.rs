@@ -129,10 +129,19 @@ fn check_image_dict(dict: &Dict<'_>) -> Result<(), PdfError> {
 }
 
 /// Decoded size of `data` after the compressing `stages`, at most `MAX_STREAM_DECODED + 1`.
-/// The text encodings before a compression are undone (they only shrink); everything after
-/// the last compression, and from the first image codec on, is not measured.
+/// The text encodings are undone on the way; ASCII85 can also grow its data four times (`z`).
+/// What follows the last stage that grows its data, and everything from the first image codec
+/// on, is not measured. No step keeps more than the limit.
 fn decoded_size(stages: &[Stage], data: &[u8]) -> Result<u64, PdfError> {
-    let Some(last) = stages.iter().rposition(|s| s.compresses()) else {
+    let stages = stages
+        .split(|s| *s == Stage::Other)
+        .next()
+        .unwrap_or(stages);
+    if !stages.iter().any(|s| s.compresses()) {
+        return Ok(0);
+    }
+    let grows = |s: &Stage| s.compresses() || *s == Stage::A85;
+    let Some(last) = stages.iter().rposition(grows) else {
         return Ok(0);
     };
     let limit = MAX_STREAM_DECODED + 1;
@@ -141,18 +150,23 @@ fn decoded_size(stages: &[Stage], data: &[u8]) -> Result<u64, PdfError> {
         let keep = i < last;
         let next = match stage {
             Stage::Hex => ascii_hex(&buf),
-            Stage::A85 => ascii85(&buf),
-            Stage::Flate | Stage::Lzw | Stage::RunLength => {
+            Stage::A85 | Stage::Flate | Stage::Lzw | Stage::RunLength => {
                 let mut sink = Sink::new(keep, limit);
                 match stage {
+                    Stage::A85 => ascii85(&buf, &mut sink),
                     Stage::Flate => flate(&buf, &mut sink),
-                    // `EarlyChange` is not read here: count both ways, keep the larger.
+                    // `EarlyChange` is not read here: count both ways, then keep the larger.
                     Stage::Lzw => {
-                        let mut other = Sink::new(keep, limit);
-                        lzw(&buf, false, &mut other);
-                        lzw(&buf, true, &mut sink);
-                        if other.count > sink.count {
-                            sink = other;
+                        let [late, early] = [false, true].map(|early| {
+                            let mut counted = Sink::new(false, limit);
+                            lzw(&buf, early, &mut counted);
+                            counted
+                        });
+                        let early_wins = early.count >= late.count;
+                        if keep && !early.full() && !late.full() {
+                            lzw(&buf, early_wins, &mut sink);
+                        } else {
+                            sink = if early_wins { early } else { late };
                         }
                     }
                     _ => run_length(&buf, &mut sink),
@@ -387,33 +401,35 @@ fn ascii_hex(data: &[u8]) -> Vec<u8> {
     out
 }
 
-fn ascii85(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(data.len());
+fn ascii85(data: &[u8], sink: &mut Sink) {
     let mut group = [0u8; 5];
     let mut n = 0;
-    let flush = |group: &[u8; 5], n: usize, out: &mut Vec<u8>| {
+    let flush = |group: &[u8; 5], n: usize, sink: &mut Sink| {
         let mut v: u32 = 0;
         for (i, &c) in group.iter().enumerate() {
             let d = if i < n { c } else { 84 };
             v = v.wrapping_mul(85).wrapping_add(u32::from(d));
         }
-        out.extend_from_slice(
+        sink.write(
             v.to_be_bytes()
                 .get(..n.saturating_sub(1))
                 .unwrap_or_default(),
         );
     };
     for &c in data {
+        if sink.full() {
+            return;
+        }
         match c {
             b'~' => break,
-            b'z' if n == 0 => out.extend_from_slice(&[0; 4]),
+            b'z' if n == 0 => sink.write(&[0; 4]),
             b'!'..=b'u' => {
                 if let Some(slot) = group.get_mut(n) {
                     *slot = c - b'!';
                 }
                 n += 1;
                 if n == 5 {
-                    flush(&group, 5, &mut out);
+                    flush(&group, 5, sink);
                     n = 0;
                 }
             }
@@ -421,9 +437,8 @@ fn ascii85(data: &[u8]) -> Vec<u8> {
         }
     }
     if n > 1 {
-        flush(&group, n, &mut out);
+        flush(&group, n, sink);
     }
-    out
 }
 
 /// What the dictionaries before one `stream` keyword say about it.
@@ -654,8 +669,14 @@ mod tests {
     fn text_encodings_and_run_length() {
         assert_eq!(ascii_hex(b"48 65 6c6C 6f>"), b"Hello");
         assert_eq!(ascii_hex(b"4>"), [0x40]);
-        assert_eq!(ascii85(b"87cURD]j7BEbo7~>"), b"Hello world");
-        assert_eq!(ascii85(b"z~>"), [0; 4]);
+        for (text, want) in [
+            (&b"87cURD]j7BEbo7~>"[..], &b"Hello world"[..]),
+            (b"z~>", &[0; 4]),
+        ] {
+            let mut sink = Sink::new(true, u64::MAX);
+            ascii85(text, &mut sink);
+            assert_eq!(sink.out, want);
+        }
         let mut sink = Sink::new(true, u64::MAX);
         run_length(&[4, 10, 11, 12, 13, 14, 253, 3, 128], &mut sink);
         assert_eq!(sink.out, [10, 11, 12, 13, 14, 3, 3, 3, 3]);
@@ -763,6 +784,38 @@ mod tests {
         }
         // An uncompressed picture of the gray `<`.
         assert_eq!(check_bytes(&raw("<< >>\n", &vec![b'<'; 4 << 20])), Ok(()));
+    }
+
+    #[test]
+    fn an_ascii85_stage_is_held_to_the_limit() {
+        // Runs of `z`, each four bytes: past the limit before and after the next stage.
+        let mut sink = Sink::new(true, 1000);
+        ascii85(&[b'z'; 4000], &mut sink);
+        assert_eq!((sink.count, sink.out.len()), (1000, 996));
+
+        let zs = vec![b'z'; (MAX_STREAM_DECODED / 4 + 1) as usize];
+        let flate = miniz_oxide::deflate::compress_to_vec_zlib(&zs, 6);
+        for stages in [
+            &[Stage::Flate, Stage::A85][..],
+            &[Stage::Flate, Stage::A85, Stage::RunLength],
+        ] {
+            let size = decoded_size(stages, &flate);
+            assert!(size.is_ok_and(|n| n > MAX_STREAM_DECODED), "{stages:?}");
+        }
+        // 2 bytes of `z` are 8 decoded ones.
+        let small = miniz_oxide::deflate::compress_to_vec_zlib(b"zz", 6);
+        assert_eq!(decoded_size(&[Stage::Flate, Stage::A85], &small), Ok(8));
+        // An image codec ends the measuring, not what was measured before it.
+        let stages = [Stage::Flate, Stage::Other, Stage::A85];
+        assert_eq!(decoded_size(&stages, &small), Ok(2));
+    }
+
+    #[test]
+    fn an_lzw_stage_before_another_keeps_its_data() {
+        // "-----A---B" (PDF 32000-1 §7.4.4.2), read as a run: 45 is 46 literal bytes.
+        let data = [0x80, 0x0B, 0x60, 0x50, 0x22, 0x0C, 0x0C, 0x85, 0x01];
+        assert_eq!(decoded_size(&[Stage::Lzw], &data), Ok(10));
+        assert_eq!(decoded_size(&[Stage::Lzw, Stage::RunLength], &data), Ok(9));
     }
 
     #[test]

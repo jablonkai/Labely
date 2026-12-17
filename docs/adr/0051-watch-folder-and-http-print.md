@@ -99,8 +99,8 @@ studio's session, as an agent does. Every job would open a tab in front of the u
   only the wait for the UI thread; `print.submit` and `device.connect` then run off it without
   one. The path still queues without waiting, so its answer stays the same.
 - **Guard.** The `/mcp` guard covers `/print`: loopback bind, the bearer token compared in
-  constant time, a non-local `Origin` refused. In addition: only `POST`; the content type must
-  be `application/json` (what a page can post without a preflight is refused); the print
+  constant time, a non-local `Origin` or `Host` refused (ADR-0005). In addition: only
+  `POST`; the content type must be `application/json` (what a page can post without a preflight is refused); the print
   permission is checked before the body is read; the body is at most 2 MiB (`BODY_LIMIT`); no
   CORS header is set, and a preflight gets 401. Refusals on `/print` are JSON envelopes.
 - **Mobile.** Out of scope (ADR-0042 parity): a phone has no CLI and runs no server. The
