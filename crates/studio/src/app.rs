@@ -931,7 +931,7 @@ impl LabelyApp {
     }
 
     /// Run a command for an agent on this thread, under [`Self::agent_policy`].
-    fn run_as_agent(&mut self, id: &str, params: Value) -> Envelope {
+    pub fn run_as_agent(&mut self, id: &str, params: Value) -> Envelope {
         let library = crate::templates::writes_library(id, &params);
         let agent = self.agent_policy();
         let user = self.session.policy().clone();
