@@ -22,8 +22,10 @@ const STEP_MM: f64 = 3.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Image,
-    /// A document, or a PDF page (ADR-0053): File → Open….
+    /// A document: File → Open….
     Open,
+    /// A page of it goes onto the label in the editor (ADR-0053).
+    Pdf,
     /// Data: the `data.attach_*` command that reads it.
     Data(&'static str),
     Unsupported,
@@ -39,6 +41,8 @@ pub fn kind(path: &Path) -> Kind {
     let ext = ext.as_str();
     if IMAGE_EXTS.contains(&ext) {
         Kind::Image
+    } else if ext == "pdf" {
+        Kind::Pdf
     } else if menu::OPEN_EXTS.contains(&ext) {
         Kind::Open
     } else {
@@ -51,9 +55,36 @@ pub fn kind(path: &Path) -> Kind {
     }
 }
 
+/// The status message that refuses a file of this kind now; `None` when it can be used. The
+/// drop and its hint both ask here, so the hint never promises what the drop refuses.
+fn refusal(app: &LabelyApp, kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::Unsupported => Some("status-drop-unsupported"),
+        // Not onto a label behind the home tab or opened for printing (ADR-0058).
+        Kind::Image | Kind::Pdf | Kind::Data(_) if !app.can_edit_active() => {
+            Some("status-drop-needs-editor")
+        }
+        Kind::Image | Kind::Open | Kind::Pdf | Kind::Data(_) => None,
+    }
+}
+
+/// Whether `path` cannot be used now; the status bar then says why.
+pub(crate) fn refused(app: &mut LabelyApp, path: &Path) -> bool {
+    let Some(key) = refusal(app, kind(path)) else {
+        return false;
+    };
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into(),
+    );
+    let text = app.i18n.t_args(key, &[("name", Arg::Str(&name))]);
+    app.set_status(text, true);
+    true
+}
+
 /// Handle the files dropped this frame. Every image is added (each a step further on); of
-/// documents and data files only the first is used, since one opens or attaches over the
-/// next. Nothing happens while a dialog is open.
+/// documents and data files only the first usable one is used, since one opens or attaches
+/// over the next. Nothing happens while a dialog is open.
 pub fn handle(app: &mut LabelyApp, ctx: &egui::Context) {
     if app.ui.dialog.is_some() || ctx.input(|i| i.raw.dropped_files.is_empty()) {
         return;
@@ -77,39 +108,26 @@ pub fn drop_files(app: &mut LabelyApp, files: &[PathBuf], pointer: Option<egui::
     let mut opened = false;
     let mut attached = false;
     for path in files {
-        let name = path.file_name().map_or_else(
-            || path.display().to_string(),
-            |n| n.to_string_lossy().into(),
-        );
         match kind(path) {
-            Kind::Image | Kind::Data(_) if !app.can_edit_active() => {
-                let text = app
-                    .i18n
-                    .t_args("status-drop-needs-editor", &[("name", Arg::Str(&name))]);
-                app.set_status(text, true);
-            }
+            Kind::Open | Kind::Pdf if opened => {}
+            Kind::Data(_) if attached => {}
+            _ if refused(app, path) => {}
             Kind::Image => {
                 if let Some((x, y)) = at {
                     add_image(app, path, x, y);
                     at = Some((x + STEP_MM, y + STEP_MM));
                 }
             }
-            Kind::Open if !opened => {
+            Kind::Open | Kind::Pdf => {
                 opened = true;
                 menu::open_document(app, path);
                 at = drop_point(app, None);
             }
-            Kind::Data(id) if !attached => {
+            Kind::Data(id) => {
                 attached = true;
                 menu::attach_data(app, id, path.clone(), None, true);
             }
-            Kind::Open | Kind::Data(_) => {}
-            Kind::Unsupported => {
-                let text = app
-                    .i18n
-                    .t_args("status-drop-unsupported", &[("name", Arg::Str(&name))]);
-                app.set_status(text, true);
-            }
+            Kind::Unsupported => {}
         }
     }
 }
@@ -140,27 +158,31 @@ fn add_image(app: &mut LabelyApp, path: &Path, x: f64, y: f64) {
     menu::add(app, id, p);
 }
 
-/// While files hover over the window, dim it and say what a drop will do.
+/// While files hover over the window, dim it and say what a drop will do: with several
+/// files, what the first usable one does.
 pub fn hint(app: &LabelyApp, ctx: &egui::Context) {
     if app.ui.dialog.is_some() {
         return;
     }
     let hovered = ctx.input(|i| i.raw.hovered_files.clone());
-    let Some(first) = hovered.first() else {
+    if hovered.is_empty() {
         return;
-    };
+    }
     // Some platforms give only a MIME type while hovering.
-    let kind = match &first.path {
-        Some(p) => kind(p),
-        None if first.mime.starts_with("image/") => Kind::Image,
-        None => Kind::Open,
-    };
-    let key = match kind {
-        Kind::Image | Kind::Data(_) if !app.can_edit_active() => "drop-hint-unsupported",
-        Kind::Image => "drop-hint-image",
-        Kind::Open => "drop-hint-open",
-        Kind::Data(_) => "drop-hint-data",
-        Kind::Unsupported => "drop-hint-unsupported",
+    let usable = hovered
+        .iter()
+        .map(|f| match &f.path {
+            Some(p) => kind(p),
+            None if f.mime.starts_with("image/") => Kind::Image,
+            None if f.mime == "application/pdf" => Kind::Pdf,
+            None => Kind::Open,
+        })
+        .find(|&k| refusal(app, k).is_none());
+    let key = match usable {
+        Some(Kind::Image) => "drop-hint-image",
+        Some(Kind::Open | Kind::Pdf) => "drop-hint-open",
+        Some(Kind::Data(_)) => "drop-hint-data",
+        Some(Kind::Unsupported) | None => "drop-hint-unsupported",
     };
     let screen = ctx.content_rect();
     let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("file-drop-dim"));
@@ -189,7 +211,7 @@ mod tests {
         assert_eq!(kind(Path::new("photo.jpeg")), Kind::Image);
         assert_eq!(kind(Path::new("x.labely")), Kind::Open);
         assert_eq!(kind(Path::new("x.zpl")), Kind::Open);
-        assert_eq!(kind(Path::new("x.pdf")), Kind::Open);
+        assert_eq!(kind(Path::new("x.PDF")), Kind::Pdf);
         assert_eq!(kind(Path::new("x.csv")), Kind::Data("data.attach_csv"));
         assert_eq!(kind(Path::new("x.ods")), Kind::Data("data.attach_xlsx"));
         assert_eq!(kind(Path::new("x.vcf")), Kind::Data("data.attach_vcard"));
