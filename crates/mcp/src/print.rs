@@ -312,7 +312,7 @@ async fn read_body(mut body: Body) -> Result<Vec<u8>, BodyError> {
 }
 
 /// `GET /print/{job_id}`: the state of a job (`job.get`), for a caller that printed with
-/// `wait: false` or without a template. The guard has checked the `Origin` and the token.
+/// `wait: false` or without a template. The guard has checked `Origin`, `Host` and the token.
 pub(crate) async fn job(
     State(exec): State<Arc<dyn Executor>>,
     axum::extract::Path(id): axum::extract::Path<String>,
@@ -329,7 +329,7 @@ pub(crate) async fn job(
     json_response(status, &env.to_value())
 }
 
-/// The `POST /print` handler. The guard has checked the `Origin` and the token.
+/// The `POST /print` handler. The guard has checked `Origin`, `Host` and the token.
 pub(crate) async fn handle(State(exec): State<Arc<dyn Executor>>, req: Request) -> Response {
     let (parts, body) = req.into_parts();
     // A form or text/plain post is what a web page can send without a preflight.

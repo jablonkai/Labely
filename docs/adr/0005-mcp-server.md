@@ -7,7 +7,7 @@
 - **Crate.** `rmcp` 3.10 (official SDK; MCP spec 2026-07-28) in `labely-mcp`, using the features
   `transport-io`, `transport-streamable-http-server` and `macros`.
 - **Studio server.** Streamable HTTP on `127.0.0.1:7878/mcp`.
-  - Loopback bind only. Rejects requests whose `Origin` is not local.
+  - Loopback bind only. Rejects requests whose `Origin` or `Host` is not local.
   - Requires a bearer token from `<app-data>/mcp-connection.json` (mode 0600).
   - The user can turn it off.
 - **`labely mcp` (stdio).** Bridges to the running studio. Without one it runs a headless
@@ -36,6 +36,12 @@
 ## Consequences
 - Update (#215): the studio's listener also serves `POST /print` behind the same guard
   (ADR-0051).
+- Update (#283): `Origin` and `Host` are parsed strictly as a loopback host (`localhost`,
+  `127.0.0.1`, `[::1]`, any letter case) with an optional port. Every `Origin` header must
+  pass, and `null` is refused. The host is the `Host` header and, when the request target
+  carries one, its authority: both must be loopback (403), and no host or more than one `Host`
+  header is a 400. rmcp has its own `Host` check on `/mcp` with the same hosts; the guard
+  runs first and is stricter, so its rule holds on every route.
 - One tool per command was rejected because it creates too many tools for clients.
   `command_list` exposes the full schemas instead.
 - UNCERTAIN: rmcp may only reply over SSE instead of plain JSON. Clients cope either way. The

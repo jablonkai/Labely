@@ -270,6 +270,88 @@ async fn http_requires_token_and_local_origin() {
     http.shutdown();
 }
 
+/// Send `head` (request line and headers) as it is, and return the status and the body.
+async fn raw(addr: std::net::SocketAddr, head: &str, token: &str) -> (u16, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let rq = format!("{head}Authorization: Bearer {token}\r\nConnection: close\r\n\r\n");
+    s.write_all(rq.as_bytes()).await.unwrap();
+    let mut text = String::new();
+    s.read_to_string(&mut text).await.unwrap();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap();
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, body.to_owned())
+}
+
+/// Both routes answer a request that names another host, or no single host, the same way.
+#[tokio::test(flavor = "multi_thread")]
+async fn http_requires_a_loopback_host() {
+    let api = PrintApi::start(true).await;
+    let (addr, token) = (api.http.addr, api.token.as_str());
+    let port = addr.port();
+    for path in ["/mcp", "/print", "/print/job-1"] {
+        for (target, hosts, expected) in [
+            (path.to_owned(), "Host: evil.example\r\n".to_owned(), 403),
+            (
+                path.to_owned(),
+                format!("Host: evil.example:{port}\r\n"),
+                403,
+            ),
+            (path.to_owned(), "Host: user@localhost\r\n".to_owned(), 403),
+            (
+                format!("http://evil.example{path}"),
+                "Host: localhost\r\n".to_owned(),
+                403,
+            ),
+            (path.to_owned(), String::new(), 400),
+            (
+                path.to_owned(),
+                "Host: localhost\r\nHost: evil.example\r\n".to_owned(),
+                400,
+            ),
+        ] {
+            let head = format!("GET {target} HTTP/1.1\r\n{hosts}");
+            let (status, body) = raw(addr, &head, token).await;
+            assert_eq!(status, expected, "{head}{body}");
+            if path != "/mcp" {
+                let env: Value = serde_json::from_str(&body).unwrap();
+                let code = if status == 403 {
+                    "forbidden"
+                } else {
+                    "bad_params"
+                };
+                assert_eq!(env["error"]["code"], code, "{env}");
+            }
+        }
+    }
+    // The unknown job shows that the request got through the guard.
+    for host in ["localhost", "LOCALHOST", "127.0.0.1", "[::1]"] {
+        for (target, host) in [
+            ("/print/job-1".to_owned(), format!("{host}:{port}")),
+            ("/print/job-1".to_owned(), host.to_owned()),
+            (format!("http://{host}:{port}/print/job-1"), host.to_owned()),
+        ] {
+            let head = format!("GET {target} HTTP/1.1\r\nHost: {host}\r\n");
+            let (status, body) = raw(addr, &head, token).await;
+            assert_eq!(status, 404, "{head}{body}");
+            assert!(body.contains("job-1"), "{body}");
+        }
+        // rmcp accepts the same hosts.
+        let r = reqwest::Client::new()
+            .post(&api.http.url)
+            .header("host", format!("{host}:{port}"))
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+            .body(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200, "{host}");
+    }
+    api.http.shutdown();
+}
+
 /// Headless MCP: `job.cancel` and an edit are served while a waited `print` is in flight.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_waited_print_can_be_cancelled_by_another_call() {
