@@ -417,5 +417,3 @@ out of an A4 page. Look at the page first, then import the part:
 | `length_cut` | warning | A label with `fit_length` needs more than `fit_max_mm` for its first record: it is cut off there. |
 | `in_tail` | warning | The element's box reaches into the tail of a cable label (one issue per element). |
 | `gs1_data` | error, or warning for an AI outside the table | An AI value of a `gs1_128`, `gs1_data_matrix` or `gs1_qr` code breaks the AI table. `detail` names the AI and the rule, e.g. `AI (01) check digit should be 3, not 4`. Such a code is not encoded, and no `encode_failed` is reported for it. |
-
-Paper size is not compared yet, because that needs the label paper database (Phase 3).
