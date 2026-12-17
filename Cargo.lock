@@ -3117,6 +3117,7 @@ version = "0.1.0"
 dependencies = [
  "btleplug",
  "futures",
+ "nix 0.26.4",
  "serde",
  "serialport",
  "thiserror 2.0.21",
