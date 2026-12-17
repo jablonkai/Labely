@@ -24,7 +24,12 @@ struct CountingRenderer {
     renders: AtomicUsize,
     fail_at: Mutex<Option<String>>,
     panic_at: Mutex<Option<String>>,
+    /// The date binding of [`CLOCK`] in each render.
+    clocks: Mutex<Vec<String>>,
 }
+
+/// A date binding that differs from one moment to the next.
+const CLOCK: &str = "now:%H:%M:%S%.9f";
 
 impl CountingRenderer {
     fn renders(&self) -> usize {
@@ -35,6 +40,8 @@ impl CountingRenderer {
 impl Renderer for CountingRenderer {
     fn render(&self, doc: &Document, opts: &RenderOptions) -> Result<RenderOutput, RenderError> {
         self.renders.fetch_add(1, Ordering::SeqCst);
+        let clock = opts.values.get(CLOCK).cloned();
+        self.clocks.lock().unwrap().extend(clock);
         let serial = opts.values.get("serial");
         if serial.is_some() && serial == self.fail_at.lock().unwrap().as_ref() {
             return Err(RenderError::Other("no font".into()));
@@ -238,6 +245,28 @@ fn submit_renders_one_page_and_the_printer_pulls_the_rest_one_at_a_time() {
             .iter()
             .all(|p| p.strong_count() == 0)
     );
+}
+
+/// Issue #285: as the labels of a print job do.
+#[test]
+fn the_labels_of_a_pdf_export_show_one_time() {
+    let mut k = kit();
+    ok(
+        &mut k.session,
+        "element.add_text",
+        json!({"x_mm": 1, "y_mm": 8, "width_mm": 30, "height_mm": 5,
+               "text": format!("{{{{{CLOCK}}}}}")}),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("out.pdf");
+    ok(
+        &mut k.session,
+        "export.pdf",
+        json!({"path": path, "count": 20}),
+    );
+    let clocks = k.renderer.clocks.lock().unwrap().clone();
+    assert_eq!(clocks.len(), 20);
+    assert!(clocks.iter().all(|c| *c == clocks[0]), "{clocks:?}");
 }
 
 #[test]

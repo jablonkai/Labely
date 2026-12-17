@@ -53,6 +53,9 @@ Multi-device printing (several printers at once) stays "later" in the matrix.
   (`YYYYMMDD-HHMMSS[-n]`). The index is rewritten through a temp file and a rename. A failed
   history write never fails the print. Like the template library, entries are addressed by
   id, so the history is not limited by the policy's file roots.
+  Update (#285): a finished job no longer rewrites the index, which grew with every job of a
+  long `labely watch`. It appends one line to `history-log.jsonl`; readers take the index and
+  the log together, and a deletion folds the log into the index. The history stays unlimited.
 - **Commands.** `job.list`, `.get`, `.wait`, `.cancel`, `.pause`, `.resume`, `.clear`,
   `.history`, `.history_open` (opens the snapshot as a new unsaved document),
   `.history_delete` and `.history_clear`. History writes are not undoable and not

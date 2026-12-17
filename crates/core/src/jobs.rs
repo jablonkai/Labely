@@ -14,7 +14,8 @@
 //! A frontend can set a [`JobObserver`] to be told about every change instead of polling
 //! `job.get` (ADR-0031).
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
+use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
@@ -33,6 +34,11 @@ pub const FINISHED_KEPT: usize = 100;
 
 /// History index file inside the history directory.
 pub const HISTORY_FILE: &str = "history.json";
+
+/// The entries added since the index was written, one JSON object per line. A finished job
+/// only appends to it, so its cost does not grow with the history; a deletion folds it into
+/// the index.
+pub const HISTORY_LOG: &str = "history-log.jsonl";
 
 /// Where a job is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -570,7 +576,27 @@ pub struct HistoryEntry {
     pub file: Option<String>,
 }
 
+/// All entries, oldest first: the index, then the log.
 fn read_history(dir: &Path) -> Result<Vec<HistoryEntry>, CommandError> {
+    let mut entries = read_index(dir)?;
+    let path = dir.join(HISTORY_LOG);
+    let log = match std::fs::read(&path) {
+        Ok(log) => log,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(entries),
+        Err(e) => return Err(io_error("read", &path, &e)),
+    };
+    // A log that outlived its deletion repeats entries of the index.
+    let known: HashSet<String> = entries.iter().map(|e| e.id.clone()).collect();
+    entries.extend(
+        log.split(|b| *b == b'\n')
+            // A line that was cut short by a crash is no entry.
+            .filter_map(|line| serde_json::from_slice::<HistoryEntry>(line).ok())
+            .filter(|e| !known.contains(&e.id)),
+    );
+    Ok(entries)
+}
+
+fn read_index(dir: &Path) -> Result<Vec<HistoryEntry>, CommandError> {
     let path = dir.join(HISTORY_FILE);
     match std::fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| {
@@ -585,13 +611,34 @@ fn read_history(dir: &Path) -> Result<Vec<HistoryEntry>, CommandError> {
     }
 }
 
+/// Make `entries` the whole history.
 fn write_history(dir: &Path, entries: &[HistoryEntry]) -> Result<(), CommandError> {
     let path = dir.join(HISTORY_FILE);
     let tmp = dir.join(format!("{HISTORY_FILE}.tmp"));
     let json = serde_json::to_vec_pretty(entries)
         .map_err(|e| CommandError::new(ErrorCode::Internal, e.to_string()))?;
     std::fs::write(&tmp, json).map_err(|e| io_error("write", &tmp, &e))?;
-    std::fs::rename(&tmp, &path).map_err(|e| io_error("write", &path, &e))
+    std::fs::rename(&tmp, &path).map_err(|e| io_error("write", &path, &e))?;
+    let log = dir.join(HISTORY_LOG);
+    match std::fs::remove_file(&log) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io_error("remove", &log, &e)),
+        _ => Ok(()),
+    }
+}
+
+/// Add `entry` to the log.
+fn append_history(dir: &Path, entry: &HistoryEntry) -> Result<(), CommandError> {
+    let path = dir.join(HISTORY_LOG);
+    let json = serde_json::to_string(entry)
+        .map_err(|e| CommandError::new(ErrorCode::Internal, e.to_string()))?;
+    // The line break in front ends a line that a crash cut short. One write, so that two
+    // processes do not mix their lines.
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .and_then(|mut f| f.write_all(format!("\n{json}\n").as_bytes()))
+        .map_err(|e| io_error("write", &path, &e))
 }
 
 fn io_error(what: &str, path: &Path, e: &std::io::Error) -> CommandError {
@@ -670,7 +717,6 @@ fn trim_finished(st: &mut State) {
 /// Append a finished job to the history. The caller holds the history lock.
 fn record(dir: &Path, info: &JobInfo, doc: &Document) -> Result<(), CommandError> {
     std::fs::create_dir_all(dir).map_err(|e| io_error("create", dir, &e))?;
-    let mut entries = read_history(dir)?;
     let base = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let id = (1..)
         .map(|n| {
@@ -680,14 +726,17 @@ fn record(dir: &Path, info: &JobInfo, doc: &Document) -> Result<(), CommandError
                 format!("{base}-{n}")
             }
         })
-        .find(|id| {
-            !entries.iter().any(|e| &e.id == id) && !dir.join(format!("{id}.labely")).exists()
-        })
-        .unwrap_or(base);
+        .find(|id| !dir.join(format!("{id}.labely")).exists())
+        .unwrap_or_else(|| base.clone());
     let file_name = format!("{id}.labely");
     let snapshot = file::save(doc, &dir.join(&file_name)).is_ok();
-    entries.push(HistoryEntry {
-        id,
+    let entry = HistoryEntry {
+        // Without a snapshot nothing marks the id as taken, so it gets a number of its own.
+        id: if snapshot {
+            id
+        } else {
+            format!("{base}-{}", chrono::Local::now().timestamp_micros())
+        },
         printed_at: info.finished_at.clone().unwrap_or_else(now),
         doc_name: info.doc_name.clone(),
         address: info.address.clone(),
@@ -698,6 +747,6 @@ fn record(dir: &Path, info: &JobInfo, doc: &Document) -> Result<(), CommandError
         state: info.state,
         error: info.error.as_ref().map(|e| e.message.clone()),
         file: snapshot.then_some(file_name),
-    });
-    write_history(dir, &entries)
+    };
+    append_history(dir, &entry)
 }

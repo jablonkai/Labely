@@ -623,7 +623,8 @@ fn split_escaped(s: &str, sep: char) -> Vec<&str> {
 /// Drop the backslash of each escape; a quoted value (`"…"`) loses its quotes.
 fn unescape_backslash(s: &str) -> String {
     let s = match s.strip_prefix('"').and_then(|r| r.strip_suffix('"')) {
-        Some(inner) if !inner.ends_with('\\') || inner.ends_with("\\\\") => inner,
+        // After an odd number of backslashes the last quote is escaped: it ends no value.
+        Some(inner) if inner.chars().rev().take_while(|c| *c == '\\').count() % 2 == 0 => inner,
         _ => s,
     };
     let mut out = String::with_capacity(s.len());
@@ -791,6 +792,19 @@ mod tests {
         assert_eq!(escape_wifi("a;{{x:03}};b"), "a\\;{{x:03}}\\;b");
         assert_eq!(percent("a b{{n|upper}}", ""), "a%20b{{n|upper}}");
         assert_eq!(escape_vcard("{{a"), "{{a");
+    }
+
+    #[test]
+    fn a_quoted_value_ends_at_a_quote_that_is_not_escaped() {
+        for (value, want) in [
+            (r#""ab""#, "ab"),
+            (r#""ab\""#, r#""ab""#),
+            (r#""ab\\""#, r"ab\"),
+            (r#""ab\\\""#, r#""ab\""#),
+            (r#""ab\\\\""#, r"ab\\"),
+        ] {
+            assert_eq!(unescape_backslash(value), want, "{value}");
+        }
     }
 
     #[test]
