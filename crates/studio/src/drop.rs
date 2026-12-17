@@ -82,7 +82,7 @@ pub fn drop_files(app: &mut LabelyApp, files: &[PathBuf], pointer: Option<egui::
             |n| n.to_string_lossy().into(),
         );
         match kind(path) {
-            Kind::Image | Kind::Data(_) if !can_edit(app) => {
+            Kind::Image | Kind::Data(_) if !app.can_edit_active() => {
                 let text = app
                     .i18n
                     .t_args("status-drop-needs-editor", &[("name", Arg::Str(&name))]);
@@ -112,11 +112,6 @@ pub fn drop_files(app: &mut LabelyApp, files: &[PathBuf], pointer: Option<egui::
             }
         }
     }
-}
-
-/// The editor is in front with a document that may change (not the operator screen).
-fn can_edit(app: &LabelyApp) -> bool {
-    app.editing() && !app.operating()
 }
 
 /// Where a dropped image is centred, in label mm: under the pointer when that is on the
@@ -161,7 +156,7 @@ pub fn hint(app: &LabelyApp, ctx: &egui::Context) {
         None => Kind::Open,
     };
     let key = match kind {
-        Kind::Image | Kind::Data(_) if !can_edit(app) => "drop-hint-unsupported",
+        Kind::Image | Kind::Data(_) if !app.can_edit_active() => "drop-hint-unsupported",
         Kind::Image => "drop-hint-image",
         Kind::Open => "drop-hint-open",
         Kind::Data(_) => "drop-hint-data",

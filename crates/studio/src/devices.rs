@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Context, RichText, Ui};
 use labely_core::services::DeviceStatus;
-use labely_core::{Envelope, Session};
+use labely_core::{Document, Envelope, Session};
 use labely_i18n::Arg;
 use serde_json::{Value, json};
 
@@ -30,8 +30,17 @@ pub struct AfterConnect {
     pub clear_manual: bool,
     /// Read the loaded paper, and apply it when the user turned that on (ADR-0041).
     pub detect: bool,
-    /// Queue this print, if the print dialog is still open.
-    pub print: Option<PrintForm>,
+    /// Queue this print, if its print form is still on screen and its label unchanged.
+    pub print: Option<PendingPrint>,
+}
+
+/// A print that waits for its printer: what was asked for, and on which document.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingPrint {
+    pub doc_id: String,
+    /// The document when Print was pressed; an edit since then stops the print.
+    pub doc: Arc<Document>,
+    pub form: PrintForm,
 }
 
 /// One piece of printer I/O.
@@ -284,16 +293,8 @@ fn finish(app: &mut LabelyApp, done: Done) {
             {
                 set_detected(app, status, true);
             }
-            // A print dialog closed meanwhile means the user changed their mind; so does an
-            // operator screen left or covered by a dialog (ADR-0058).
-            if let Some(form) = then.print {
-                if app.ui.dialog == Some(Dialog::Print) {
-                    if crate::dialogs::submit_connected(app, &form) {
-                        app.ui.dialog = app.ui.dialog_next.take();
-                    }
-                } else if app.ui.dialog.is_none() && app.operating() {
-                    crate::dialogs::submit_connected(app, &form);
-                }
+            if let Some(print) = then.print {
+                finish_print(app, &print);
             }
         }
         Task::Status { address } => set_status(app, &address, &done.env),
@@ -303,6 +304,26 @@ fn finish(app: &mut LabelyApp, done: Done) {
                 app.set_status(app.i18n.t("status-no-rfid"), false);
             }
         }
+    }
+}
+
+/// Queue the print that waited for its printer. It prints only what the user saw when they
+/// pressed Print: a label closed, edited or no longer in front is not printed, and the
+/// status line says so.
+fn finish_print(app: &mut LabelyApp, print: &PendingPrint) {
+    let in_front = app.session.active_doc_id() == Some(print.doc_id.as_str());
+    // A print dialog closed meanwhile means the user changed their mind; so does an
+    // operator screen left or covered by a dialog (ADR-0058).
+    let dialog = app.ui.dialog == Some(Dialog::Print);
+    if in_front && !dialog && !(app.ui.dialog.is_none() && app.operating()) {
+        return;
+    }
+    if !in_front || app.session.doc(Some(&print.doc_id)) != Some(&*print.doc) {
+        app.set_status(app.i18n.t("status-print-stale"), true);
+        return;
+    }
+    if crate::dialogs::submit_connected(app, &print.doc_id, &print.form) && dialog {
+        app.ui.dialog = app.ui.dialog_next.take();
     }
 }
 
@@ -334,10 +355,11 @@ fn detected(app: &LabelyApp, env: &Envelope) -> Option<Value> {
 
 /// Set `ui.detected` from a status read. With `apply`, a recognised paper that differs from
 /// the label is applied when the user turned "Use the detected paper automatically" on
-/// (ADR-0041); the edit is one undo step.
+/// (ADR-0041); the edit is one undo step. A label opened for printing is left
+/// alone (ADR-0058). One behind the home tab is not: the printers page there connects too.
 fn set_detected(app: &mut LabelyApp, env: &Envelope, apply: bool) {
     app.ui.detected = detected(app, env);
-    if !(apply && app.prefs.auto_apply_paper) {
+    if !(apply && app.prefs.auto_apply_paper) || app.locked() {
         return;
     }
     let Some(d) = app.ui.detected.clone() else {

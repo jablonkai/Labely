@@ -82,7 +82,7 @@ struct ErrorTextTests {
             .appendingPathComponent("Labely/Labely/Localizable.xcstrings")
         let strings = try #require(try JSON(parsing: String(contentsOf: catalog, encoding: .utf8))["strings"])
         let languages = ["en", "de", "es", "fr", "hu", "it", "nl", "pl", "pt-BR", "ru"]
-        let keys = ErrorText.codes.map { "error_\($0)" } + [ErrorText.unknown, ErrorText.bluetoothOff, ErrorText.bluetoothDenied, ErrorText.detailFormat]
+        let keys = ErrorText.codes.map { "error_\($0)" } + [ErrorText.unknown, ErrorText.bluetoothOff, ErrorText.bluetoothDenied, ErrorText.detailFormat, ErrorText.fileTooLarge]
         for key in keys {
             for language in languages {
                 let value = strings[key]?["localizations"]?[language]?["stringUnit"]?["value"]?.string

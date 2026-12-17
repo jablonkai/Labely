@@ -6,6 +6,7 @@
 use base64::Engine as _;
 
 use super::Import;
+use crate::commands::doc::validate_label;
 use crate::commands::element::{MAX_IMAGE_BYTES, clamp_element, sha256_hex, validate_element};
 use crate::document::{
     Asset, BarcodeProps, Code2dProps, DEFAULT_FONT, Dither, Document, EccLevel, Element, ElementId,
@@ -652,7 +653,8 @@ impl Zpl {
         self.elements.push(e);
     }
 
-    /// `^GFa,b,c,d,data`
+    /// `^GFa,b,c,d,data`: `b` bytes are sent for a bitmap of `c` bytes, `d` in a row. The two
+    /// differ when the data is compressed.
     fn graphic_field(&mut self, raw: &[u8]) {
         self.graphic_reverse();
         let mut parts = raw.splitn(5, |&c| c == b',');
@@ -664,8 +666,11 @@ impl Zpl {
             b.and_then(|b| String::from_utf8_lossy(&clean(b)).trim().parse().ok())
                 .unwrap_or(0)
         };
-        let total = num(parts.next());
-        let _field = parts.next();
+        let sent = num(parts.next());
+        let total = match num(parts.next()) {
+            0 => sent,
+            field => field,
+        };
         let row = num(parts.next());
         let data = parts.next().unwrap_or_default();
         if total == 0 || row == 0 {
@@ -956,6 +961,7 @@ impl Zpl {
                 ..LabelSpec::default()
             },
         );
+        validate_label(&doc.label).map_err(|e| e.message)?;
         for (key, asset) in std::mem::take(&mut self.assets) {
             doc.assets.entry(key).or_insert_with(|| asset.into());
         }
@@ -1386,9 +1392,10 @@ mod tests {
             format!("A,1,1,{max},00"),
             "A,1,1,1000000000,00".to_owned(),
             "B,1,1,1000000000,0".to_owned(),
-            format!("A,{max},1,{max},00"),
+            format!("A,1,{max},{max},00"),
             // One byte per row: the row padding makes the BMP four times as large.
-            format!("A,{MAX_IMAGE_BYTES},1,1,00"),
+            format!("A,1,{MAX_IMAGE_BYTES},1,00"),
+            format!("A,{MAX_IMAGE_BYTES},,1,00"),
         ] {
             let mut p = Zpl::new(203.2);
             p.graphic_field(gf.as_bytes());

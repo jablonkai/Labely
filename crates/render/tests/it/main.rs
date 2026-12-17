@@ -2114,3 +2114,55 @@ fn dashes_are_at_least_a_dot() {
     assert!(draw([1e-7, 1e-7]) == dotted);
     assert!(draw([2e-4, 2e-4]) == dotted);
 }
+
+/// Small frames and thick strokes (#272): a decorative border stays inside its frame, and one
+/// whose stroke fits is never left out.
+#[test]
+fn decorative_borders_stay_inside_small_frames() {
+    let off = 10.0;
+    let mut bad = Vec::new();
+    for style in [
+        BorderStyle::Corners,
+        BorderStyle::Ticket,
+        BorderStyle::Scallop,
+    ] {
+        for (w, h) in [
+            (0.5, 0.5),
+            (1.0, 12.0),
+            (2.0, 2.0),
+            (2.4, 2.4),
+            (12.0, 2.0),
+            (4.0, 4.0),
+            (5.5, 5.5),
+            (12.0, 9.0),
+        ] {
+            for stroke_mm in [0.1, 0.5, 1.0, 2.0, 3.0] {
+                let mut d = Doc::new(40.0, 40.0);
+                d.add(
+                    off,
+                    off,
+                    w,
+                    h,
+                    0.0,
+                    ElementKind::Border(BorderProps {
+                        style,
+                        stroke_mm,
+                        ..Default::default()
+                    }),
+                );
+                let b = render(&d.doc, 203).bitmap;
+                let at = |mm: f64| labely_render::mm_to_dots(mm, 203) as u32;
+                let (x0, y0) = (at(off), at(off));
+                let inside = black_in(&b, x0, y0, x0 + at(w), y0 + at(h));
+                let what = format!("{style:?} {w}×{h} mm, stroke {stroke_mm} mm");
+                if black_in(&b, 0, 0, b.width(), b.height()) != inside {
+                    bad.push(format!("{what}: ink outside the frame"));
+                }
+                if at(stroke_mm) < at(w.min(h)) && inside == 0 {
+                    bad.push(format!("{what}: nothing drawn"));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}

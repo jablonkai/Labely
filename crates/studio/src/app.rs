@@ -715,11 +715,21 @@ impl LabelyApp {
 
     /// The operator screen is in front: the active document was opened for printing.
     pub fn operating(&self) -> bool {
-        self.editing()
-            && self
-                .session
-                .active_doc_id()
-                .is_some_and(|id| self.ui.operator.contains(id))
+        self.editing() && self.locked()
+    }
+
+    /// The active document was opened for printing, also while the home tab covers it: only
+    /// "Edit template…" lets the user change it (ADR-0058).
+    pub fn locked(&self) -> bool {
+        self.session
+            .active_doc_id()
+            .is_some_and(|id| self.ui.operator.contains(id))
+    }
+
+    /// The full editor is in front, so commands may act on the active document: it is not
+    /// behind the home tab and was not opened for printing.
+    pub fn can_edit_active(&self) -> bool {
+        self.editing() && !self.locked()
     }
 
     /// Leave the operator screen for the full editor; the typed values are dropped.

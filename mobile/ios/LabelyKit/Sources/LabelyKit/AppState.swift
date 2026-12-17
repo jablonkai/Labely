@@ -173,6 +173,7 @@ public final class AppState {
         for name in (try? FileManager.default.contentsOfDirectory(atPath: labelsDir.path)) ?? [] where name.hasSuffix(Self.partSuffix) {
             try? FileManager.default.removeItem(at: labelsDir.appendingPathComponent(name))
         }
+        try? FileManager.default.removeItem(at: PickedFile.importsDir(engine.dataDir))
         recents = loadRecents()
         known = load([KnownPrinter].self, "known") ?? []
         allowAgentPrint = defaults.bool(forKey: "allow_agent_print")
@@ -341,11 +342,7 @@ public final class AppState {
             let fm = FileManager.default
             let part = self.labelsDir.appendingPathComponent(UUID().uuidString + Self.partSuffix)
             defer { try? fm.removeItem(at: part) }
-            do {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                try fm.copyItem(at: url, to: part)
-            }
+            try await PickedFile.copy(url, to: part)
             let opened = try await self.engine.call("doc.open", ["path": JSON(part.path)])
             guard let docId = opened["doc_id"]?.string else { return opened }
             let path = self.newDocURL().path

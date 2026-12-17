@@ -334,36 +334,25 @@ extension EditorState {
 
     /// One record per picked image (`data.attach_images`): the images go into the `image`
     /// column and an image element bound to it is placed. The files are copied into the data
-    /// directory for the engine to read and removed again; `urls` may be security-scoped.
+    /// directory for the engine to read and removed again; when one cannot be copied, none is
+    /// attached. `urls` may be security-scoped.
     @discardableResult
     public func attachImages(_ urls: [URL]) -> Task<Void, Never> {
         Task {
-            let fm = FileManager.default
-            let dir = engine.dataDir.appendingPathComponent("imports", isDirectory: true)
-            var paths: [JSON] = []
-            await app.report {
-                try? fm.removeItem(at: dir)
-                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-                for (i, url) in urls.prefix(500).enumerated() {
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    // Numbered, so two files of the same name both arrive.
-                    let copy = dir.appendingPathComponent("\(i + 1)-\(url.lastPathComponent)")
-                    try fm.copyItem(at: url, to: copy)
-                    paths.append(JSON(copy.path))
-                }
-            }
-            if !paths.isEmpty {
-                dataFile = nil
-                await exec("data.attach_images", ["paths": .array(paths)], select: true).value
-            }
-            try? fm.removeItem(at: dir)
+            // Numbered, so two files of the same name both arrive.
+            let files = urls.prefix(500).enumerated().map { (url: $1, name: "\($0 + 1)-\($1.lastPathComponent)") }
+            var copies: [URL] = []
+            await app.report { copies = try await PickedFile.stage(files, in: engine.dataDir) }
+            guard let first = copies.first else { return }
+            cleanUp()
+            await exec("data.attach_images", ["paths": .array(copies.map { JSON($0.path) })], select: true).value
+            PickedFile.discard(first)
         }
     }
 
     /// Remove what the editor left in the data directory.
     func cleanUp() {
-        if case .sheet(let url)? = dataFile?.kind { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        if case .sheet(let url)? = dataFile?.kind { PickedFile.discard(url) }
         dataFile = nil
     }
 }

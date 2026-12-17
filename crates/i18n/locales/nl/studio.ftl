@@ -328,6 +328,7 @@ history-pages = { $count ->
    *[other] { $count } pagina’s
 }
 status-queued = In de wachtrij gezet voor afdrukken.
+status-print-stale = Niet afgedrukt: het label is bewerkt, gesloten of stond niet meer vooraan toen de printer verbonden was. Controleer het en druk opnieuw af.
 status-job-done = Afgedrukt: { $name }
 
 ## Label paper and printer settings

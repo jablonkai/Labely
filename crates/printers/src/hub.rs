@@ -8,7 +8,7 @@
 //! On mobile, `ble:` goes through the shell's [`NativeBleHost`] ([`Hub::with_native_ble`],
 //! ADR-0025) instead of btleplug.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -108,22 +108,31 @@ pub struct Hub {
     /// Addresses a `connect` is opening right now. Callers no longer queue behind one
     /// session lock, so a second connect to the same address waits here instead of opening
     /// a second link.
-    opening: Mutex<BTreeSet<String>>,
+    opening: Mutex<BTreeMap<String, Attempt>>,
     opened: Condvar,
     /// One scan at a time: the radio is shared.
     scanning: Mutex<()>,
+}
+
+/// A `connect` in progress.
+struct Attempt {
+    /// Id of the connection it is opening.
+    conn_id: u64,
+    /// The link was reported lost before the connection was in the table.
+    lost: bool,
 }
 
 /// The right to open one address; gives it back when dropped.
 struct Opening<'a> {
     hub: &'a Hub,
     address: &'a str,
+    conn_id: u64,
 }
 
 impl Drop for Opening<'_> {
     fn drop(&mut self) {
-        if let Ok(mut set) = self.hub.opening.lock() {
-            set.remove(self.address);
+        if let Ok(mut opening) = self.hub.opening.lock() {
+            opening.remove(self.address);
         }
         self.hub.opened.notify_all();
     }
@@ -202,12 +211,21 @@ impl Hub {
     /// Wait until no other `connect` is opening `address`, then claim it.
     fn claim<'a>(&'a self, address: &'a str) -> Result<Opening<'a>, DeviceError> {
         let poisoned = || DeviceError::Other("device lock poisoned".into());
-        let mut set = locked(&self.opening)?;
-        while set.contains(address) {
-            set = self.opened.wait(set).map_err(|_| poisoned())?;
+        let mut opening = locked(&self.opening)?;
+        while opening.contains_key(address) {
+            opening = self.opened.wait(opening).map_err(|_| poisoned())?;
         }
-        set.insert(address.to_owned());
-        Ok(Opening { hub: self, address })
+        let conn_id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let attempt = Attempt {
+            conn_id,
+            lost: false,
+        };
+        opening.insert(address.to_owned(), attempt);
+        Ok(Opening {
+            hub: self,
+            address,
+            conn_id,
+        })
     }
 
     /// Use the shell's BLE stack for `ble:` addresses and scans (Android, iOS).
@@ -466,6 +484,18 @@ impl Hub {
         })
     }
 
+    /// Take the closed `slot` out of the table, but not a newer connection that took the
+    /// address in the meantime.
+    fn forget(&self, address: &str, slot: &Shared) {
+        if let Ok(mut conns) = self.conns.lock()
+            && conns
+                .get(address)
+                .is_some_and(|cur| Arc::ptr_eq(&cur.conn, slot))
+        {
+            conns.remove(address);
+        }
+    }
+
     /// Run `f` on the driver of `address`. `print` waits for a running print instead of
     /// reporting the printer busy. A connection whose link turns out to have dropped is
     /// closed and forgotten, so the next `connect` opens a new link. So is one whose driver
@@ -496,14 +526,7 @@ impl Hub {
         if panicked || matches!(result, Err(DeviceError::Disconnected)) {
             close_quietly(conn.driver.as_mut());
             drop(conn);
-            // Not a newer connection that took the address in the meantime.
-            if let Ok(mut conns) = self.conns.lock()
-                && conns
-                    .get(address)
-                    .is_some_and(|cur| Arc::ptr_eq(&cur.conn, &c))
-            {
-                conns.remove(address);
-            }
+            self.forget(address, &c);
         }
         result
     }
@@ -580,22 +603,29 @@ impl DeviceHub for Hub {
 
     fn connect(&self, address: &str) -> Result<DeviceInfo, DeviceError> {
         // A connect that waited here finds the connection the first one made.
-        let _turn = self.claim(address)?;
+        let turn = self.claim(address)?;
         if let Some(e) = locked(&self.conns)?.get(address) {
             return Ok(e.info.clone());
         }
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let conn = self.open(address, id)?;
-        let info = conn.info.clone();
-        locked(&self.conns)?.insert(
-            address.to_owned(),
-            Entry {
-                id,
-                info: info.clone(),
-                conn: Arc::new(Slot::new(conn)),
-            },
-        );
-        Ok(info)
+        let mut conn = self.open(address, turn.conn_id)?;
+        {
+            // Held over the insert: `evict` finds either the attempt or the connection.
+            let opening = locked(&self.opening)?;
+            if !opening.get(address).is_some_and(|a| a.lost) {
+                let info = conn.info.clone();
+                locked(&self.conns)?.insert(
+                    address.to_owned(),
+                    Entry {
+                        id: turn.conn_id,
+                        info: info.clone(),
+                        conn: Arc::new(Slot::new(conn)),
+                    },
+                );
+                return Ok(info);
+            }
+        }
+        close_quietly(conn.driver.as_mut());
+        Err(DeviceError::Disconnected)
     }
 
     fn disconnect(&self, address: &str) -> Result<(), DeviceError> {
@@ -605,15 +635,29 @@ impl DeviceHub for Hub {
             return Err(not_connected(address));
         }
         close_quietly(conn.driver.as_mut());
-        locked(&self.conns)?.remove(address);
+        // The link may have been reported lost and replaced during the close.
+        self.forget(address, &c);
         Ok(())
     }
 
     fn evict(&self, address: &str, conn_id: u64) -> bool {
-        let removed = match self.conns.lock() {
-            Ok(conns) if conns.get(address).is_some_and(|e| e.id != conn_id) => return false,
-            Ok(mut conns) => conns.remove(address),
-            Err(_) => None,
+        let removed = {
+            let mut opening = self.opening.lock();
+            let removed = match self.conns.lock() {
+                Ok(conns) if conns.get(address).is_some_and(|e| e.id != conn_id) => return false,
+                Ok(mut conns) => conns.remove(address),
+                Err(_) => None,
+            };
+            // Still being opened: the handshake may be over, so `connect` must be told.
+            if removed.is_none()
+                && let Ok(opening) = &mut opening
+                && let Some(attempt) = opening.get_mut(address)
+                && attempt.conn_id == conn_id
+            {
+                attempt.lost = true;
+                return false;
+            }
+            removed
         };
         // A print holding the connection fails on the dead link and closes it itself.
         if let Some(e) = removed
@@ -689,28 +733,8 @@ mod tests {
 
     fn hub_with_broken(close_panics: bool) -> Hub {
         let hub = Hub::new();
-        let info = DeviceInfo {
-            address: ADDRESS.to_owned(),
-            name: "Broken".to_owned(),
-            connected: true,
-            model: None,
-            firmware: None,
-            hardware: None,
-            serial: None,
-        };
-        let conn = Connection {
-            driver: Box::new(Broken { close_panics }),
-            info: info.clone(),
-            _sim: None,
-        };
-        hub.conns.lock().unwrap().insert(
-            ADDRESS.to_owned(),
-            Entry {
-                id: 0,
-                info,
-                conn: Arc::new(Slot::new(conn)),
-            },
-        );
+        let broken = entry(0, Box::new(Broken { close_panics }));
+        hub.conns.lock().unwrap().insert(ADDRESS.to_owned(), broken);
         hub
     }
 
@@ -767,6 +791,138 @@ mod tests {
         let hub = hub_with_broken(true);
         hub.disconnect(ADDRESS).unwrap();
         assert!(hub.connected().is_empty());
+    }
+
+    fn entry(id: u64, driver: Box<dyn Driver>) -> Entry {
+        let info = DeviceInfo {
+            address: ADDRESS.to_owned(),
+            name: "Test".to_owned(),
+            connected: true,
+            model: None,
+            firmware: None,
+            hardware: None,
+            serial: None,
+        };
+        let conn = Connection {
+            driver,
+            info: info.clone(),
+            _sim: None,
+        };
+        Entry {
+            id,
+            info,
+            conn: Arc::new(Slot::new(conn)),
+        }
+    }
+
+    /// Its link is reported lost and the printer reconnects while `close` runs.
+    struct Replaced(std::sync::Weak<Hub>);
+
+    impl Driver for Replaced {
+        fn connect(&mut self) -> Result<Identity, DeviceError> {
+            Err(DeviceError::Other("not used".into()))
+        }
+
+        fn status(&mut self) -> Result<DeviceStatus, DeviceError> {
+            Err(DeviceError::Disconnected)
+        }
+
+        fn print(&mut self, _: &PrintRequest, _: &JobControl) -> Result<PrintReport, DeviceError> {
+            Err(DeviceError::Disconnected)
+        }
+
+        fn close(&mut self) {
+            let hub = self.0.upgrade().unwrap();
+            assert!(hub.evict(ADDRESS, 1));
+            let newer = entry(
+                2,
+                Box::new(Broken {
+                    close_panics: false,
+                }),
+            );
+            hub.conns.lock().unwrap().insert(ADDRESS.to_owned(), newer);
+        }
+    }
+
+    /// Issue #270: a disconnect forgets the connection it closed, not its successor.
+    #[test]
+    fn disconnect_leaves_a_newer_connection_alone() {
+        let hub = Arc::new(Hub::new());
+        let old = entry(1, Box::new(Replaced(Arc::downgrade(&hub))));
+        hub.conns.lock().unwrap().insert(ADDRESS.to_owned(), old);
+        hub.disconnect(ADDRESS).unwrap();
+        assert_eq!(hub.conns.lock().unwrap().get(ADDRESS).unwrap().id, 2);
+    }
+
+    /// A native BLE stack whose first link is reported lost while the hub still opens it.
+    #[derive(Default)]
+    struct DropsWhileOpening {
+        hub: Mutex<std::sync::Weak<Hub>>,
+        connects: AtomicU64,
+        closes: Arc<AtomicU64>,
+    }
+
+    struct CountedLink(Arc<AtomicU64>);
+
+    impl labely_transport::callback::NativeLink for CountedLink {
+        fn write(&self, _: Vec<u8>) -> Result<(), String> {
+            Ok(())
+        }
+        fn mtu(&self) -> u32 {
+            20
+        }
+        fn close(&self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    impl NativeBleHost for DropsWhileOpening {
+        fn scan(
+            &self,
+            _: Duration,
+            _: &[String],
+        ) -> Result<Vec<labely_transport::Discovered>, labely_transport::TransportError> {
+            Ok(Vec::new())
+        }
+
+        fn connect(
+            &self,
+            _: &str,
+            hub_address: &str,
+            conn_id: u64,
+            _: labely_transport::callback::NotifySink,
+        ) -> Result<
+            (Arc<dyn labely_transport::callback::NativeLink>, String),
+            labely_transport::TransportError,
+        > {
+            if self.connects.fetch_add(1, Ordering::Relaxed) == 0 {
+                let hub = self.hub.lock().unwrap().upgrade().unwrap();
+                // Not a lost connection: the connect itself will fail.
+                assert!(!hub.evict(hub_address, conn_id));
+            }
+            Ok((
+                Arc::new(CountedLink(Arc::clone(&self.closes))),
+                String::new(),
+            ))
+        }
+    }
+
+    /// Issue #270: a link that drops after the handshake, but before the connection is in the
+    /// table, fails the connect instead of leaving a dead connection there.
+    #[test]
+    fn a_link_lost_while_it_is_opened_is_not_stored() {
+        let host = Arc::new(DropsWhileOpening::default());
+        let hub = Arc::new(Hub::new().with_native_ble(host.clone()));
+        *host.hub.lock().unwrap() = Arc::downgrade(&hub);
+        // This driver sends nothing on connect, so it cannot notice the drop itself.
+        let address = "ble:X?model=phomemo.m02";
+        assert_eq!(hub.connect(address).unwrap_err(), DeviceError::Disconnected);
+        assert!(hub.connected().is_empty());
+        assert_eq!(host.closes.load(Ordering::Relaxed), 1);
+
+        hub.connect(address).unwrap();
+        assert_eq!(hub.connected().len(), 1);
+        assert_eq!(host.closes.load(Ordering::Relaxed), 1);
     }
 
     /// Commands on one printer no longer queue behind the session lock (#255), so they take

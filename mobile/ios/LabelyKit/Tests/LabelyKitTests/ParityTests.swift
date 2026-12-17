@@ -291,6 +291,13 @@ struct ParityTests {
         return try #require(app.editor)
     }
 
+    /// The folders of picked files the app still holds.
+    private func imports() throws -> [String] {
+        let path = dir.appendingPathComponent("imports").path
+        guard FileManager.default.fileExists(atPath: path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(atPath: path)
+    }
+
     private func pixels(_ image: CGImage?) -> Data? {
         image?.dataProvider?.data as Data?
     }
@@ -401,7 +408,7 @@ struct ParityTests {
         #expect(ed.data == DataInfo(origin: "products.xlsx", columns: ["Name", "Price"], rowCount: 2))
         #expect(ed.rows == [["Apple", "649"], ["Pear", "899"]])
         // The copy stays while the sheet and the header row may still be changed.
-        #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("imports").path))
+        #expect(try imports().count == 1)
         #expect(!ed.dataSheets.isEmpty && ed.dataSheet == ed.dataSheets.first && ed.dataHeader == true)
         await ed.reattachData(header: false).value
         #expect(ed.data?.rowCount == 3 && ed.data?.columns == ["A", "B"])
@@ -416,13 +423,111 @@ struct ParityTests {
         #expect(ed.dataSourceName == "termekek.csv")
         #expect(app.message == nil)
         // The spreadsheet's copy is gone with it.
-        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("imports").path))
+        #expect(try imports().isEmpty)
 
         // A file that is not a spreadsheet gives a message and keeps the data.
         let bad = picked.appendingPathComponent("bad.xlsx")
         try Data("nope".utf8).write(to: bad)
         await ed.attachFile(bad).value
         #expect(app.message != nil && ed.data?.rowCount == 2)
+        #expect(try imports().isEmpty)
+    }
+
+    /// Issue #262: a file over the limit is refused everywhere, changes nothing and leaves no copy.
+    @Test func refusesPickedFilesOverTheLimit() async throws {
+        let ed = try await editor()
+        let picked = dir.appendingPathComponent("picked")
+        try FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true)
+        let sheet = picked.appendingPathComponent("products.xlsx")
+        try #require(Data(base64Encoded: Self.xlsx)).write(to: sheet)
+        await ed.attachFile(sheet).value
+        let kept = try imports()
+        #expect(app.message == nil && kept.count == 1)
+
+        func big(_ name: String, bytes: Int = PickedFile.maxBytes + 1) throws -> URL {
+            let url = picked.appendingPathComponent(name)
+            try Data().write(to: url)
+            let handle = try FileHandle(forWritingTo: url)
+            try handle.truncate(atOffset: UInt64(bytes))
+            try handle.close()
+            return url
+        }
+        func refused() throws -> Bool {
+            defer { app.message = nil }
+            return try app.message == .failure(ErrorText(title: ErrorText.fileTooLarge)) && imports() == kept
+        }
+        await ed.attachFile(try big("big.xlsx")).value
+        #expect(try refused())
+        await ed.attachFile(try big("big.csv")).value
+        #expect(try refused())
+        #expect(await ed.openPdf(try big("big.pdf")) == nil)
+        #expect(try refused())
+        // All or none: the small picture before the large one is not attached alone.
+        let small = picked.appendingPathComponent("small.png")
+        try Data("x".utf8).write(to: small)
+        await ed.attachImages([small, try big("big.png")]).value
+        #expect(try refused())
+        // The data and its spreadsheet are still there to read again.
+        await ed.reattachData(header: false).value
+        #expect(app.message == nil && ed.data?.rowCount == 3)
+
+        // A font of the same name that is already installed stays.
+        let fonts = dir.appendingPathComponent("fonts")
+        try FileManager.default.createDirectory(at: fonts, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: fonts.appendingPathComponent("big.ttf"))
+        #expect(await app.addFont(try big("big.ttf")).isEmpty)
+        #expect(try refused())
+        #expect(try Data(contentsOf: fonts.appendingPathComponent("big.ttf")) == Data("old".utf8))
+
+        await app.openFile(try big("big.labely")).value
+        #expect(try refused())
+        #expect(app.editor === ed)
+        #expect(try !FileManager.default.contentsOfDirectory(atPath: app.labelsDir.path).contains { $0.hasSuffix(AppState.partSuffix) })
+
+        // Exactly the limit is taken in, whole.
+        let full = try await PickedFile.stage(try big("full.bin", bytes: PickedFile.maxBytes), in: dir)
+        #expect(try FileManager.default.attributesOfItem(atPath: full.path)[.size] as? Int == PickedFile.maxBytes)
+        PickedFile.discard(full)
+        #expect(try imports() == kept)
+    }
+
+    /// Pictures of the same name both arrive, and their copies are removed (#262).
+    @Test func attachesPicturesAndRemovesTheirCopies() async throws {
+        let ed = try await editor()
+        await ed.addRect().value
+        let png = try #require(await ed.export(format: .png, dpi: 203, allRecords: false).first)
+        let other = dir.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let same = other.appendingPathComponent(png.lastPathComponent)
+        try FileManager.default.copyItem(at: png, to: same)
+        await ed.attachImages([png, same]).value
+        #expect(app.message == nil && ed.data?.rowCount == 2)
+        #expect(try imports().isEmpty)
+    }
+
+    /// The copy of a PDF lives as long as its pages, and until a started import has read it (#262).
+    @Test func removesThePdfCopyWithItsLastPage() async throws {
+        let ed = try await editor()
+        let file = try #require(await ed.export(format: .pdf, dpi: 203, allRecords: false).first)
+        var page = await ed.openPdf(file)
+        #expect(try imports().count == 1)
+        let added = ed.addPdfPage(try #require(page))
+        page = nil
+        await added.value
+        #expect(app.message == nil && ed.selected?.type == "image")
+        for _ in 0..<100 where try !imports().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(try imports().isEmpty)
+    }
+
+    /// What a killed app left in the imports folder is removed at the next start (#262).
+    @Test func emptiesTheImportsAtTheStart() async throws {
+        let left = dir.appendingPathComponent("left.pdf")
+        try Data("x".utf8).write(to: left)
+        _ = try await PickedFile.stage(left, in: dir)
+        #expect(try imports().count == 1)
+        let defaults = try #require(UserDefaults(suiteName: "labelykit-\(UUID().uuidString)"))
+        _ = AppState(engine: app.engine, labelsDir: app.labelsDir, defaults: defaults, debug: true)
+        #expect(try imports().isEmpty)
     }
 
     @Test func printsTheCurrentRecordOrAll() async throws {
@@ -452,7 +557,7 @@ struct ParityTests {
         #expect(first.pages == 2 && first.page == 1)
         #expect(abs(first.widthMm - 50) < 0.01 && abs(first.heightMm - 30) < 0.01)
         #expect(first.image.width == PdfPage.previewPixels)
-        let second = try #require(await ed.pdfPage(first.data, page: 2))
+        let second = try #require(await ed.pdfPage(first.file, page: 2))
         #expect(second.page == 2)
 
         let before = ed.doc?.elements.count ?? 0
@@ -469,7 +574,7 @@ struct ParityTests {
         #expect(await ed.openPdf(bad) == nil)
         #expect(app.message != nil)
         app.message = nil
-        #expect(await ed.pdfPage(first.data, page: 3) == nil)
+        #expect(await ed.pdfPage(first.file, page: 3) == nil)
         #expect(app.message != nil)
         #expect(ed.doc?.elements.count == before + 1)
     }

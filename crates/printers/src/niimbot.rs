@@ -679,6 +679,7 @@ impl Driver for NiimbotDriver {
                     used: u32::from(r.used),
                     media: media_from_code(r.label_type),
                 }),
+                Err(DeviceError::Disconnected) => return Err(DeviceError::Disconnected),
                 Err(_) => None,
             }
         } else {

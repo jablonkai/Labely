@@ -179,9 +179,9 @@ fn logical_lines(text: &str) -> Vec<Line> {
             push_capped(&mut l, raw);
             out.push(l);
         }
-        qp_open = out
-            .last()
-            .is_some_and(|l| l.text.ends_with('=') && is_quoted_printable(&l.text));
+        // Asked of the raw line: the text of a line that is too long is cut off.
+        qp_open = raw.ends_with('=')
+            && (qp_open || out.last().is_some_and(|l| is_quoted_printable(&l.text)));
     }
     out
 }

@@ -261,25 +261,22 @@ extension EditorState {
     public func attachFile(_ url: URL) -> Task<Void, Never> {
         Task {
             let name = url.lastPathComponent
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             if Self.sheetExtensions.contains(url.pathExtension.lowercased()) {
-                let dir = engine.dataDir.appendingPathComponent("imports", isDirectory: true)
-                let copy = dir.appendingPathComponent(name)
-                var copied = false
-                await app.report {
-                    try? FileManager.default.removeItem(at: dir)
-                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                    try FileManager.default.copyItem(at: url, to: copy)
-                    copied = true
-                }
+                var staged: URL?
+                await app.report { staged = try await PickedFile.stage(url, in: engine.dataDir) }
+                guard let copy = staged else { return }
+                let before = dataFile?.kind
                 // The copy stays for the session, so the sheet and the header row can be changed.
-                if copied { await attach(DataFile(kind: .sheet(copy), name: name)).value }
-                // A file the engine could not read is not kept.
-                if dataFile?.kind != .sheet(copy) { try? FileManager.default.removeItem(at: dir) }
+                await attach(DataFile(kind: .sheet(copy), name: name)).value
+                if dataFile?.kind != .sheet(copy) {
+                    // A file the engine could not read is not kept.
+                    PickedFile.discard(copy)
+                } else if case .sheet(let old)? = before {
+                    PickedFile.discard(old)
+                }
             } else {
                 var text: String?
-                await app.report { text = try Self.readText(url) }
+                await app.report { text = try await PickedFile.offMain { try Self.readText(url) } }
                 if let text {
                     if Self.isVcard(name: name, text: text) {
                         await attachVcard(text, name: name).value
@@ -293,8 +290,8 @@ extension EditorState {
 
     /// The text of a CSV file: UTF-8 (the engine drops a BOM), UTF-16 with a BOM, else Windows-1250,
     /// which Hungarian spreadsheet exports use.
-    static func readText(_ url: URL) throws -> String {
-        let bytes = try Data(contentsOf: url)
+    nonisolated static func readText(_ url: URL) throws -> String {
+        let bytes = try PickedFile.read(url)
         if let s = String(data: bytes, encoding: .utf8) { return s }
         if bytes.starts(with: [0xFF, 0xFE]) || bytes.starts(with: [0xFE, 0xFF]), let s = String(data: bytes, encoding: .utf16) { return s }
         if let s = String(data: bytes, encoding: .windowsCP1250) { return s }
