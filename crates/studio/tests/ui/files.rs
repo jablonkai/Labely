@@ -1,5 +1,6 @@
 //! Tabs, files, dropped files and pasted images.
 
+use base64::Engine as _;
 use egui::{Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -328,6 +329,50 @@ fn a_pasted_image_stays_with_its_label() {
         app.session.undo_label(Some(&ids[0])),
         Some("element.add_image")
     );
+}
+
+/// Issue #280: images pasted in a row, before the first one is encoded, all arrive, in their
+/// order and each on the label it was pasted on.
+#[test]
+fn images_pasted_in_a_row_all_arrive_in_order() {
+    let mut app = LabelyApp::new(None, options());
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        app.run("doc.new", json!({"width_mm": 40, "height_mm": 30}));
+        ids.push(app.session.active_doc_id().unwrap().to_owned());
+    }
+    let image = |w: usize| {
+        let pixels = vec![egui::Color32::RED; w];
+        std::sync::Arc::new(egui::ColorImage::new([w, 1], pixels))
+    };
+    let mut h = harness(app);
+    h.run();
+    // In one frame, so no result can arrive between them.
+    for w in 1..=3 {
+        let paste = egui::Event::PasteImage(image(w));
+        h.input_mut().events.push(paste);
+    }
+    h.step();
+    h.state_mut().activate(&ids[0]);
+    labely_studio::menu::paste_image(h.state_mut(), image(4));
+    wait_work(h.state_mut());
+
+    let widths = |id: &str| -> Vec<u32> {
+        let doc = h.state().session.doc(Some(id)).unwrap();
+        doc.elements()
+            .map(|e| {
+                let labely_core::ElementKind::Image(img) = &e.kind else {
+                    panic!("not an image: {e:?}");
+                };
+                let png = base64::engine::general_purpose::STANDARD
+                    .decode(&doc.assets[&img.asset].data_base64)
+                    .unwrap();
+                eframe::icon_data::from_png_bytes(&png).unwrap().width
+            })
+            .collect()
+    };
+    assert_eq!(widths(&ids[1]), [1, 2, 3]);
+    assert_eq!(widths(&ids[0]), [4]);
 }
 
 /// Issue #277: nothing keeps a closed label in memory once the last one is closed.

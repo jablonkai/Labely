@@ -473,7 +473,7 @@ fn finish_print(app: &mut LabelyApp, print: &PendingPrint) {
         return;
     }
     if crate::print::submit_connected(app, &print.doc_id, &print.form, &print.own) && dialog {
-        app.ui.dialog = app.ui.dialog_next.take();
+        app.ui.dialog = app.ui.dialog_next.pop_front();
     }
 }
 

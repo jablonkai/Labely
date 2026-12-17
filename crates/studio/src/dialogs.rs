@@ -61,7 +61,7 @@ pub fn show(app: &mut LabelyApp, ctx: &Context) {
         };
     });
     app.ui.dialog = if close {
-        app.ui.dialog_next.take()
+        app.ui.dialog_next.pop_front()
     } else {
         Some(next)
     };

@@ -997,7 +997,16 @@ fn ci() -> Result<()> {
         &[],
     )?;
     cargo(
-        &["test", "-p", "labely-render", "--no-default-features"],
+        &[
+            "test",
+            "-p",
+            "labely-render",
+            "-p",
+            "labely-studio",
+            "-p",
+            "labely-ffi",
+            "--no-default-features",
+        ],
         &[],
     )?;
     cargo(

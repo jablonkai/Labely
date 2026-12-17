@@ -172,7 +172,7 @@ pub(crate) fn export(app: &mut LabelyApp, ui: &mut Ui, f: &mut ExportForm) -> bo
                 .clicked()
                 && let Some(d) = crate::share::open_share(app, qr)
             {
-                app.ui.dialog_next = Some(d);
+                app.ui.dialog_next.push_front(d);
                 close = true;
             }
         }
@@ -480,7 +480,7 @@ fn exported(app: &mut LabelyApp, id: u64, failed: Option<labely_core::Envelope>)
     }
     app.set_status(app.i18n.t("status-exported"), false);
     if matches!(&app.ui.dialog, Some(Dialog::Export(f)) if f.job == Some(id)) {
-        app.ui.dialog = app.ui.dialog_next.take();
+        app.ui.dialog = app.ui.dialog_next.pop_front();
     }
 }
 

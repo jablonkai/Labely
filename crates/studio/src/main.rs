@@ -8,9 +8,21 @@ use std::path::PathBuf;
 
 use labely_studio::{LabelyApp, StudioOptions};
 
-fn parse_args() -> Result<StudioOptions, String> {
-    let mut o = StudioOptions::default();
-    let mut args = std::env::args().skip(1);
+/// What the command line asks for.
+#[derive(Debug, Default)]
+struct Args {
+    options: StudioOptions,
+    /// `labely://` links the system opens the studio with (Windows, Linux).
+    links: Vec<String>,
+    /// Print the usage line and stop.
+    help: bool,
+}
+
+/// Parse the arguments after the program name.
+fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
+    let mut parsed = Args::default();
+    let o = &mut parsed.options;
+    let mut args = args.into_iter();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--no-mcp" => o.mcp = false,
@@ -43,19 +55,15 @@ fn parse_args() -> Result<StudioOptions, String> {
                 o.lang = Some(lang);
             }
             "-h" | "--help" => {
-                println!(
-                    "labely-studio [FILE|labely://LINK] [--print-mode FILE] [--no-mcp] [--mcp-port N] [--agent-root DIR]... [--lang {}]",
-                    labely_i18n::Lang::codes()
-                );
-                std::process::exit(0);
+                parsed.help = true;
+                return Ok(parsed);
             }
-            // A `labely://` link the system opens the studio with (Windows, Linux).
-            l if labely_studio::share::is_link(l) => labely_studio::share::queue_link(l.to_owned()),
+            l if labely_studio::share::is_link(l) => parsed.links.push(l.to_owned()),
             f if !f.starts_with('-') => o.open = Some(PathBuf::from(f)),
             other => return Err(format!("unknown option {other}")),
         }
     }
-    Ok(o)
+    Ok(parsed)
 }
 
 #[cfg(target_os = "macos")]
@@ -70,7 +78,18 @@ fn main() -> Result<(), String> {
         .with_env_filter(tracing_subscriber::EnvFilter::from_env("LABELY_LOG"))
         .with_writer(std::io::stderr)
         .init();
-    let opts = parse_args()?;
+    let args = parse_args(std::env::args().skip(1))?;
+    if args.help {
+        println!(
+            "labely-studio [FILE|labely://LINK] [--print-mode FILE] [--no-mcp] [--mcp-port N] [--agent-root DIR]... [--lang {}]",
+            labely_i18n::Lang::codes()
+        );
+        return Ok(());
+    }
+    let opts = args.options;
+    for link in args.links {
+        labely_studio::share::queue_link(link);
+    }
     // `labely://` links from the system, also the one that launches the studio (ADR-0057).
     #[cfg(target_os = "macos")]
     mac_open_url::install();
@@ -125,4 +144,79 @@ fn main() -> Result<(), String> {
         }),
     )
     .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::path::Path;
+
+    use labely_i18n::Lang;
+
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Args, String> {
+        parse_args(args.iter().map(|a| (*a).to_owned()))
+    }
+
+    #[test]
+    fn arguments_set_the_options() {
+        let a = parse(&[]).unwrap();
+        assert!(a.options.mcp && a.options.native_dialogs);
+        assert!(!a.options.print_mode && !a.help && a.links.is_empty());
+        assert_eq!((a.options.open, a.options.lang), (None, None));
+
+        let a = parse(&[
+            "--no-mcp",
+            "--mcp-port",
+            "9000",
+            "--agent-root",
+            "one",
+            "shelf.labely",
+            "--agent-root",
+            "two",
+            "LABELY://open#v1.abc",
+        ])
+        .unwrap();
+        assert!(!a.options.mcp && !a.options.print_mode);
+        assert_eq!(a.options.mcp_port, 9000);
+        assert_eq!(a.options.agent_roots, [Path::new("one"), Path::new("two")]);
+        assert_eq!(a.options.open.as_deref(), Some(Path::new("shelf.labely")));
+        assert_eq!(a.links, ["LABELY://open#v1.abc"]);
+
+        let a = parse(&["--print-mode", "shelf.labely"]).unwrap();
+        assert!(a.options.print_mode);
+        assert_eq!(a.options.open.as_deref(), Some(Path::new("shelf.labely")));
+    }
+
+    #[test]
+    fn lang_takes_every_shipped_language() {
+        for lang in Lang::ALL {
+            let a = parse(&["--lang", lang.code()]).unwrap();
+            assert_eq!(a.options.lang, Some(lang));
+        }
+        let lang = |code: &str| parse(&["--lang", code]).map(|a| a.options.lang);
+        assert_eq!(lang("hu_HU.UTF-8"), Ok(Some(Lang::Hu)));
+        let refused = Err(format!("--lang takes {}", Lang::codes()));
+        assert_eq!(lang("xx"), refused);
+        assert_eq!(parse(&["--lang"]).map(|a| a.options.lang), refused);
+    }
+
+    #[test]
+    fn wrong_arguments_are_refused() {
+        for (args, message) in [
+            (&["--print-mode"][..], "--print-mode needs a file"),
+            (&["--mcp-port"], "--mcp-port needs a number"),
+            (&["--mcp-port", "70000"], "--mcp-port needs a number"),
+            (&["--agent-root"], "--agent-root needs a directory"),
+            (&["--nope"], "unknown option --nope"),
+            (&["--nope", "--help"], "unknown option --nope"),
+        ] {
+            assert_eq!(parse(args).unwrap_err(), message, "{args:?}");
+        }
+        // Help wins over what follows it.
+        for flag in ["-h", "--help"] {
+            assert!(parse(&[flag, "--nope"]).unwrap().help);
+        }
+    }
 }
