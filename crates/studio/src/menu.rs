@@ -60,21 +60,24 @@ fn menu_commands(menu: &str) -> impl Iterator<Item = &'static labely_core::regis
         .filter(move |e| e.meta.menu == Some(menu))
 }
 
-/// Whether a menu item can run now.
+/// Whether a menu item can run now. What acts on the document needs the editor in front:
+/// on the home tab it would act on a hidden label, or one opened for printing (ADR-0058).
 fn enabled(app: &LabelyApp, id: &str) -> bool {
-    let has_doc = app.session.active_doc_id().is_some();
-    let has_sel = !app.selection().is_empty();
+    let can_edit = app.can_edit_active();
+    let has_sel = can_edit && !app.selection().is_empty();
     match id {
-        "doc.new" | "doc.open" | "template.new" | "device.scan" | "paper.list" => true,
+        "doc.new" | "doc.open" | "template.new" | "device.scan" | "paper.list" | "job.history" => {
+            true
+        }
         "paper.detect" | "device.calibrate" => {
             !app.session.services().devices.connected().is_empty()
         }
-        "history.undo" => app.session.can_undo(None),
-        "history.redo" => app.session.can_redo(None),
+        "history.undo" => can_edit && app.session.can_undo(None),
+        "history.redo" => can_edit && app.session.can_redo(None),
         "element.delete" | "element.duplicate" | "element.reorder" | "element.ungroup"
         | "element.lock" | "element.mirror" => has_sel,
-        "element.group" => app.selection().len() >= 2,
-        _ => has_doc,
+        "element.group" => can_edit && app.selection().len() >= 2,
+        _ => can_edit,
     }
 }
 
@@ -147,16 +150,16 @@ pub fn open_for_printing(app: &mut LabelyApp) {
 
 /// Studio-only items (view state, settings) after the generated ones.
 fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
+    let can_edit = app.can_edit_active();
     match menu {
         "file" => {
             if ui.button(app.i18n.t("operator-open")).clicked() {
                 ui.close();
                 open_for_printing(app);
             }
-            let has_doc = app.session.active_doc_id().is_some();
             let button = egui::Button::new(app.i18n.t("action-save-as"))
                 .shortcut_text(ui.ctx().format_shortcut(&SAVE_AS));
-            if ui.add_enabled(has_doc, button).clicked() {
+            if ui.add_enabled(can_edit, button).clicked() {
                 save_as(app);
                 ui.close();
             }
@@ -165,7 +168,7 @@ fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
                 ui.close();
             }
             if ui
-                .add_enabled(has_doc, egui::Button::new(app.i18n.t("share-link")))
+                .add_enabled(can_edit, egui::Button::new(app.i18n.t("share-link")))
                 .clicked()
             {
                 if let Some(d) = crate::share::open_share(app, false) {
@@ -198,14 +201,13 @@ fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
         }
         "insert" => {
             ui.separator();
-            let has_doc = app.session.active_doc_id().is_some();
             for (key, text) in [
                 ("action-insert-date", "{{now:%Y-%m-%d}}"),
                 ("action-insert-time", "{{now:%H:%M}}"),
                 ("action-insert-serial", "{{serial}}"),
             ] {
                 if ui
-                    .add_enabled(has_doc, egui::Button::new(app.i18n.t(key)))
+                    .add_enabled(can_edit, egui::Button::new(app.i18n.t(key)))
                     .clicked()
                 {
                     insert_bound_text(app, text);
@@ -214,7 +216,7 @@ fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
             }
             if ui
                 .add_enabled(
-                    has_doc,
+                    can_edit,
                     egui::Button::new(app.i18n.t("action-insert-code-from-image")),
                 )
                 .clicked()
@@ -227,7 +229,7 @@ fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
         }
         "edit" => {
             ui.separator();
-            let has_sel = !app.selection().is_empty();
+            let has_sel = can_edit && !app.selection().is_empty();
             for (key, sc, cut) in [("action-copy", Key::C, false), ("action-cut", Key::X, true)] {
                 let text = ui
                     .ctx()
@@ -247,7 +249,7 @@ fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
             let text = ui
                 .ctx()
                 .format_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::V));
-            let can_paste = app.ui.clipboard.is_some() && app.session.active_doc_id().is_some();
+            let can_paste = can_edit && app.ui.clipboard.is_some();
             if ui
                 .add_enabled(
                     can_paste,
@@ -261,10 +263,7 @@ fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
                 ui.close();
             }
             if ui
-                .add_enabled(
-                    app.session.active_doc_id().is_some(),
-                    egui::Button::new(app.i18n.t("action-select-all")),
-                )
+                .add_enabled(can_edit, egui::Button::new(app.i18n.t("action-select-all")))
                 .clicked()
             {
                 select_all(app);
@@ -273,7 +272,7 @@ fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
         }
         "arrange" => {
             ui.separator();
-            let n = app.selection().len();
+            let n = if can_edit { app.selection().len() } else { 0 };
             if ui
                 .add_enabled(
                     n >= 1,
@@ -418,7 +417,7 @@ pub fn shortcuts(app: &mut LabelyApp, ctx: &Context) {
         return;
     }
     // The operator screen edits nothing: only the home shortcuts act there (ADR-0058).
-    let editing = app.editing() && !app.operating();
+    let editing = app.can_edit_active();
     // Before the registry loop: Cmd+S would otherwise also match Cmd+Shift+S.
     if editing && ctx.input_mut(|i| i.consume_shortcut(&SAVE_AS)) {
         save_as(app);
@@ -1129,15 +1128,24 @@ fn export(app: &mut LabelyApp, id: &str) {
 /// Files File → Open… (and a drop on the window) opens.
 pub const OPEN_EXTS: [&str; 4] = ["labely", "json", "zpl", "pdf"];
 
-/// Open `path` as File → Open… does: a document, or a PDF page onto the open label.
+/// Open `path` as File → Open… does: a document, or a PDF page onto the label in the editor.
 pub fn open_document(app: &mut LabelyApp, path: &std::path::Path) {
     // A PDF is not a document: its page goes onto the open label (ADR-0053).
     let is_pdf = path
         .extension()
         .is_some_and(|x| x.eq_ignore_ascii_case("pdf"));
-    // Not onto a label opened for printing (ADR-0058).
-    if is_pdf && app.session.doc(None).is_some() && !app.operating() {
+    // Not onto one behind the home tab or opened for printing (ADR-0058).
+    if is_pdf && app.can_edit_active() {
         crate::pdf_import::open(app, path);
+    } else if is_pdf {
+        let name = path
+            .file_name()
+            .map_or_else(Default::default, |n| n.to_string_lossy());
+        let text = app.i18n.t_args(
+            "status-drop-needs-editor",
+            &[("name", labely_i18n::Arg::Str(&name))],
+        );
+        app.set_status(text, true);
     } else if app.run_reporting("doc.open", json!({ "path": path })).ok {
         app.ui.fit_pending = true;
     }

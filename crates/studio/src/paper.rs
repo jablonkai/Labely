@@ -149,7 +149,7 @@ pub fn library(app: &mut LabelyApp, ui: &mut Ui, v: &mut PaperView) -> bool {
             reload = true;
         }
     });
-    let has_doc = app.session.active_doc_id().is_some();
+    let can_apply = app.session.active_doc_id().is_some() && !app.locked();
     let label = app.session.doc(None).map(|d| d.label.clone());
     egui::ScrollArea::vertical()
         .max_height(300.0)
@@ -179,7 +179,7 @@ pub fn library(app: &mut LabelyApp, ui: &mut Ui, v: &mut PaperView) -> bool {
                         ui.label(size_text(p));
                         ui.label(media_label(app, p["media"].as_str().unwrap_or("")));
                         ui.horizontal(|ui| {
-                            if has_doc
+                            if can_apply
                                 && ui.small_button(app.i18n.t("papers-use")).clicked()
                                 && app.run_reporting("paper.apply", json!({"id": id})).ok
                             {
@@ -293,7 +293,7 @@ pub fn detect_and_apply(app: &mut LabelyApp, address: Option<&str>) {
 }
 
 /// Loaded-paper banner for the printers panel: offers to use a linked paper that differs
-/// from the label, or to link an unknown barcode.
+/// from the label (not when it was opened for printing), or to link an unknown barcode.
 pub fn banner(app: &mut LabelyApp, ui: &mut Ui) {
     let Some(d) = app.ui.detected.clone() else {
         return;
@@ -313,7 +313,8 @@ pub fn banner(app: &mut LabelyApp, ui: &mut Ui) {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(app.i18n.t("paper-mismatch")).weak());
                     let id = p["id"].as_str().unwrap_or("").to_owned();
-                    if ui.small_button(app.i18n.t("papers-use")).clicked()
+                    if !app.locked()
+                        && ui.small_button(app.i18n.t("papers-use")).clicked()
                         && app.run_reporting("paper.apply", json!({"id": id})).ok
                     {
                         app.ui.fit_pending = true;

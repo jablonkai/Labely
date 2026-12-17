@@ -4228,3 +4228,246 @@ fn pasted_clipboard_image_becomes_an_image_element() {
     let (cx, cy) = (e.x_mm + e.width_mm / 2.0, e.y_mm + e.height_mm / 2.0);
     assert!((cx - 25.0).abs() < 0.2 && (cy - 15.0).abs() < 0.2);
 }
+
+/// A label opened for printing from `dir`, with an element selected and something to undo
+/// and to paste, as an agent's edit and a copy in another label leave it.
+fn locked_app(dir: &std::path::Path) -> LabelyApp {
+    let path = asked_template(dir, true);
+    let mut app = LabelyApp::new(
+        None,
+        StudioOptions {
+            paper_file: Some(dir.join("papers.json")),
+            ..options()
+        },
+    );
+    assert!(app.open_for_printing(&path));
+    let rect = json!({"x_mm": 1, "y_mm": 12, "width_mm": 5, "height_mm": 5});
+    let created = app.run_as_agent("element.add_rect", rect).created;
+    app.select(&created);
+    app.ui.clipboard = Some(("doc0".into(), "pasted".into()));
+    app
+}
+
+/// A harness with the home tab in front or not: the first frame brings a new document up.
+fn home_harness(app: LabelyApp, home: bool) -> Harness<'static, LabelyApp> {
+    let mut h = harness(app);
+    h.run();
+    h.state_mut().ui.home = home;
+    h.run();
+    assert_eq!(h.state().editing(), !home);
+    h
+}
+
+fn active_doc(h: &Harness<'_, LabelyApp>) -> serde_json::Value {
+    serde_json::to_value(h.state().session.doc(None).unwrap()).unwrap()
+}
+
+/// Issue #257: on the home tab the menus act on nothing hidden behind it, neither a label
+/// opened for printing nor one in the editor; what opens something still works.
+#[test]
+fn home_tab_menus_leave_the_hidden_document_alone() {
+    use labely_studio::menu::{MENUS, command_label, parse_shortcut};
+    const OPEN: [&str; 8] = [
+        "doc.new",
+        "doc.open",
+        "template.new",
+        "job.history",
+        "paper.list",
+        "device.scan",
+        "paper.detect",
+        "device.calibrate",
+    ];
+    let disabled = |h: &Harness<'_, LabelyApp>, label: &str| {
+        h.query_all_by_label(label)
+            .any(|n| n.accesskit_node().is_disabled())
+    };
+    let dir = tempfile::tempdir().unwrap();
+    for locked in [true, false] {
+        let mut app = locked_app(dir.path());
+        if !locked {
+            app.edit_template();
+        }
+        let mut h = home_harness(app, true);
+        let before = active_doc(&h);
+        for menu in MENUS {
+            let title = h.state().i18n.t(&format!("menu-{menu}"));
+            h.get_all_by_label(&title).next().unwrap().click();
+            h.run();
+            for e in labely_core::Registry::builtin().entries() {
+                if e.meta.menu != Some(*menu) || OPEN.contains(&e.id) {
+                    continue;
+                }
+                let mut label = command_label(&h.state().i18n, e.id);
+                if let Some(sc) = e.meta.shortcut.and_then(parse_shortcut) {
+                    label = format!("{label} {}", h.ctx.format_shortcut(&sc));
+                }
+                assert!(disabled(&h, &label), "{} is enabled", e.id);
+            }
+            let extra: &[&str] = match *menu {
+                "file" => &["action-save-as", "share-link"],
+                "insert" => &[
+                    "action-insert-date",
+                    "action-insert-time",
+                    "action-insert-serial",
+                    "action-insert-code-from-image",
+                ],
+                "edit" => &[
+                    "action-copy",
+                    "action-cut",
+                    "action-paste",
+                    "action-select-all",
+                ],
+                "arrange" => &[
+                    "action-mirror-vertical",
+                    "menu-align",
+                    "distribute-horizontal",
+                    "distribute-vertical",
+                ],
+                _ => &[],
+            };
+            for key in extra {
+                let label = h.state().i18n.t(key);
+                assert!(
+                    h.query_all_by_label_contains(&label)
+                        .any(|n| n.accesskit_node().is_disabled()),
+                    "{key} is enabled"
+                );
+            }
+            h.key_press(Key::Escape);
+            h.run();
+        }
+        assert_eq!(active_doc(&h), before);
+
+        // New label… still works from the menu, and the new label can be edited.
+        h.get_all_by_label("File").next().unwrap().click();
+        h.run();
+        h.get_all_by_label_contains("New label…")
+            .next()
+            .unwrap()
+            .click();
+        h.run();
+        h.get_by_label("Create").click();
+        h.run();
+        assert!(h.state().can_edit_active());
+        h.key_press(Key::T);
+        h.run();
+        assert_eq!(element_count(&h), 1);
+    }
+}
+
+/// Issue #257: files dropped or opened, the clipboard and the editor's shortcuts leave a
+/// label opened for printing alone, on its screen and behind the home tab; another document
+/// still opens.
+#[test]
+fn a_label_opened_for_printing_takes_no_files_or_pastes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str, bytes: &[u8]| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    let files = [
+        file("page.pdf", b"%PDF-1.7\n"),
+        file("logo.png", &tiny_png()),
+        file("rows.csv", b"name\nA\n"),
+    ];
+    for home in [false, true] {
+        let mut h = home_harness(locked_app(dir.path()), home);
+        let before = active_doc(&h);
+        let refused = |h: &Harness<'_, LabelyApp>, name: &str| {
+            assert!(h.state().ui.dialog.is_none(), "{name}");
+            let status = h.state().ui.status.as_ref().expect("a message");
+            assert_eq!(
+                status.text,
+                format!("Open a label for editing to add {name}.")
+            );
+        };
+        for path in &files {
+            drop_file(&mut h, path, None);
+            refused(&h, path.file_name().unwrap().to_str().unwrap());
+        }
+        h.state_mut().ui.status = None;
+        labely_studio::menu::open_document(h.state_mut(), &files[0]);
+        refused(&h, "page.pdf");
+
+        h.event(egui::Event::Paste("text".into()));
+        let image = egui::ColorImage::new([3, 3], vec![egui::Color32::RED; 9]);
+        h.event(egui::Event::PasteImage(std::sync::Arc::new(image)));
+        h.event(egui::Event::Cut);
+        h.run();
+        for key in [Key::Delete, Key::ArrowRight, Key::T] {
+            h.key_press(key);
+            h.run();
+        }
+        for key in [Key::Z, Key::D, Key::S] {
+            h.key_press_modifiers(Modifiers::COMMAND, key);
+            h.run();
+        }
+        assert_eq!(active_doc(&h), before, "home: {home}");
+        assert!(h.state().session.is_dirty(None), "nothing was saved");
+
+        drop_file(&mut h, &dir.path().join("shelf.labely"), None);
+        h.run();
+        assert_eq!(h.state().session.doc_ids().count(), 2);
+        assert!(h.state().can_edit_active(), "the opened file is editable");
+    }
+}
+
+/// Issue #257: a detected roll changes a label opened for printing neither by itself nor
+/// from the printers page or the paper library. A label in the editor still takes it, also
+/// when the printer is connected from the home tab (ADR-0041).
+#[test]
+fn detected_paper_leaves_a_label_opened_for_printing_alone() {
+    use labely_studio::devices::AfterConnect;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = locked_app(dir.path());
+    let address = "sim:niimbot.b21_pro";
+    assert!(app.run("device.connect", json!({"address": address})).ok);
+    let env = app.run("paper.detect", json!({}));
+    let barcode = env.result.unwrap()["barcode"].as_str().unwrap().to_owned();
+    let link = json!({"barcode": barcode, "id": "std:25x25-round"});
+    assert!(app.run("paper.link", link).ok);
+    app.prefs.auto_apply_paper = true;
+    let width = |app: &LabelyApp| app.session.doc(None).unwrap().label.width_mm;
+    let connect = |app: &mut LabelyApp| {
+        assert!(app.run("device.disconnect", json!({"address": address})).ok);
+        let then = AfterConnect {
+            detect: true,
+            ..AfterConnect::default()
+        };
+        labely_studio::menu::connect(app, address, then);
+        wait_devices(app);
+        assert!(app.ui.detected.is_some(), "the roll was read");
+    };
+
+    for home in [false, true] {
+        app.ui.home = home;
+        connect(&mut app);
+        labely_studio::paper::detect_and_apply(&mut app, None);
+        wait_devices(&mut app);
+        assert_eq!(app.ui.detected.as_ref().unwrap()["matches_label"], false);
+        assert_eq!(width(&app), 30.0, "home: {home}");
+    }
+
+    // The printers page says that the roll differs, without "Use"; so does the library.
+    app.ui.home_page = labely_studio::home::Page::Printers;
+    let mut h = home_harness(app, true);
+    let mismatch = "The label has a different size or type.";
+    assert!(h.query_by_label(mismatch).is_some());
+    assert!(h.query_by_label("Use").is_none());
+    labely_studio::paper::open_library(h.state_mut(), None);
+    h.run();
+    assert!(h.query_by_label("Label paper").is_some());
+    assert!(h.query_all_by_label("Use").next().is_none());
+    h.get_by_label("Close").click();
+    h.run();
+
+    // Once it is open for editing, both are back and the roll is applied.
+    h.state_mut().edit_template();
+    h.run();
+    assert!(h.query_by_label("Use").is_some());
+    let app = h.state_mut();
+    assert!(app.ui.home);
+    connect(app);
+    assert_eq!(width(app), 25.0);
+}
