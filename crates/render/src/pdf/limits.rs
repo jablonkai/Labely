@@ -8,8 +8,10 @@
 //! loading), and a pass over hayro's objects sees what the scan cannot (encrypted streams,
 //! filters given by reference).
 
-use hayro::hayro_syntax::object::dict::keys::{HEIGHT, IMAGE, SUBTYPE, WIDTH};
-use hayro::hayro_syntax::object::{Name, Object};
+use std::collections::BTreeMap;
+
+use hayro::hayro_syntax::object::dict::keys::{F, FILTER, HEIGHT, IMAGE, LENGTH, SUBTYPE, WIDTH};
+use hayro::hayro_syntax::object::{Array, Dict, FromBytes, MaybeRef, Name, Object};
 use hayro::hayro_syntax::{Filter, Pdf};
 use labely_core::services::PdfError;
 use miniz_oxide::inflate::stream::{InflateState, inflate};
@@ -22,6 +24,13 @@ pub const MAX_FILE_DECODED: u64 = 512 * 1024 * 1024;
 /// Most pixels one image may declare (A4 at 600 dpi is 35 million).
 pub const MAX_IMAGE_PIXELS: u64 = 50_000_000;
 
+/// Longest dictionary the raw scan reads.
+const MAX_DICT: usize = 64 * 1024;
+/// Most bytes the raw scan may go over, counting the ones it reads again.
+const MAX_SCAN_WORK: u64 = 4 * 1024 * 1024 * 1024;
+/// More `<` than this in a row nest deeper than hayro reads (512 dictionaries).
+const MAX_OPENING: usize = 2 * 512 + 2;
+
 /// One decoding step of a stream.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Stage {
@@ -30,7 +39,7 @@ enum Stage {
     Flate,
     Lzw,
     RunLength,
-    /// An image codec, encryption or an unknown filter: measuring ends here.
+    /// An image codec or encryption: measuring ends here.
     Other,
 }
 
@@ -39,15 +48,19 @@ impl Stage {
         matches!(self, Self::Flate | Self::Lzw | Self::RunLength)
     }
 
-    fn from_name(name: &[u8]) -> Self {
-        match name {
+    /// `None` for the names hayro passes over: unknown ones, and `Crypt`.
+    fn from_name(name: &[u8]) -> Option<Self> {
+        Some(match name {
             b"ASCIIHexDecode" | b"AHx" => Self::Hex,
             b"ASCII85Decode" | b"A85" => Self::A85,
             b"FlateDecode" | b"Fl" => Self::Flate,
             b"LZWDecode" | b"LZW" => Self::Lzw,
             b"RunLengthDecode" | b"RL" => Self::RunLength,
-            _ => Self::Other,
-        }
+            b"DCTDecode" | b"DCT" | b"CCITTFaxDecode" | b"CCF" | b"JBIG2Decode" | b"JPXDecode" => {
+                Self::Other
+            }
+            _ => return None,
+        })
     }
 
     fn from_filter(f: Filter) -> Self {
@@ -71,7 +84,10 @@ struct Budget {
 impl Budget {
     /// Count one stream: its filters in order and its (decrypted) data.
     fn stream(&mut self, stages: &[Stage], data: &[u8]) -> Result<(), PdfError> {
-        let size = decoded_size(stages, data)?;
+        self.add(decoded_size(stages, data)?)
+    }
+
+    fn add(&mut self, size: u64) -> Result<(), PdfError> {
         if size > MAX_STREAM_DECODED {
             return Err(too_large(format!(
                 "a stream in it decodes to more than {MAX_STREAM_DECODED} bytes"
@@ -98,6 +114,16 @@ fn check_image(width: Option<u64>, height: Option<u64>) -> Result<(), PdfError> 
         return Err(too_large(format!(
             "an image in it is {w}×{h} px; the limit is {MAX_IMAGE_PIXELS} px"
         )));
+    }
+    Ok(())
+}
+
+fn check_image_dict(dict: &Dict<'_>) -> Result<(), PdfError> {
+    if dict.get::<Name<'_>>(SUBTYPE).as_deref() == Some(IMAGE) {
+        check_image(
+            dict.get::<u32>(WIDTH).map(u64::from),
+            dict.get::<u32>(HEIGHT).map(u64::from),
+        )?;
     }
     Ok(())
 }
@@ -400,35 +426,147 @@ fn ascii85(data: &[u8]) -> Vec<u8> {
     out
 }
 
+/// What the dictionaries before one `stream` keyword say about it.
+#[derive(Debug, Default)]
+struct RawStream {
+    filters: Vec<Vec<Stage>>,
+    length: usize,
+}
+
 /// The scan of the raw bytes, before hayro reads the file.
+///
+/// The cross-reference table can point anywhere, also into a string or the data of another
+/// stream, so every `<<` is tried as the start of a stream dictionary, with hayro's own parser.
 pub fn check_bytes(bytes: &[u8]) -> Result<(), PdfError> {
     let mut budget = Budget::default();
-    let mut from = 0;
-    while let Some(at) = find(bytes, b"stream", from) {
-        from = at + 6;
-        // A stream starts after the `>>` of its dictionary; this also skips `endstream`.
-        let before = bytes.get(..at).unwrap_or_default();
-        if !before.trim_ascii_end().ends_with(b">>") {
-            continue;
+    let mut work = 0u64;
+    // By the position of the `stream` keyword.
+    let mut streams: BTreeMap<usize, RawStream> = BTreeMap::new();
+    let mut object_dict = None;
+    // An object starts with a dictionary too long to read: any later stream may be its own.
+    let mut unread_dict = false;
+    let mut endstream = 0;
+    let mut at = 0;
+    while let Some(&c) = bytes.get(at) {
+        let rest = bytes.get(at..).unwrap_or_default();
+        let window = rest.get(..MAX_DICT).unwrap_or(rest);
+        if c == b'o' && rest.starts_with(b"obj") {
+            let gap = trivia(window.get(3..).unwrap_or_default());
+            spend(&mut work, gap)?;
+            object_dict = Some(at + 3 + gap);
+        } else if c == b'<' && rest.starts_with(b"<<") {
+            let opening = rest.iter().take_while(|&&c| c == b'<').count();
+            if opening > MAX_OPENING {
+                at += opening - MAX_OPENING;
+                continue;
+            }
+            if let Some(dict) = Dict::from_bytes(window) {
+                let len = dict.data().len();
+                let gap = trivia(window.get(len..).unwrap_or_default());
+                spend(&mut work, len + gap)?;
+                let keyword = at + len + gap;
+                if stream_start(bytes, keyword).is_some() {
+                    check_image_dict(&dict)?;
+                    let s = streams.entry(keyword).or_default();
+                    for f in raw_filters(&dict) {
+                        if !s.filters.contains(&f) {
+                            s.filters.push(f);
+                        }
+                    }
+                    let length = dict.get::<u32>(LENGTH).unwrap_or_default() as usize;
+                    s.length = s.length.max(length);
+                }
+            } else {
+                spend(&mut work, window.len())?;
+                unread_dict |= object_dict == Some(at) && window.len() < rest.len();
+            }
+        } else if c == b's'
+            && let Some(start) = stream_start(bytes, at)
+        {
+            let known = streams.remove(&at);
+            let guess = unread_dict || known.is_none();
+            let mut s = known.unwrap_or_default();
+            if guess {
+                s.filters.extend(guesses());
+            }
+            if endstream < start {
+                endstream = find(bytes, b"endstream", start).unwrap_or(bytes.len());
+            }
+            // As hayro does: `/Length` when `endstream` follows it, else up to `endstream`.
+            let by_length = start.saturating_add(s.length);
+            let end = match bytes.get(by_length..) {
+                Some(after) if by_length > endstream && ends_stream(after) => by_length,
+                _ => endstream,
+            };
+            let data = bytes.get(start..end).unwrap_or_default();
+            let mut size = 0;
+            for stages in &s.filters {
+                let n = decoded_size(stages, data)?;
+                spend(&mut work, data.len())?;
+                spend(&mut work, n as usize)?;
+                size = size.max(n);
+            }
+            budget.add(size)?;
         }
-        let start = match bytes.get(at + 6..at + 8) {
-            Some([b'\r', b'\n', ..]) => at + 8,
-            Some([b'\n' | b'\r', ..]) => at + 7,
-            _ => continue,
-        };
-        let end = find(bytes, b"endstream", start).unwrap_or(bytes.len());
-        // The dictionary: from the `obj` before it, or at most 4 KiB back.
-        let dict_from =
-            rfind(before, b"obj", at.saturating_sub(64 * 1024)).unwrap_or(at.saturating_sub(4096));
-        let dict = bytes.get(dict_from..at).unwrap_or_default();
-        if contains(dict, b"/Image") {
-            check_image(int_after(dict, b"/Width"), int_after(dict, b"/Height"))?;
-        }
-        let stages = raw_filters(dict);
-        budget.stream(&stages, bytes.get(start..end).unwrap_or_default())?;
-        from = end.max(from);
+        at += 1;
     }
     Ok(())
+}
+
+fn spend(work: &mut u64, n: usize) -> Result<(), PdfError> {
+    *work += n as u64;
+    if *work > MAX_SCAN_WORK {
+        return Err(too_large(
+            "its structure takes too long to check".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn is_space(c: u8) -> bool {
+    matches!(c, 0 | b'\t' | b'\n' | 0x0c | b'\r' | b' ')
+}
+
+/// Length of the white space and comments `data` starts with.
+fn trivia(data: &[u8]) -> usize {
+    let mut comment = false;
+    data.iter()
+        .position(|&c| {
+            comment = if comment {
+                !matches!(c, b'\n' | b'\r')
+            } else {
+                c == b'%'
+            };
+            !comment && !is_space(c)
+        })
+        .unwrap_or(data.len())
+}
+
+/// Where the data starts when there is a `stream` keyword at `at`.
+fn stream_start(bytes: &[u8], at: usize) -> Option<usize> {
+    let rest = bytes.get(at..)?.strip_prefix(b"stream")?;
+    // Not `endstream`, nor a part of another word.
+    let before = *bytes.get(at.checked_sub(1)?)?;
+    if before != b'>' && !is_space(before) {
+        return None;
+    }
+    let blanks = rest
+        .iter()
+        .take_while(|c| matches!(c, b' ' | b'\t'))
+        .count();
+    let eol = match rest.get(blanks..)? {
+        [b'\r', b'\n', ..] => 2,
+        [b'\n' | b'\r', ..] => 1,
+        _ => return None,
+    };
+    Some(at + 6 + blanks + eol)
+}
+
+fn ends_stream(after: &[u8]) -> bool {
+    let gap = after.iter().take_while(|&&c| is_space(c)).count();
+    after
+        .get(gap..)
+        .is_some_and(|r| r.starts_with(b"endstream"))
 }
 
 /// The pass over the objects hayro found, with decrypted data and resolved filters.
@@ -437,12 +575,7 @@ pub fn check_objects(pdf: &Pdf) -> Result<(), PdfError> {
     for obj in pdf.objects() {
         let Object::Stream(s) = obj else { continue };
         let dict = s.dict();
-        if dict.get::<Name<'_>>(SUBTYPE).as_deref() == Some(IMAGE) {
-            check_image(
-                dict.get::<u32>(WIDTH).map(u64::from),
-                dict.get::<u32>(HEIGHT).map(u64::from),
-            )?;
-        }
+        check_image_dict(dict)?;
         let stages: Vec<Stage> = s
             .filters()
             .into_iter()
@@ -463,63 +596,40 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
         .map(|i| i + from)
 }
 
-fn rfind(hay: &[u8], needle: &[u8], not_before: usize) -> Option<usize> {
-    hay.get(not_before..)?
-        .windows(needle.len())
-        .rposition(|w| w == needle)
-        .map(|i| i + not_before)
-}
-
-fn contains(hay: &[u8], needle: &[u8]) -> bool {
-    find(hay, needle, 0).is_some()
-}
-
-/// The integer after `key` (a direct value; a reference is read as its object number,
-/// which only makes the check stricter).
-fn int_after(dict: &[u8], key: &[u8]) -> Option<u64> {
-    let at = find(dict, key, 0)? + key.len();
-    let rest = dict.get(at..)?;
-    // `/Width` must not be the start of a longer name.
-    if rest.first().is_some_and(u8::is_ascii_alphanumeric) {
-        return None;
+/// The filter chains a raw dictionary may give its stream: one for each of `/Filter` and `/F`
+/// (hayro reads both), and all the [`guesses`] when a filter is given by reference, which
+/// cannot be followed yet.
+fn raw_filters(dict: &Dict<'_>) -> Vec<Vec<Stage>> {
+    let mut chains = Vec::new();
+    for key in [FILTER, F] {
+        let items = match dict.get_raw::<Object<'_>>(key) {
+            Some(MaybeRef::NotRef(Object::Array(a))) => Array::raw_iter(&a).collect(),
+            Some(item) => vec![item],
+            None => continue,
+        };
+        if items.iter().any(|i| i.as_obj_ref().is_some()) {
+            chains.extend(guesses());
+            continue;
+        }
+        chains.push(
+            items
+                .into_iter()
+                .filter_map(|i| match i {
+                    MaybeRef::NotRef(Object::Name(n)) => Stage::from_name(&n),
+                    _ => None,
+                })
+                .collect(),
+        );
     }
-    let digits: Vec<u8> = rest
-        .iter()
-        .copied()
-        .skip_while(u8::is_ascii_whitespace)
-        .take_while(u8::is_ascii_digit)
-        .take(19)
-        .collect();
-    std::str::from_utf8(&digits).ok()?.parse().ok()
+    chains
 }
 
-/// The `/Filter` names of a raw dictionary; a filter given by reference reads as Flate
-/// when the data looks like zlib, which `check_objects` then measures properly.
-fn raw_filters(dict: &[u8]) -> Vec<Stage> {
-    let Some(at) = find(dict, b"/Filter", 0) else {
-        return Vec::new();
-    };
-    let rest = dict.get(at + 7..).unwrap_or_default().trim_ascii_start();
-    let names: &[u8] = match rest.first() {
-        Some(b'[') => {
-            let close = rest.iter().position(|&c| c == b']').unwrap_or(rest.len());
-            rest.get(1..close).unwrap_or_default()
-        }
-        Some(b'/') => {
-            let len = rest
-                .iter()
-                .skip(1)
-                .position(|c| c.is_ascii_whitespace() || b"/<>[]()%".contains(c))
-                .map_or(rest.len(), |n| n + 1);
-            rest.get(..len).unwrap_or_default()
-        }
-        _ => return vec![Stage::Flate],
-    };
-    names
-        .split(|&c| c == b'/' || c.is_ascii_whitespace())
-        .filter(|n| !n.is_empty())
-        .map(Stage::from_name)
-        .collect()
+/// The chains to try on a stream whose filters cannot be read. Data that is not in such a
+/// format decodes to little or nothing.
+fn guesses() -> impl Iterator<Item = Vec<Stage>> {
+    [Stage::Flate, Stage::Lzw, Stage::RunLength]
+        .into_iter()
+        .flat_map(|s| [vec![s], vec![Stage::Hex, s], vec![Stage::A85, s]])
 }
 
 #[cfg(test)]
@@ -554,24 +664,105 @@ mod tests {
     #[test]
     fn filters_of_a_raw_dictionary() {
         use Stage::*;
-        assert_eq!(
-            raw_filters(b"<< /Length 5 /Filter /FlateDecode >>"),
-            [Flate]
-        );
-        assert_eq!(raw_filters(b"<</Filter/Fl/Length 5>>"), [Flate]);
-        assert_eq!(
-            raw_filters(b"<< /Filter [/ASCII85Decode /LZWDecode] >>"),
-            [A85, Lzw]
-        );
-        assert_eq!(raw_filters(b"<< /Filter [/AHx/RL] >>"), [Hex, RunLength]);
-        assert_eq!(raw_filters(b"<< /Filter /DCTDecode >>"), [Other]);
-        assert_eq!(raw_filters(b"<< /Filter 7 0 R >>"), [Flate]);
-        assert!(raw_filters(b"<< /Length 5 >>").is_empty());
-        assert_eq!(
-            int_after(b"<< /Width 640 /Height 480 >>", b"/Width"),
-            Some(640)
-        );
-        assert_eq!(int_after(b"<< /Widths [1 2] >>", b"/Width"), None);
+        let chains = |d: &[u8]| raw_filters(&Dict::from_bytes(d).expect("a dictionary"));
+        for (dict, want) in [
+            (&b"<< /Length 5 /Filter /FlateDecode >>"[..], vec![Flate]),
+            (b"<</Filter/Fl/Length 5>>", vec![Flate]),
+            (b"<</F/Fl>>", vec![Flate]),
+            (b"<< /Filter [/ASCII85Decode /LZWDecode] >>", vec![A85, Lzw]),
+            (b"<< /Filter [/AHx/RL] >>", vec![Hex, RunLength]),
+            (b"<< /Filter /DCTDecode >>", vec![Other]),
+            // Escapes, comments, strings, and names hayro passes over.
+            (b"<< /Fi#6cter /Fl#61teDecode >>", vec![Flate]),
+            (b"<< /Filter %/DCTDecode\n/Fl >>", vec![Flate]),
+            (b"<< /A (/Filter /DCTDecode) /Filter /Fl >>", vec![Flate]),
+            (b"<< /Filter [/Crypt /Nope /Fl] >>", vec![Flate]),
+        ] {
+            assert_eq!(chains(dict), [want], "{}", String::from_utf8_lossy(dict));
+        }
+        for by_ref in [&b"<< /Filter 7 0 R >>"[..], b"<< /Filter [7 0 R] >>"] {
+            assert!(chains(by_ref).contains(&vec![Flate]));
+        }
+        assert!(chains(b"<< /Length 5 >>").is_empty());
+    }
+
+    /// Raw bytes with one stream of `dict` (from its `<<` to before `stream`) and `data`.
+    fn raw(dict: &str, data: &[u8]) -> Vec<u8> {
+        let mut v = format!("%PDF-1.5\n1 0 obj\n{dict}stream\n").into_bytes();
+        v.extend(data);
+        v.extend(b"\nendstream\nendobj\n");
+        v
+    }
+
+    fn bomb() -> Vec<u8> {
+        let zeros = vec![0; (MAX_STREAM_DECODED + 1024) as usize];
+        miniz_oxide::deflate::compress_to_vec_zlib(&zeros, 6)
+    }
+
+    #[test]
+    fn the_raw_scan_finds_disguised_bombs() {
+        let bomb = bomb();
+        let pad = " ".repeat(MAX_DICT);
+        for dict in [
+            "<< /Filter /FlateDecode >>\n".to_owned(),
+            "<< /Filter /Fl#61teDecode >>\n".to_owned(),
+            "<< /#46ilter [/#46l] >>\n".to_owned(),
+            "<< /F /Fl >>\n".to_owned(),
+            "<< /Filter [/Nope /Fl] >>\n".to_owned(),
+            "<< /T (/Filter /DCTDecode) /Filter /Fl >>\n".to_owned(),
+            "<< %/Filter /DCTDecode\n/Filter /Fl >>\n".to_owned(),
+            "<< /Filter %\n/Fl >> % a comment\n".to_owned(),
+            // Strings that look like the start of an object or like a whole stream.
+            "<< /Filter /Fl /T (1 0 obj <<) >>\n".to_owned(),
+            "<< /Filter /Fl /T (<<>>stream\n) >>\n".to_owned(),
+            // Longer than the scan reads, without and with a decoy.
+            format!("<< /Filter /Fl {pad} >>\n"),
+            format!("<< /Filter /Fl {pad} /T (<<) >>\n"),
+        ] {
+            let name = dict.replace(&pad, "[pad]");
+            assert!(
+                matches!(check_bytes(&raw(&dict, &bomb)), Err(PdfError::TooLarge(_))),
+                "{name}"
+            );
+        }
+        // Blanks after the keyword.
+        let mut blanks = b"1 0 obj << /Filter /Fl >> stream \t\r\n".to_vec();
+        blanks.extend(&bomb);
+        assert!(matches!(check_bytes(&blanks), Err(PdfError::TooLarge(_))));
+    }
+
+    #[test]
+    fn the_raw_scan_reads_past_an_endstream_inside_the_length() {
+        // A stored block that holds the keyword, then the bomb.
+        let word = b"\nendstream\n";
+        let n = word.len() as u16;
+        let mut data = vec![0];
+        data.extend(n.to_le_bytes());
+        data.extend((!n).to_le_bytes());
+        data.extend(word);
+        data.extend(bomb().get(2..).unwrap_or_default());
+        let dict = format!("<< /Filter /Fl /Length {} >>\n", data.len());
+        assert!(matches!(
+            check_bytes(&raw(&dict, &data)),
+            Err(PdfError::TooLarge(_))
+        ));
+    }
+
+    #[test]
+    fn the_raw_scan_passes_ordinary_data() {
+        let noise: Vec<u8> = (0..1u32 << 20)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect();
+        for dict in [
+            "<< /Length 7 0 R >>\n",
+            "<< /Filter /DCTDecode >>\n",
+            "<< /Filter 7 0 R >>\n",
+            "",
+        ] {
+            assert_eq!(check_bytes(&raw(dict, &noise)), Ok(()), "{dict}");
+        }
+        // An uncompressed picture of the gray `<`.
+        assert_eq!(check_bytes(&raw("<< >>\n", &vec![b'<'; 4 << 20])), Ok(()));
     }
 
     #[test]

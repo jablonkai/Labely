@@ -84,7 +84,10 @@ Facts about `hayro`, measured in this repo:
   may declare at most 50 million px (A4 at 600 dpi is 35 million). A scan of the raw bytes
   runs before hayro parses the file (it decodes cross-reference and object streams while
   loading); a pass over hayro's objects then sees encrypted streams and filters given by
-  reference. Over a limit the file is refused as too large.
+  reference. The scan reads the dictionary before each `stream` with hayro's own parser, so
+  escaped names, comments and strings mean the same to both. Where it cannot know the filters
+  (a dictionary over 64 KiB, a reference) it tries Flate, LZW and run-length, also behind the
+  text encodings, and keeps the largest result. Over a limit the file is refused as too large.
 - **Panics.** The rasteriser runs inside `catch_unwind`, so a panic in it becomes
   `bad_params` (and the session's own guard would turn one into `internal`). No Cargo profile
   of the workspace sets `panic = "abort"` (`dev`, `release`, `dist`; cargo-ndk and
