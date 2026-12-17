@@ -19,6 +19,7 @@ pub mod pdf;
 pub mod policy;
 pub mod qr;
 pub mod raster;
+mod read;
 pub mod registry;
 pub mod schema;
 pub mod services;

@@ -1,12 +1,11 @@
 //! Data sources, column binding and serial numbers: `data.*` (ADR-0014).
 
 use std::collections::BTreeMap;
-use std::io::Read;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::binding_values;
+use super::{binding_values, read_file};
 use crate::command::{Command, CommandError, CommandMeta, Ctx, element_mut};
 use crate::document::{
     DataSource, Document, ElementId, ElementKind, SerialKind, SerialRestart, SerialSpec,
@@ -18,7 +17,7 @@ pub const MAX_ROWS: usize = 10_000;
 /// Most columns a data source may hold; extra columns are dropped with a warning.
 pub const MAX_COLUMNS: usize = 256;
 /// Largest data file read.
-const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_FILE_BYTES: usize = 32 * 1024 * 1024;
 /// Most non-blank raw rows a reader keeps: a header row, [`MAX_ROWS`] records and one more,
 /// so that [`build_source`] sees the overflow and rejects it.
 const MAX_RAW_ROWS: usize = MAX_ROWS + 2;
@@ -141,32 +140,6 @@ pub fn build_source(
         },
         warnings,
     ))
-}
-
-fn read_file(ctx: &Ctx<'_>, path: &str) -> Result<Vec<u8>, CommandError> {
-    let p = ctx.check_path("path", path, false)?;
-    let file = std::fs::File::open(&p).map_err(|e| {
-        let err = if e.kind() == std::io::ErrorKind::NotFound {
-            CommandError::not_found(format!("cannot read {path}: {e}"))
-        } else {
-            CommandError::bad_params(format!("cannot read {path}: {e}"))
-        };
-        err.with_param("path")
-    })?;
-    let mut bytes = Vec::new();
-    file.take(MAX_FILE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| {
-            CommandError::bad_params(format!("cannot read {path}: {e}")).with_param("path")
-        })?;
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(CommandError::bad_params(format!(
-            "{path} is larger than {} MiB",
-            MAX_FILE_BYTES / 1024 / 1024
-        ))
-        .with_param("path"));
-    }
-    Ok(bytes)
 }
 
 fn file_name(path: &str) -> Option<String> {
@@ -298,7 +271,7 @@ impl Command for AttachCsv {
         };
         let (text, origin) = match (&p.path, p.text) {
             (Some(path), None) => {
-                let bytes = read_file(ctx, path)?;
+                let bytes = read_file(ctx, "path", path, MAX_FILE_BYTES)?;
                 let text = String::from_utf8(bytes).map_err(|_| {
                     CommandError::bad_params(format!("{path} is not UTF-8 text"))
                         .with_param("path")
@@ -353,7 +326,7 @@ impl Command for AttachXlsx {
     }
 
     fn run(ctx: &mut Ctx<'_>, p: AttachXlsxParams) -> Result<DataSummary, CommandError> {
-        let bytes = read_file(ctx, &p.path)?;
+        let bytes = read_file(ctx, "path", &p.path, MAX_FILE_BYTES)?;
         let (raw, sheet, sheets) = read_workbook(&bytes, p.sheet.as_deref(), MAX_RAW_ROWS)?;
         let (source, warnings) = build_source(raw, p.header.unwrap_or(true), file_name(&p.path))?;
         let mut out = attach(ctx, p.doc_id.as_deref(), source, warnings)?;
@@ -400,11 +373,11 @@ impl Command for AttachVcard {
     fn run(ctx: &mut Ctx<'_>, p: AttachVcardParams) -> Result<DataSummary, CommandError> {
         let (text, origin, param) = match (&p.path, p.text) {
             (Some(path), None) => {
-                let bytes = read_file(ctx, path)?;
+                let bytes = read_file(ctx, "path", path, MAX_FILE_BYTES)?;
                 (crate::vcard::decode(&bytes), file_name(path), "path")
             }
             (None, Some(text)) => {
-                if text.len() as u64 > MAX_FILE_BYTES {
+                if text.len() > MAX_FILE_BYTES {
                     return Err(CommandError::bad_params(format!(
                         "the text is larger than {} MiB",
                         MAX_FILE_BYTES / 1024 / 1024

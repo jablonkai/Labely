@@ -27,10 +27,46 @@ use std::sync::Arc;
 
 use crate::command::{CommandError, Ctx};
 use crate::document::Document;
+use crate::read::{Base64Error, ReadError};
 use crate::services::{ModelInfo, RenderOptions};
 
 /// Resolution used when no model is known.
 pub const DEFAULT_DPI: u32 = 203;
+
+const MIB: usize = 1024 * 1024;
+
+/// Read a file of at most `max` bytes (whole MiB) below the session's file roots; `param`
+/// names it in errors.
+pub(crate) fn read_file(
+    ctx: &Ctx<'_>,
+    param: &str,
+    path: &str,
+    max: usize,
+) -> Result<Vec<u8>, CommandError> {
+    crate::read::read_bounded(&ctx.check_path(param, path, false)?, max).map_err(|e| {
+        match e {
+            ReadError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                CommandError::not_found(format!("cannot read {path}: {e}"))
+            }
+            ReadError::Io(e) => CommandError::bad_params(format!("cannot read {path}: {e}")),
+            ReadError::TooLarge => {
+                CommandError::bad_params(format!("{path} is larger than {} MiB", max / MIB))
+            }
+        }
+        .with_param(param)
+    })
+}
+
+/// Decode the standard base64 in `param`, at most `max` bytes (whole MiB).
+pub(crate) fn decode_base64(param: &str, data: &str, max: usize) -> Result<Vec<u8>, CommandError> {
+    crate::read::decode_base64(data, max).map_err(|e| {
+        CommandError::bad_params(match e {
+            Base64Error::Invalid(e) => format!("`{param}` is not valid base64: {e}"),
+            Base64Error::TooLarge => format!("`{param}` is larger than {} MiB", max / MIB),
+        })
+        .with_param(param)
+    })
+}
 
 /// Registry entry for the document's `label.printer_model`.
 pub(crate) fn doc_model(ctx: &Ctx<'_>, doc: &Document) -> Option<ModelInfo> {
