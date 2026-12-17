@@ -122,6 +122,16 @@ public final class AppState {
         didSet { defaults.set(allowAgentPrint, forKey: "allow_agent_print") }
     }
 
+    /// Addresses the last assistant scan found (`listPrinters`). An assistant may connect to
+    /// these and to the printers the app knows, to no other address (#246).
+    @ObservationIgnored var agentFound: Set<String> = []
+
+    /// Whether an assistant may name `address` as its printer.
+    func agentMayUse(_ address: String) -> Bool {
+        address == printer?.address || known.contains { $0.address == address } || agentFound.contains(address)
+            || (debug && address == Self.simAddress)
+    }
+
     /// Units, grid, snapping and the paper behaviour, kept across launches.
     public var prefs = Prefs() {
         didSet {
@@ -505,21 +515,33 @@ public final class AppState {
     }
 
     /// Connect to `address` unless it is already the connected printer, and make it the app's
-    /// printer. Throws `CommandFailure`; used by the UI and by App Intents.
-    public func connectNow(_ address: String, name: String = "") async throws -> Device {
+    /// printer. Throws `CommandFailure`; used by the UI and by App Intents, which pass
+    /// `remember` false: the saved printers are the user's list (#246).
+    public func connectNow(_ address: String, name: String = "", remember: Bool = true) async throws -> Device {
         if let p = printer {
-            if p.address == address { return p }
+            if p.address == address {
+                // An assistant may have connected it without saving it.
+                if remember, !known.contains(where: { $0.address == address }) {
+                    rememberPrinter(address, name: name.isEmpty ? p.name : name)
+                }
+                return p
+            }
             await disconnectQuietly(p.address)
         }
         guard let dev = Device.from(try await engine.call("device.connect", ["address": JSON(address)])) else {
             throw CommandFailure(code: "internal", message: "device.connect returned no device", hint: nil)
         }
         printer = dev
-        let entry = KnownPrinter(address: address, name: name.isEmpty ? dev.name : name)
-        known = Array(([entry] + known.filter { $0.address != address }).prefix(Self.maxKnown))
-        save(known, "known")
+        if remember { rememberPrinter(address, name: name.isEmpty ? dev.name : name) }
         await refreshStatus()
         return dev
+    }
+
+    /// Put the printer first in the saved list.
+    private func rememberPrinter(_ address: String, name: String) {
+        let entry = KnownPrinter(address: address, name: name)
+        known = Array(([entry] + known.filter { $0.address != address }).prefix(Self.maxKnown))
+        save(known, "known")
     }
 
     @discardableResult
