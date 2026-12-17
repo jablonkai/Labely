@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use egui::{Context, Ui};
@@ -13,13 +14,13 @@ use labely_i18n::{Arg, I18n, Lang};
 use serde_json::{Value, json};
 
 use crate::agent_folders::AgentFolders;
-use crate::mcp_host::{McpCall, McpHost};
+use crate::mcp_host::{AgentDone, McpCall, McpHost};
 use crate::prefs::{PREFS_FILE, Prefs, Units};
 use crate::recovery::{RECOVERY_DIR, Recovery};
 use crate::{canvas, dialogs, menu, panels};
 
-/// Longest `job.wait` an agent gets in the studio, milliseconds.
-pub const AGENT_WAIT_MS: u64 = 2_000;
+/// How often the window is repainted while a detached agent command runs.
+const AGENT_POLL: Duration = Duration::from_millis(100);
 
 /// The native Quit menu item was picked; the next frame starts the quit.
 static QUIT_ASKED: AtomicBool = AtomicBool::new(false);
@@ -484,7 +485,12 @@ pub struct LabelyApp {
     pub(crate) thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     /// Page preview of the PDF import dialog.
     pub(crate) pdf_preview: Option<crate::pdf_import::Preview>,
+    /// Frame number of the last thumbnail render and the time that frame spent on them.
+    pub(crate) thumb_work: (u64, Duration),
     pending: VecDeque<McpCall>,
+    /// Detached agent commands in flight, and the channel that reports their end.
+    agent_running: usize,
+    agent_done: (Sender<AgentDone>, Receiver<AgentDone>),
     /// Printer I/O running off the UI thread.
     pub devices: crate::devices::DeviceWork,
     pub agent_folders: AgentFolders,
@@ -555,7 +561,10 @@ impl LabelyApp {
             mcp: None,
             thumbs: Default::default(),
             pdf_preview: None,
+            thumb_work: Default::default(),
             pending: VecDeque::new(),
+            agent_running: 0,
+            agent_done: channel(),
             devices: Default::default(),
             agent_folders,
             agent_print: Arc::new(AtomicBool::new(false)),
@@ -645,7 +654,11 @@ impl LabelyApp {
 
     /// Run a command as the user. The single mutation path of the studio.
     pub fn run(&mut self, id: &str, params: Value) -> Envelope {
+        let library = crate::templates::writes_library(id, &params);
         let env = self.session.execute(id, params);
+        if library {
+            crate::templates::library_changed(self);
+        }
         if env.ok
             && matches!(id, "doc.open" | "doc.save")
             && let Some(path) = self
@@ -937,30 +950,33 @@ impl LabelyApp {
         env
     }
 
-    /// Run a command for an agent: restricted file roots, printing only when allowed.
-    pub fn run_as_agent(&mut self, id: &str, mut params: Value) -> Envelope {
-        // Agent calls run on the UI thread: a long job.wait would freeze the window, so it
-        // waits at most AGENT_WAIT_MS per call and the agent polls.
-        if id == "job.wait"
-            && let Some(p) = params.as_object_mut()
-        {
-            let t = p
-                .get("timeout_ms")
-                .and_then(Value::as_u64)
-                .unwrap_or(AGENT_WAIT_MS);
-            p.insert("timeout_ms".into(), json!(t.min(AGENT_WAIT_MS)));
-        }
-        let user = self.session.policy().clone();
+    /// What an agent may do: the allowed folders, printing only when allowed.
+    fn agent_policy(&self) -> Policy {
         let mut agent = self.agent_folders.policy();
         agent.allow_print = self.ui.allow_agent_print;
-        self.session.set_policy(agent);
-        let env = self.session.execute(id, params);
-        self.session.set_policy(user);
-        let mark = if env.ok { "✔" } else { "✖" };
+        agent
+    }
+
+    fn log_agent(&mut self, id: &str, ok: bool) {
+        let mark = if ok { "✔" } else { "✖" };
         self.ui.agent_log.push_back(format!("{mark} {id}"));
         while self.ui.agent_log.len() > 50 {
             self.ui.agent_log.pop_front();
         }
+    }
+
+    /// Run a command for an agent on this thread, under [`Self::agent_policy`].
+    pub fn run_as_agent(&mut self, id: &str, params: Value) -> Envelope {
+        let library = crate::templates::writes_library(id, &params);
+        let agent = self.agent_policy();
+        let user = self.session.policy().clone();
+        self.session.set_policy(agent);
+        let env = self.session.execute(id, params);
+        self.session.set_policy(user);
+        if library {
+            crate::templates::library_changed(self);
+        }
+        self.log_agent(id, env.ok);
         if id.starts_with("doc.") && env.ok {
             self.ui.fit_pending = true;
         }
@@ -1039,10 +1055,20 @@ impl LabelyApp {
         created
     }
 
-    /// Answer agent calls, unless a gesture or dialog is in progress (then they wait).
+    /// Answer agent calls, unless a gesture or dialog is in progress (then they wait). A
+    /// command that waits for a printer or the print queue only starts here and runs off the
+    /// UI thread, as `labely_core::execute_shared` does it headless.
     fn serve_agents(&mut self, ctx: &Context) {
         self.agent_print
             .store(self.ui.allow_agent_print, Ordering::Relaxed);
+        while let Ok(done) = self.agent_done.1.try_recv() {
+            self.agent_running = self.agent_running.saturating_sub(1);
+            self.log_agent(&done.id, done.ok);
+        }
+        if self.agent_running > 0 {
+            // The user watches what it does, such as a job that joins the print queue.
+            ctx.request_repaint_after(AGENT_POLL);
+        }
         let Some(host) = &self.mcp else { return };
         while let Ok(call) = host.inbox.try_recv() {
             self.pending.push_back(call);
@@ -1055,12 +1081,24 @@ impl LabelyApp {
             return;
         }
         while let Some(call) = self.pending.pop_front() {
-            let env = if call.expired() {
+            if call.expired() {
                 continue;
+            }
+            let detached = self
+                .session
+                .registry()
+                .get(&call.id)
+                .is_some_and(|e| e.meta.detached);
+            if detached {
+                let mut session = self.session.detached();
+                session.set_policy(self.agent_policy());
+                self.agent_running += 1;
+                call.run_detached(session, self.agent_done.0.clone(), ctx);
+                ctx.request_repaint_after(AGENT_POLL);
             } else {
-                self.run_as_agent(&call.id, call.params.clone())
-            };
-            call.reply(env);
+                let env = self.run_as_agent(&call.id, call.params.clone());
+                call.reply(env);
+            }
         }
     }
 

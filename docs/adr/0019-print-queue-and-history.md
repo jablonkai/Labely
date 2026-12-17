@@ -28,8 +28,7 @@ Multi-device printing (several printers at once) stays "later" in the matrix.
 - **Waiting.** `print.submit` waits for its job by default, so scripts, the CLI and existing
   agents see the same result as before (plus `job_id` and `state`). `wait: false` returns at
   once. A waited print on a paused queue fails with `bad_params` instead of hanging.
-  `job.wait {id, timeout_ms}` blocks up to 10 minutes; in the studio agent calls run on the UI
-  thread, so it waits at most 2 s per call there. Headless MCP and the phone engine share
+  `job.wait {id, timeout_ms}` blocks up to 10 minutes. Headless MCP and the phone engine share
   one session behind a lock; `labely_core::execute_shared` runs `print.submit`, `job.wait`,
   `device.scan` and `device.connect` on a detached copy of the session with the lock
   released, so `job.cancel`, edits and renders are served meanwhile (issue #91). A print
@@ -37,7 +36,9 @@ Multi-device printing (several printers at once) stays "later" in the matrix.
   `CommandMeta::detached`; `execute_shared` reads the flag. Update (#255): so do
   `device.disconnect`, `.status`, `.calibrate`, `.settings` and `.set_settings` and
   `paper.detect`, which wait for the printer too. The hub makes such commands on one
-  printer take turns; only a running print makes them fail as busy.
+  printer take turns; only a running print makes them fail as busy. Update (#261): the studio
+  runs an agent's detached commands the same way, off its UI thread, so `job.wait` is no
+  longer cut to 2 s there.
 - **Pause and cancel.** Pausing applies to the queue: the running job finishes and no new
   job starts. Printers cannot pause mid-job reliably, so there is no per-job pause.
   `DeviceHub::print` and `Driver::print` take a `JobControl` (cancel flag in, progress out).

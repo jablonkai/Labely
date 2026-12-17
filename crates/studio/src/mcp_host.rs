@@ -1,6 +1,8 @@
 //! The studio's MCP server: Streamable HTTP on loopback; calls reach the UI thread over a
-//! channel with a deadline (ADR-0005). `POST /print` jobs that bring their template run in
-//! a session of their own, off the UI thread (ADR-0051).
+//! channel with a deadline (ADR-0005). A command that waits for a printer or the print queue
+//! (`CommandMeta::detached`) comes back with a detached session and runs on the thread of
+//! the call, without a deadline. `POST /print` jobs that bring their template run in a
+//! session of their own, off the UI thread (ADR-0051).
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,7 +18,8 @@ use serde_json::Value;
 
 use crate::agent_folders::AgentFolders;
 
-/// How long an agent call may wait for the UI thread.
+/// How long an agent call may wait for the UI thread. A detached command waits only for its
+/// start, so a print may take longer.
 pub const DEADLINE: Duration = Duration::from_secs(30);
 
 /// One agent command waiting for the UI thread.
@@ -25,7 +28,52 @@ pub struct McpCall {
     pub id: String,
     pub params: Value,
     deadline: Instant,
-    reply: SyncSender<Envelope>,
+    reply: SyncSender<Answer>,
+}
+
+/// What the UI thread answers to a call.
+enum Answer {
+    Done(Box<Envelope>),
+    /// Run the command on the calling thread.
+    Run(Box<DetachedCall>),
+}
+
+/// A detached agent command, checked against the policy its session carries.
+struct DetachedCall {
+    session: Session,
+    params: Value,
+    report: Report,
+}
+
+impl DetachedCall {
+    fn run(mut self) -> Envelope {
+        let env = self.session.execute(&self.report.done.id, self.params);
+        self.report.done.ok = env.ok;
+        env
+    }
+}
+
+/// A detached agent command that ended, for the agent log.
+#[derive(Debug, Clone)]
+pub struct AgentDone {
+    pub id: String,
+    pub ok: bool,
+}
+
+/// Tells the UI thread that a detached command ended, also when it panicked or its caller
+/// had given up before it started.
+struct Report {
+    done: AgentDone,
+    tx: Sender<AgentDone>,
+    ctx: egui::Context,
+}
+
+impl Drop for Report {
+    fn drop(&mut self) {
+        // The app may be gone already.
+        let _ = self.tx.send(self.done.clone());
+        self.ctx.request_repaint();
+    }
 }
 
 impl McpCall {
@@ -35,7 +83,25 @@ impl McpCall {
 
     pub fn reply(self, env: Envelope) {
         // The caller may have timed out already.
-        let _ = self.reply.send(env);
+        let _ = self.reply.send(Answer::Done(Box::new(env)));
+    }
+
+    /// Let the calling thread run the command on `session`, a detached copy under the agent
+    /// policy; `done` hears how it ended.
+    pub fn run_detached(self, session: Session, done: Sender<AgentDone>, ctx: &egui::Context) {
+        let report = Report {
+            done: AgentDone {
+                id: self.id,
+                ok: false,
+            },
+            tx: done,
+            ctx: ctx.clone(),
+        };
+        let _ = self.reply.send(Answer::Run(Box::new(DetachedCall {
+            session,
+            params: self.params,
+            report,
+        })));
     }
 }
 
@@ -55,6 +121,8 @@ struct StudioExecutor {
     tx: std::sync::Mutex<Sender<McpCall>>,
     ctx: egui::Context,
     jobs: Mutex<PrintJobs>,
+    /// [`DEADLINE`], shorter in tests.
+    deadline: Duration,
 }
 
 impl Executor for StudioExecutor {
@@ -63,7 +131,7 @@ impl Executor for StudioExecutor {
         let call = McpCall {
             id: id.to_owned(),
             params,
-            deadline: Instant::now() + DEADLINE,
+            deadline: Instant::now() + self.deadline,
             reply,
         };
         let sent = self
@@ -75,15 +143,17 @@ impl Executor for StudioExecutor {
             return Envelope::failure(CommandError::internal("the studio is shutting down"));
         }
         self.ctx.request_repaint();
-        rx.recv_timeout(DEADLINE).unwrap_or_else(|_| {
-            Envelope::failure(
+        match rx.recv_timeout(self.deadline) {
+            Ok(Answer::Done(env)) => *env,
+            Ok(Answer::Run(call)) => call.run(),
+            Err(_) => Envelope::failure(
                 CommandError::new(
                     labely_core::ErrorCode::Cancelled,
                     "the studio did not answer in time",
                 )
                 .with_hint("the user may be dragging or in a dialog; retry shortly"),
-            )
-        })
+            ),
+        }
     }
 
     fn job_session(&self) -> Option<Session> {
@@ -128,6 +198,7 @@ impl McpHost {
             tx: std::sync::Mutex::new(tx),
             ctx,
             jobs: Mutex::new(jobs),
+            deadline: DEADLINE,
         };
         let token = connection::new_token().map_err(|e| e.to_string())?;
         let server = LabelyMcp::new(std::sync::Arc::new(exec));
@@ -162,10 +233,60 @@ impl Drop for McpHost {
     fn drop(&mut self) {
         self.server.shutdown();
         connection::remove_own(&self.conn_path);
-        // Dropping the runtime would wait for calls still running, such as a `POST /print`
-        // that waits for its job, and freeze the window that is closing.
+        // Dropping a runtime waits for its blocking calls, and an agent may be waiting for a
+        // long print.
         if let Some(rt) = self.rt.take() {
             rt.shutdown_background();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::panic)]
+
+    use labely_core::Policy;
+    use serde_json::json;
+
+    use super::*;
+    use crate::app::StudioOptions;
+    use crate::prefs::Prefs;
+
+    /// Issue #261: the deadline covers the wait for the UI thread, not the print.
+    #[test]
+    fn a_print_longer_than_the_deadline_is_answered() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = Session::new(labely_printers::desktop_services());
+        let address = format!("fake:{}?delay_ms=1500", dir.path().join("out").display());
+        for (id, params) in [
+            ("doc.new", json!({"width_mm": 20, "height_mm": 10})),
+            ("device.connect", json!({"address": address})),
+        ] {
+            let env = session.execute(id, params);
+            assert!(env.ok, "{id}: {:?}", env.error);
+        }
+        let (tx, inbox) = channel();
+        let exec = StudioExecutor {
+            tx: Mutex::new(tx),
+            ctx: egui::Context::default(),
+            jobs: Mutex::new(PrintJobs {
+                seed: session.sibling(Policy::default()),
+                folders: AgentFolders::new(&StudioOptions::default(), &Prefs::default()),
+                allow_print: Arc::default(),
+            }),
+            deadline: Duration::from_millis(1000),
+        };
+        let agent =
+            std::thread::spawn(move || exec.execute("print.submit", json!({"address": address})));
+        let (done, ended) = channel();
+        inbox
+            .recv()
+            .unwrap()
+            .run_detached(session.detached(), done, &egui::Context::default());
+        let env = agent.join().unwrap();
+        assert!(env.ok, "{:?}", env.error);
+        assert_eq!(env.result.unwrap()["state"], "done");
+        let end = ended.recv().unwrap();
+        assert_eq!((end.id.as_str(), end.ok), ("print.submit", true));
     }
 }

@@ -2981,6 +2981,8 @@ struct GatedHub {
     inner: labely_printers::Hub,
     open: std::sync::Mutex<bool>,
     changed: std::sync::Condvar,
+    /// Calls that reached the gate.
+    calls: std::sync::atomic::AtomicUsize,
     found: Vec<labely_core::services::DeviceInfo>,
 }
 
@@ -3002,6 +3004,7 @@ impl GatedHub {
             inner: labely_printers::Hub::new(),
             open: std::sync::Mutex::new(false),
             changed: std::sync::Condvar::new(),
+            calls: std::sync::atomic::AtomicUsize::new(0),
             found,
         })
     }
@@ -3011,7 +3014,28 @@ impl GatedHub {
         self.changed.notify_all();
     }
 
+    /// Open the gate after a while whatever happens, so a frozen window fails its test
+    /// instead of hanging it.
+    fn open_later(self: &std::sync::Arc<Self>) {
+        let hub = std::sync::Arc::downgrade(self);
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            if let Some(hub) = hub.upgrade() {
+                hub.set_open(true);
+            }
+        });
+    }
+
+    fn is_open(&self) -> bool {
+        *self.open.lock().unwrap()
+    }
+
+    fn called(&self) -> bool {
+        self.calls.load(std::sync::atomic::Ordering::SeqCst) > 0
+    }
+
     fn pass(&self) {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut open = self.open.lock().unwrap();
         while !*open {
             open = self.changed.wait(open).unwrap();
@@ -3081,6 +3105,109 @@ fn frames_until_idle(h: &mut Harness<'static, LabelyApp>) {
         std::thread::sleep(std::time::Duration::from_millis(5));
         h.step();
     }
+}
+
+/// A window on `hub` that serves agents, and its connection details.
+fn agent_harness(
+    hub: &std::sync::Arc<GatedHub>,
+    dir: &std::path::Path,
+) -> (
+    Harness<'static, LabelyApp>,
+    labely_mcp::connection::ConnectionInfo,
+) {
+    let conn = dir.join("mcp-connection.json");
+    let mut h = harness(hub.app(StudioOptions {
+        mcp_port: 0,
+        agent_roots: vec![dir.to_path_buf()],
+        connection_file: Some(conn.clone()),
+        ..options()
+    }));
+    let ctx = h.ctx.clone();
+    h.state_mut().start_mcp(&ctx);
+    let info = labely_mcp::connection::read(&conn).unwrap().unwrap();
+    (h, info)
+}
+
+/// An agent on a thread of its own that makes one `command_run` call.
+fn agent_call(
+    info: &labely_mcp::connection::ConnectionInfo,
+    id: &str,
+    params: serde_json::Value,
+) -> std::thread::JoinHandle<Option<serde_json::Value>> {
+    use rmcp::ServiceExt;
+    use rmcp::model::CallToolRequestParams;
+    use rmcp::transport::StreamableHttpClientTransport;
+    use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+    let config = StreamableHttpClientTransportConfig::with_uri(info.url.clone())
+        .auth_header(info.token.clone());
+    let args = json!({"id": id, "params": params});
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async move {
+            let t = StreamableHttpClientTransport::from_config(config);
+            let client = ().serve(t).await.ok()?;
+            let p = CallToolRequestParams::new("command_run")
+                .with_arguments(args.as_object().cloned().unwrap());
+            client.call_tool(p).await.ok()?.structured_content
+        })
+    })
+}
+
+/// Step frames, as the window does, until `done`.
+fn frames_until(h: &mut Harness<'static, LabelyApp>, mut done: impl FnMut(&LabelyApp) -> bool) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !done(h.state()) {
+        assert!(std::time::Instant::now() < until, "nothing happened");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        h.step();
+    }
+}
+
+/// Issue #261: an agent's scan that does not come back leaves the window and other agent
+/// calls alone.
+#[test]
+fn slow_agent_device_commands_do_not_freeze_the_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = GatedHub::new(&["sim:found"]);
+    hub.open_later();
+    let (mut h, info) = agent_harness(&hub, dir.path());
+    let scan = agent_call(&info, "device.scan", json!({}));
+    frames_until(&mut h, |_| hub.called());
+
+    let edit = agent_call(&info, "doc.new", json!({"width_mm": 40, "height_mm": 25}));
+    frames_until(&mut h, |_| edit.is_finished());
+    assert_eq!(edit.join().unwrap().unwrap()["ok"], true);
+    assert!(h.state().session.doc(None).is_some());
+    // The print switch holds off the UI thread as well.
+    let print = agent_call(&info, "print.submit", json!({"address": "sim:found"}));
+    frames_until(&mut h, |_| print.is_finished());
+    assert_eq!(print.join().unwrap().unwrap()["error"]["code"], "forbidden");
+    assert!(!hub.is_open() && !scan.is_finished(), "the window froze");
+
+    hub.set_open(true);
+    frames_until(&mut h, |app| {
+        app.ui.agent_log.iter().any(|l| l == "✔ device.scan")
+    });
+    let env = scan.join().unwrap().unwrap();
+    assert_eq!(env["result"]["devices"][0]["address"], "sim:found");
+}
+
+/// Issue #261: an agent that waits for a printer does not hold up closing the studio.
+#[test]
+fn the_studio_closes_while_an_agent_waits_for_a_printer() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = GatedHub::new(&[]);
+    hub.open_later();
+    let (mut h, info) = agent_harness(&hub, dir.path());
+    // Not joined: rmcp's client retries a lost studio for ever.
+    let _agent = agent_call(&info, "device.scan", json!({}));
+    frames_until(&mut h, |_| hub.called());
+    drop(h);
+    assert!(!hub.is_open(), "closing waited for the agent");
+    hub.set_open(true);
 }
 
 #[test]

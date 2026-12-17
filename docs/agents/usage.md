@@ -60,7 +60,7 @@ Error codes are stable:
 | `not_found` | An id or path does not exist. `accepted` lists the valid ones. |
 | `device_unavailable` | The printer is off, out of range or not connected. |
 | `device_error` | The printer reported a problem. Follow the `hint`. |
-| `cancelled` | The call was cancelled. In the studio this happens when the UI did not answer within 30 s. A cancelled print job also reports it. |
+| `cancelled` | The call was cancelled. In the studio this happens when the UI did not take the call within 30 s; a print it started may take longer. A cancelled print job also reports it. |
 | `forbidden` | Blocked by policy: a path outside the allowed folders, a hidden file, Labely's own data, or printing while it is off. |
 | `internal` | A bug in Labely. The state is unchanged. |
 

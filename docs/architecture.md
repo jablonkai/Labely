@@ -299,7 +299,8 @@ print.submit ─▶ DeviceHub ─▶ PrinterSession (worker thread per printer, 
   - **State:** `LabelyApp { session, ui: UiState }`. Panels read the session directly; the
     canvas shows the exact print raster (cached per document `Arc`).
   - **Edits:** every edit goes through `app.run(id, params)`. MCP calls reach the UI thread over a
-    channel with a deadline and are deferred while a gesture or dialog is open.
+    channel with a deadline and are deferred while a gesture or dialog is open. Those that
+    wait for a printer (`CommandMeta::detached`) then run off the UI thread, without a deadline.
   - **Printer I/O:** the user's scan, connect, status and paper detection run the same
     `device.*` commands on a worker thread (`devices.rs`); the frame loop polls for the result.
   - **Autosave:** unsaved documents are copied to `<app-data>/recovery/` 3 s after a change,
