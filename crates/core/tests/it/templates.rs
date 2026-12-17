@@ -368,3 +368,22 @@ fn attach_images_as_records() {
     );
     assert_eq!(e.param.as_deref(), Some("column"));
 }
+
+/// #349: the library may be the first to create the data directory.
+#[cfg(unix)]
+#[test]
+fn a_new_library_is_private_up_to_the_data_directory() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("labely");
+    let mut s = session_with_doc();
+    s.set_template_dir(Some(data.join("templates")));
+    ok(&mut s, "template.save", json!({"folder": "Shop"}));
+    for sub in ["", "templates", "templates/Shop"] {
+        let mode = std::fs::metadata(data.join(sub))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700, "{sub}");
+    }
+}

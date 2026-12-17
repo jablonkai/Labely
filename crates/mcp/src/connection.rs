@@ -121,14 +121,7 @@ pub fn new_token() -> Result<String, McpError> {
 /// private to the owner as well.
 pub fn write(path: &Path, info: &ConnectionInfo) -> Result<(), McpError> {
     if let Some(dir) = path.parent() {
-        let mut builder = std::fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(dir)?;
+        labely_core::data_dir::create(dir, dir)?;
     }
     let json = serde_json::to_vec_pretty(info).map_err(|e| McpError::Connection(e.to_string()))?;
     let names = (0..ATTEMPTS).map(|_| path.with_extension(format!("json.{}.tmp", random_name())));

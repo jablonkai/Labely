@@ -149,7 +149,7 @@ impl Prefs {
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            labely_core::data_dir::create(dir, dir)?;
         }
         let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
         // Two studios may save at the same moment: each writes its own temp file.

@@ -202,6 +202,13 @@ fn folder_dir(lib: &Path, folder: &str) -> PathBuf {
     }
 }
 
+/// Create `dir`, the library `lib` or a folder in it. The library is a subdirectory of the
+/// data directory; one the user chose elsewhere would need `create_dir_all` instead.
+fn create_folder(lib: &Path, dir: &Path) -> Result<(), CommandError> {
+    crate::data_dir::create(lib.parent().unwrap_or(lib), dir)
+        .map_err(|e| io_error("create", dir, &e))
+}
+
 fn template_path(lib: &Path, folder: &str, name: &str) -> PathBuf {
     folder_dir(lib, folder).join(format!("{name}.{}", file::EXTENSION))
 }
@@ -516,7 +523,7 @@ fn write_template(
         .with_hint("pick another name, or pass overwrite: true"));
     }
     let dir = folder_dir(lib, folder);
-    std::fs::create_dir_all(&dir).map_err(|e| io_error("create", &dir, &e))?;
+    create_folder(lib, &dir)?;
     let mut doc = doc.clone();
     doc.name = name.to_owned();
     file::save(&doc, &path).map_err(file_error)?;
@@ -712,7 +719,7 @@ impl Command for TemplateMove {
                 .with_param("name"));
             }
             let dir = folder_dir(&lib, &to_folder);
-            std::fs::create_dir_all(&dir).map_err(|e| io_error("create", &dir, &e))?;
+            create_folder(&lib, &dir)?;
             std::fs::rename(&from, &to).map_err(|e| io_error("move", &from, &e))?;
         }
         Ok(RefOutput {
@@ -841,7 +848,7 @@ impl Command for TemplateFolder {
                     .with_reason(Reason::FolderExists)
                     .with_param("folder"));
                 }
-                std::fs::create_dir_all(&dir).map_err(|e| io_error("create", &dir, &e))?;
+                create_folder(&lib, &dir)?;
             }
             FolderOp::Rename => {
                 let to = check_name(

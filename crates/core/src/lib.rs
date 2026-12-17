@@ -7,6 +7,7 @@ pub mod address;
 pub mod binding;
 pub mod command;
 pub mod commands;
+pub mod data_dir;
 pub mod datetime;
 pub mod document;
 pub mod envelope;
