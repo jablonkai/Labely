@@ -330,6 +330,7 @@ history-pages = { $count ->
    *[other] { $count } páginas
 }
 status-queued = En cola para imprimir.
+status-print-stale = No se ha impreso: la etiqueta se editó, se cerró o ya no estaba en primer plano cuando se conectó la impresora. Revísala e imprime de nuevo.
 status-job-done = Impreso: { $name }
 
 ## Label paper and printer settings

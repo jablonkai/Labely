@@ -342,6 +342,7 @@ history-pages = { $count ->
    *[other] { $count } strony
 }
 status-queued = Dodano do kolejki drukowania.
+status-print-stale = Nie wydrukowano: zanim drukarka się połączyła, etykieta została zmieniona, zamknięta lub nie była już na wierzchu. Sprawdź ją i wydrukuj ponownie.
 status-job-done = Wydrukowano: { $name }
 
 ## Label paper and printer settings

@@ -332,6 +332,7 @@ history-pages = { $count ->
    *[other] { $count } страницы
 }
 status-queued = Поставлено в очередь печати.
+status-print-stale = Не напечатано: пока принтер подключался, этикетку изменили, закрыли или переключились на другую. Проверьте её и напечатайте снова.
 status-job-done = Напечатано: { $name }
 
 ## Label paper and printer settings

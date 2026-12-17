@@ -322,6 +322,7 @@ history-title = Nyomtatási előzmények
 history-empty = Még nem nyomtattál semmit.
 history-pages = { $count } oldal
 status-queued = Nyomtatási sorba téve.
+status-print-stale = Nem lett kinyomtatva: mire a nyomtató csatlakozott, a címkét szerkesztették, bezárták, vagy már nem az volt elöl. Ellenőrizd, és nyomtass újra.
 status-job-done = Kinyomtatva: { $name }
 
 ## Címkepapír és nyomtatóbeállítások

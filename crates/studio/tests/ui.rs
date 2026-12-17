@@ -3090,6 +3090,108 @@ fn print_waits_for_a_slow_connect_without_freezing() {
     assert_eq!(h.state().session.jobs().list().len(), 1);
 }
 
+/// Issue #258: a print that waits for its printer belongs to the label it was asked for.
+#[test]
+fn a_waiting_print_never_prints_another_or_edited_label() {
+    let dir = tempfile::tempdir().unwrap();
+    let address = format!("fake:{}", dir.path().join("out").display());
+    let hub = GatedHub::new(&[]);
+    let mut app = hub.app(StudioOptions {
+        history_dir: Some(dir.path().join("history")),
+        ..options()
+    });
+    let mut ids = Vec::new();
+    for name in ["Alpha", "Beta"] {
+        app.run(
+            "doc.new",
+            json!({"width_mm": 30, "height_mm": 20, "name": name}),
+        );
+        ids.push(app.session.active_doc_id().unwrap().to_owned());
+    }
+    app.activate(&ids[0]);
+    app.ui.print.address = address.clone();
+    app.ui.dialog = Some(labely_studio::app::Dialog::Print);
+    let mut h = harness(app);
+    h.run();
+    let stale = h.state().i18n.t("status-print-stale");
+
+    // Another label comes to the front while the printer connects.
+    h.get_by_label("Print 1 label").click();
+    h.run_steps(2);
+    assert!(h.state().devices.connecting_to_print());
+    h.state_mut().activate(&ids[1]);
+    hub.set_open(true);
+    frames_until_idle(&mut h);
+    assert!(h.state().session.jobs().list().is_empty());
+    let status = h.state().ui.status.as_ref().unwrap();
+    assert!(status.error);
+    assert_eq!(status.text, stale);
+    assert_eq!(h.state().ui.dialog, Some(labely_studio::app::Dialog::Print));
+
+    // The label is edited while the printer connects.
+    h.state_mut().activate(&ids[0]);
+    h.state_mut()
+        .run("device.disconnect", json!({"address": address}));
+    h.state_mut().ui.status = None;
+    hub.set_open(false);
+    h.run_steps(2);
+    h.get_by_label("Print 1 label").click();
+    h.run_steps(2);
+    assert!(h.state().devices.connecting_to_print());
+    let env = h.state_mut().run(
+        "element.add_rect",
+        json!({"x_mm": 5, "y_mm": 5, "width_mm": 6, "height_mm": 6}),
+    );
+    assert!(env.ok, "{:?}", env.error);
+    hub.set_open(true);
+    frames_until_idle(&mut h);
+    assert!(h.state().session.jobs().list().is_empty());
+    assert_eq!(h.state().ui.status.as_ref().unwrap().text, stale);
+
+    // Printing again prints the label in front.
+    h.run_steps(2);
+    h.get_by_label("Print 1 label").click();
+    h.run_steps(2);
+    assert!(h.state().ui.dialog.is_none());
+    let jobs = h.state().session.jobs().list();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].doc_name, "Alpha");
+    h.state().session.jobs().wait(&jobs[0].id, None).unwrap();
+}
+
+/// Issue #258: the operator screen's label closed while its printer connects is not printed,
+/// and neither is the one that comes to the front instead.
+#[test]
+fn a_waiting_print_stops_when_its_label_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let address = format!("fake:{}", dir.path().join("out").display());
+    let path = asked_template(dir.path(), false);
+    let hub = GatedHub::new(&[]);
+    let mut app = hub.app(StudioOptions {
+        history_dir: Some(dir.path().join("history")),
+        ..options()
+    });
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 20}));
+    let other = app.session.active_doc_id().unwrap().to_owned();
+    app.ui.operator.insert(other.clone());
+    assert!(app.open_for_printing(&path));
+    let id = app.session.active_doc_id().unwrap().to_owned();
+    app.ui.print.address = address;
+    let mut h = harness(app);
+    h.run();
+    h.get_by_label("Print 1 label").click();
+    h.run_steps(2);
+    assert!(h.state().devices.connecting_to_print());
+    h.state_mut().close_doc(&id);
+    assert_eq!(h.state().session.active_doc_id(), Some(other.as_str()));
+    assert!(h.state().operating());
+    hub.set_open(true);
+    frames_until_idle(&mut h);
+    assert!(h.state().session.jobs().list().is_empty());
+    let stale = h.state().i18n.t("status-print-stale");
+    assert_eq!(h.state().ui.status.as_ref().unwrap().text, stale);
+}
+
 /// Undo steps left on the active document.
 fn undo_depth(h: &mut Harness<'static, LabelyApp>) -> usize {
     let s = &mut h.state_mut().session;
