@@ -58,8 +58,9 @@ At the start of the slice the versions were checked again (2026-11-17):
   the user can do.
 - **Tests.** `appfunctions-testing`'s `AppFunctionTestRule` runs under Robolectric 4.18
   (SDK 36). The tests drive the real engine: `cargoHost` builds `labely-ffi` for the host, and
-  JNA loads it from `target/debug`. They cover registration, every function, the consent error
-  and a print of two copies on the B21 Pro simulator. CI runs `:app:testDebugUnitTest`.
+  JNA loads it from the `debug` folder of cargo's target directory. They cover registration,
+  every function, the consent error and a print of two copies on the B21 Pro simulator. CI
+  runs `:app:testDebugUnitTest`.
 
 ## Consequences
 - Assistants can make and print labels without the UI. A print still needs the user's consent

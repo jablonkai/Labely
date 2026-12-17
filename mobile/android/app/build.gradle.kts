@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import javax.inject.Inject
 
 plugins {
@@ -176,11 +177,28 @@ val cargoHost =
         outputs.upToDateWhen { false }
     }
 
+/** Points JNA at the engine `cargoHost` built, in cargo's target directory (#352). */
+class JnaLibraryPath(@get:Input val dir: Provider<String>) : CommandLineArgumentProvider {
+    override fun asArguments() = listOf("-Djna.library.path=${dir.get()}")
+}
+
+// CARGO_TARGET_DIR or a cargo config can move the target directory, so ask cargo for it.
+val hostLibDir: Provider<String> =
+    providers
+        .exec {
+            workingDir = repoRoot
+            commandLine(cargoBin, "metadata", "--format-version", "1", "--no-deps")
+        }.standardOutput.asText
+        .map { json ->
+            val target = (JsonSlurper().parseText(json) as Map<*, *>)["target_directory"] as String
+            File(target, "debug").path
+        }
+
 tasks.withType<Test>().configureEach {
     dependsOn(cargoHost)
     // Robolectric and the engine's rasters do not fit in the 512 MB default.
     maxHeapSize = "2g"
-    systemProperty("jna.library.path", repoRoot.resolve("target/debug").path)
+    jvmArgumentProviders.add(JnaLibraryPath(hostLibDir))
 }
 
 dependencies {
