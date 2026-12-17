@@ -61,7 +61,8 @@ code was copied (ADR-0001).
       of the 256 MiB document file limit;
     - non-dot `^MU`;
     - `^FN` (imported as its default data) and `^SN` (its start value);
-    - Code 128 `>` codes after the first.
+    - Code 128 `>` codes after the first;
+    - more than 10,000 elements: the rest are skipped.
   - Settings that do not change the layout (`^FX`, `~SD`, `^MD`, `^PQ`, `^PR`, `^MM`, `^MT`,
     …) are ignored without a warning.
 

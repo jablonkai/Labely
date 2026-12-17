@@ -5,6 +5,9 @@
 //! measured before it is opened, and the cells are collected sparsely where `calamine` streams
 //! them (xlsx, xlsb) and counted up front where it does not (ods, xls).
 
+mod xls;
+
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io::{BufReader, Cursor, Read};
 
@@ -84,19 +87,20 @@ pub(crate) fn read_workbook(
     Ok((rows, name, sheets))
 }
 
-fn open(bytes: &[u8]) -> Result<Sheets<Cursor<&[u8]>>, CommandError> {
-    let file = Cursor::new(bytes);
+fn open(bytes: &[u8]) -> Result<Sheets<Cursor<Cow<'_, [u8]>>>, CommandError> {
     if bytes.starts_with(&XLS_MAGIC) {
         let mut options = calamine::XlsOptions::default();
         options.max_cells = MAX_CELLS;
+        let file = Cursor::new(xls::bounded(bytes, MAX_TEXT_BYTES)?);
         return match calamine::Xls::new_with_options(file, options) {
             Ok(wb) => Ok(Sheets::Xls(wb)),
             Err(calamine::XlsError::CellLimitExceeded { .. }) => Err(too_many_cells()),
             Err(e) => Err(unreadable(e)),
         };
     }
-    let mut zip = ZipArchive::new(file.clone()).map_err(unreadable)?;
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(unreadable)?;
     check_inflated_size(&mut zip)?;
+    let file = Cursor::new(Cow::Borrowed(bytes));
     if zip.index_for_name("mimetype").is_some() && zip.index_for_name("content.xml").is_some() {
         check_ods_cells(&mut zip)?;
         return calamine::Ods::new(file)
@@ -316,7 +320,7 @@ fn check_ods_cells(zip: &mut Archive<'_>) -> Result<(), CommandError> {
 }
 
 fn read_sheet(
-    wb: &mut Sheets<Cursor<&[u8]>>,
+    wb: &mut Sheets<Cursor<Cow<'_, [u8]>>>,
     name: &str,
     max_rows: usize,
 ) -> Result<Vec<Vec<String>>, CommandError> {

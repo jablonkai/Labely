@@ -21,6 +21,11 @@ pub const EXTENSION: &str = "labely";
 /// Largest document file read or saved, embedded images included.
 pub const MAX_DOCUMENT_BYTES: usize = 256 * 1024 * 1024;
 
+/// Most memory the values of a document may take while it is parsed, by the estimate of
+/// [`check_values`]. The largest data source (10,000 rows of 256 cells) takes 320 MiB of it
+/// and 10,000 elements about 60 MiB.
+const MAX_VALUE_BYTES: usize = 1024 * 1024 * 1024;
+
 #[derive(Debug, Error)]
 pub enum FileError {
     #[error("cannot read {path}: {source}")]
@@ -35,6 +40,8 @@ pub enum FileError {
     },
     #[error("{path} is larger than {} MiB, the most a document file may hold", MAX_DOCUMENT_BYTES / 1024 / 1024)]
     TooLarge { path: PathBuf },
+    #[error("the document holds too many values to open: elements, table cells or data cells")]
+    TooManyValues,
     #[error("not a valid .labely document: {0}")]
     Parse(String),
     #[error("not a valid NiimBlue label: {0}")]
@@ -129,7 +136,40 @@ fn read(path: &Path) -> Result<Vec<u8>, FileError> {
 }
 
 fn parse(json: &[u8]) -> Result<Value, FileError> {
+    check_values(json, MAX_VALUE_BYTES)?;
     serde_json::from_slice(json).map_err(|e| FileError::Parse(e.to_string()))
+}
+
+/// Refuse JSON whose values would take more than about `max` bytes of memory, not counting the
+/// text of strings. `[0,0,…` and `{"":0},…` take far more memory than file.
+fn check_values(json: &[u8], max: usize) -> Result<(), FileError> {
+    let mut bytes = json.iter();
+    let mut size = 0usize;
+    while let Some(b) = bytes.next() {
+        size += match b {
+            // A value, in the spare room of a growing array too, and as parsed and as typed.
+            b',' | b'[' => 128,
+            // An object allocates room for 11 entries at once.
+            b'{' => 640,
+            // The key.
+            b':' => 64,
+            b'"' => {
+                while let Some(b) = bytes.next() {
+                    match b {
+                        b'"' => break,
+                        b'\\' => _ = bytes.next(),
+                        _ => {}
+                    }
+                }
+                0
+            }
+            _ => 0,
+        };
+        if size > max {
+            return Err(FileError::TooManyValues);
+        }
+    }
+    Ok(())
 }
 
 /// A document imported from another format and what did not come across.
@@ -174,16 +214,22 @@ pub fn open(path: &Path, dpi: Option<f64>) -> Result<Opened, FileError> {
 
 /// Save; returns the number of bytes written. A document too large to open again is refused.
 pub fn save(doc: &Document, path: &Path) -> Result<usize, FileError> {
-    save_bounded(doc, path, MAX_DOCUMENT_BYTES)
+    save_bounded(doc, path, MAX_DOCUMENT_BYTES, MAX_VALUE_BYTES)
 }
 
-fn save_bounded(doc: &Document, path: &Path, max: usize) -> Result<usize, FileError> {
+fn save_bounded(
+    doc: &Document,
+    path: &Path,
+    max: usize,
+    max_values: usize,
+) -> Result<usize, FileError> {
     let text = to_json(doc)?;
     if text.len() > max {
         return Err(FileError::TooLarge {
             path: path.to_owned(),
         });
     }
+    check_values(text.as_bytes(), max_values)?;
     std::fs::write(path, &text).map_err(|source| FileError::Write {
         path: path.to_owned(),
         source,
@@ -218,11 +264,56 @@ mod tests {
         std::fs::write(&path, "before").unwrap();
         let d = Document::new("x", LabelSpec::default());
         let len = to_json(&d).unwrap().len();
-        let e = save_bounded(&d, &path, len - 1).unwrap_err();
+        let e = save_bounded(&d, &path, len - 1, MAX_VALUE_BYTES).unwrap_err();
         assert!(matches!(e, FileError::TooLarge { .. }), "{e}");
+        let e = save_bounded(&d, &path, len, 1000).unwrap_err();
+        assert!(matches!(e, FileError::TooManyValues), "{e}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "before");
-        assert_eq!(save_bounded(&d, &path, len).unwrap(), len);
+        assert_eq!(save_bounded(&d, &path, len, MAX_VALUE_BYTES).unwrap(), len);
         assert_eq!(load(&path).unwrap(), d);
+    }
+
+    #[test]
+    fn values_are_counted_outside_strings() {
+        let fits = |json: &str, max| check_values(json.as_bytes(), max).is_ok();
+        assert!(fits("[0,0,0]", 384) && !fits("[0,0,0]", 383));
+        assert!(fits(r#"{"a":[]}"#, 832) && !fits(r#"{"a":[]}"#, 831));
+        // Text does not count, also behind an escaped quote.
+        assert!(fits(r#"["{[,:\"{[,:\\",0]"#, 256));
+        assert!(!fits(r#"["{[,:\"{[,:\\",0]"#, 255));
+        assert!(fits("\"never closed, [", 0) && fits("\"\\", 0));
+    }
+
+    #[test]
+    fn a_small_file_of_very_many_values_is_not_parsed() {
+        // 10 MB that would take 1 GB.
+        let zz = "{\"\":0},".repeat(MAX_VALUE_BYTES / 832 + 1);
+        let text = format!("{{\"format_version\":2,\"zz\":[{zz}0]}}");
+        assert!(text.len() < 16 * 1024 * 1024);
+        assert!(matches!(from_json(&text), Err(FileError::TooManyValues)));
+    }
+
+    #[test]
+    fn large_ordinary_documents_are_within_the_value_limit() {
+        // The largest data source, 2,000 elements and a 32 MiB image.
+        let mut d = Document::new("x", LabelSpec::default());
+        let mut small = from_json(&doc_json(1, serde_json::json!([rect(1)]))).unwrap();
+        let e = small.pages[0].elements.remove(0);
+        d.pages[0].elements = vec![e; 2000];
+        for e in &mut d.pages[0].elements {
+            e.id = crate::document::ElementId(d.next_id);
+            d.next_id += 1;
+        }
+        d.data = Some(crate::document::DataSource {
+            origin: None,
+            columns: (0..256).map(|i| i.to_string()).collect(),
+            rows: vec![vec![String::new(); 256]; 10_000].into(),
+        });
+        let image = "A,{[".repeat(8 * 1024 * 1024);
+        let text = to_json(&d)
+            .unwrap()
+            .replacen("\"x\"", &format!("\"{image}\""), 1);
+        assert!(check_values(text.as_bytes(), MAX_VALUE_BYTES / 2).is_ok());
     }
 
     /// A file with serials from before `kind` and `restart` (ADR-0059) loads unchanged and

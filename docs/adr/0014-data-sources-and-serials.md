@@ -41,4 +41,6 @@ source per template, and its serial element is text with counter settings.
 - Update (#263): a spreadsheet is measured before and while it is read, because a small file can
   inflate to gigabytes. A zipped workbook may unpack to 128 MiB in total, and a sheet may take
   5 million cells (counting empty ones in between) and 64 MiB of text. The .ods and .xls
-  readers load every sheet, so there the cell limit covers the whole workbook.
+  readers load every sheet, so there the limits cover the whole workbook. Update (#348): for
+  .xls the text is counted before `calamine` opens the file, and the formulas, which Labely
+  does not read, are blanked in memory first: `calamine` would spell out every one.
