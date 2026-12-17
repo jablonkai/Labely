@@ -1154,21 +1154,10 @@ pub const OPEN_EXTS: [&str; 4] = ["labely", "json", "zpl", "pdf"];
 /// Open `path` as File → Open… does: a document, or a PDF page onto the label in the editor.
 pub fn open_document(app: &mut LabelyApp, path: &std::path::Path) {
     // A PDF is not a document: its page goes onto the open label (ADR-0053).
-    let is_pdf = path
-        .extension()
-        .is_some_and(|x| x.eq_ignore_ascii_case("pdf"));
-    // Not onto one behind the home tab or opened for printing (ADR-0058).
-    if is_pdf && app.can_edit_active() {
-        crate::pdf_import::open(app, path);
-    } else if is_pdf {
-        let name = path
-            .file_name()
-            .map_or_else(Default::default, |n| n.to_string_lossy());
-        let text = app.i18n.t_args(
-            "status-drop-needs-editor",
-            &[("name", labely_i18n::Arg::Str(&name))],
-        );
-        app.set_status(text, true);
+    if crate::drop::kind(path) == crate::drop::Kind::Pdf {
+        if !crate::drop::refused(app, path) {
+            crate::pdf_import::open(app, path);
+        }
     } else if app.run_reporting("doc.open", json!({ "path": path })).ok {
         app.ui.fit_pending = true;
     }

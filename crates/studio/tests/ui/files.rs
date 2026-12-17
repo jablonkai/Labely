@@ -284,6 +284,85 @@ fn hovering_a_file_shows_the_drop_hint() {
     assert!(h.query_by_label("Drop to open").is_none());
 }
 
+/// The drop hint on screen while `files` hover.
+fn hint_for(h: &mut Harness<'static, LabelyApp>, files: &[&str]) -> &'static str {
+    h.input_mut().hovered_files = files
+        .iter()
+        .map(|f| egui::HoveredFile {
+            path: Some(f.into()),
+            mime: String::new(),
+        })
+        .collect();
+    h.run_steps(2);
+    let shown: Vec<_> = [OPEN, IMAGE, DATA, REFUSED]
+        .into_iter()
+        .filter(|text| h.query_by_label(text).is_some())
+        .collect();
+    h.input_mut().hovered_files.clear();
+    h.run();
+    assert_eq!(shown.len(), 1, "{files:?}: {shown:?}");
+    shown[0]
+}
+
+const OPEN: &str = "Drop to open";
+const IMAGE: &str = "Drop to add the image";
+const DATA: &str = "Drop to attach the data";
+const REFUSED: &str = "Labely can’t use this file";
+
+/// Issue #350: the hint promises only what the drop does, for every kind of file and for
+/// several at once, in the editor and where no label can be edited.
+#[test]
+fn the_drop_hint_agrees_with_the_drop() {
+    let cases: [(&[&str], &str, &str); 8] = [
+        (&["a.pdf"], OPEN, REFUSED),
+        (&["a.png"], IMAGE, REFUSED),
+        (&["a.xlsx"], DATA, REFUSED),
+        (&["a.labely"], OPEN, OPEN),
+        (&["a.docx"], REFUSED, REFUSED),
+        (&["a.docx", "a.png"], IMAGE, REFUSED),
+        (&["a.pdf", "a.labely"], OPEN, OPEN),
+        (&["a.csv", "a.pdf"], DATA, REFUSED),
+    ];
+    let mut h = harness(LabelyApp::new(None, options()));
+    h.run();
+    for (files, _, home) in cases {
+        assert_eq!(hint_for(&mut h, files), home, "no label open: {files:?}");
+    }
+    new_doc(&mut h, "Shelf");
+    for (files, editor, _) in cases {
+        assert_eq!(hint_for(&mut h, files), editor, "editor: {files:?}");
+    }
+    h.state_mut().ui.home = true;
+    h.run();
+    for (files, _, home) in cases {
+        assert_eq!(hint_for(&mut h, files), home, "home tab: {files:?}");
+    }
+    h.state_mut().ui.home = false;
+    h.state_mut().doc_view_mut().operator = true;
+    h.run();
+    for (files, _, home) in cases {
+        assert_eq!(hint_for(&mut h, files), home, "for printing: {files:?}");
+    }
+}
+
+/// Issue #350: a refused PDF does not keep a label dropped with it from opening.
+#[test]
+fn a_label_dropped_after_a_refused_pdf_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let label = dir.path().join("a.labely");
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 40, "height_mm": 12}));
+    assert!(app.run("doc.save", json!({"path": label})).ok);
+
+    let mut app = LabelyApp::new(None, options());
+    let pdf = dir.path().join("a.pdf");
+    labely_studio::drop::drop_files(&mut app, std::slice::from_ref(&pdf), None);
+    let status = app.ui.status.as_ref().expect("a message");
+    assert_eq!(status.text, "Open a label for editing to add a.pdf.");
+    labely_studio::drop::drop_files(&mut app, &[pdf, label], None);
+    assert_eq!(app.session.doc(None).expect("opened").label.width_mm, 40.0);
+}
+
 /// Issue #224: an image pasted from the clipboard (egui's `PasteImage`, sent when the
 /// clipboard holds no text) becomes an image element in the middle of the label.
 #[test]
