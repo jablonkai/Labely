@@ -643,6 +643,10 @@ pub trait DeviceHub: Send + Sync {
     fn models(&self) -> Vec<ModelInfo>;
     /// Discover devices for up to `timeout_ms`.
     fn scan(&self, timeout_ms: u64) -> Result<Vec<DeviceInfo>, DeviceError>;
+    /// The USB serial ports plugged in now, with their `usb:` addresses. Opens none of them.
+    fn usb_ports(&self) -> Vec<DeviceInfo> {
+        Vec::new()
+    }
     /// Currently connected devices.
     fn connected(&self) -> Vec<DeviceInfo>;
     fn connect(&self, address: &str) -> Result<DeviceInfo, DeviceError>;

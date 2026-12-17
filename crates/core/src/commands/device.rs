@@ -166,11 +166,12 @@ impl Command for DeviceConnect {
     }
 
     fn run(ctx: &mut Ctx<'_>, p: ConnectParams) -> Result<DeviceInfo, CommandError> {
-        if let Some(rest) = p.address.strip_prefix("fake:") {
-            // FakePrinter writes PNGs into this directory: it is a file write.
-            ctx.check_path("address", crate::address::fake_dir(rest), true)?;
-        }
-        Ok(ctx.services().devices.connect(&p.address)?)
+        let devices = ctx.services().devices.clone();
+        ctx.session()
+            .policy()
+            .check_connect(&p.address, devices.as_ref())
+            .map_err(|e| e.with_param("address"))?;
+        Ok(devices.connect(&p.address)?)
     }
 }
 

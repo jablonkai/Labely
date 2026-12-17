@@ -137,7 +137,8 @@ struct PrinterEntity: AppEntity {
 }
 
 struct PrinterQuery: EntityQuery {
-    /// Printers the app does not list (yet) still resolve, so a saved shortcut keeps working.
+    /// Printers the app does not list still resolve: without one, the intent would use the
+    /// default printer instead. `Assistant` refuses an address the app does not know (#246).
     @MainActor
     func entities(for identifiers: [String]) async throws -> [PrinterEntity] {
         let all = try await intentCall { try await Shared.assistant.listPrinters() }
@@ -329,6 +330,8 @@ private func message(_ e: AssistantError) -> String {
     case .noField(let field, let fields): L("intent_err_no_field", field, fields.joined(separator: ", "))
     case .noLabel(let id): L("intent_err_no_label", id)
     case .noPrinter: L("intent_err_no_printer")
+    case .unknownPrinter(let id): L("intent_err_unknown_printer", id)
+    case .otherPrinterConnected(let name): L("intent_err_other_printer", name)
     case .badCopies(let max): L("intent_err_copies", max)
     case .printNotAllowed: L("intent_err_print_consent", L("settings_agent_print"))
     case .printTimeout: L("intent_err_timeout")

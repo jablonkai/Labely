@@ -150,6 +150,76 @@ struct AssistantTests {
         #expect(printers == [PrinterInfo(printerId: AppState.simAddress, name: "Sim", connected: false, model: "")])
     }
 
+    /// A listener that fails the test when anything connected to it.
+    private final class Port {
+        let fd: Int32
+        let number: UInt16
+
+        init() throws {
+            fd = socket(AF_INET, SOCK_STREAM, 0)
+            var a = sockaddr_in()
+            a.sin_family = sa_family_t(AF_INET)
+            a.sin_addr.s_addr = inet_addr("127.0.0.1")
+            var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+            let fd = fd
+            let ok = withUnsafeMutablePointer(to: &a) { p in
+                p.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    bind(fd, $0, len) == 0 && listen(fd, 4) == 0 && getsockname(fd, $0, &len) == 0
+                }
+            }
+            try #require(ok)
+            number = UInt16(bigEndian: a.sin_port)
+            _ = fcntl(fd, F_SETFL, O_NONBLOCK)
+        }
+
+        var dialled: Bool { accept(fd, nil, nil) >= 0 }
+
+        deinit { close(fd) }
+    }
+
+    @Test func anAssistantCannotOpenAnAddressOfItsOwn() async throws {
+        let port = try Port()
+        let address = "tcp:127.0.0.1:\(port.number)"
+        let label = try await assistant.createLabelFromText("Hi")
+        app.allowAgentPrint = true
+        _ = try await app.connectNow(AppState.simAddress, name: "Mine")
+        for id in [address, address + "?model=generic.zpl_203", "TCP:127.0.0.1:\(port.number)", "usb:/dev/null", "ble:new"] {
+            await #expect(throws: AssistantError.unknownPrinter(id)) { try await assistant.printerStatus(id) }
+            await #expect(throws: AssistantError.unknownPrinter(id)) { try await assistant.printLabel(label.labelId, printerId: id) }
+        }
+        #expect(!port.dialled)
+        #expect(app.printer?.address == AppState.simAddress)
+        #expect(app.known == [KnownPrinter(address: AppState.simAddress, name: "Mine")])
+    }
+
+    @Test func statusKeepsTheConnectedPrinterAndTheSavedList() async throws {
+        let other = "sim:niimbot.d110"
+        _ = try await app.connectNow(other, name: "Other")
+        _ = try await app.connectNow(AppState.simAddress, name: "Mine")
+        let saved = app.known
+        #expect(saved.map(\.address) == [AppState.simAddress, other])
+
+        await #expect(throws: AssistantError.otherPrinterConnected(name: try #require(app.printer?.name))) {
+            try await assistant.printerStatus(other)
+        }
+        #expect(app.printer?.address == AppState.simAddress)
+
+        // With nothing connected it connects to a saved printer, and the list keeps its order.
+        await app.disconnectQuietly(AppState.simAddress)
+        #expect(try await assistant.printerStatus(other).printerId == other)
+        #expect(app.known == saved)
+    }
+
+    @Test func aPrinterTheAssistantFoundIsUsedButNotSaved() async throws {
+        let found = "sim:niimbot.d110"
+        app.agentFound = [found]
+        #expect(try await assistant.printerStatus(found).printerId == found)
+        #expect(app.known.isEmpty)
+        // The user connecting to it saves it.
+        _ = try await app.connectNow(found, name: "Mine")
+        #expect(app.known == [KnownPrinter(address: found, name: "Mine")])
+    }
+
     @Test func consentIsRemembered() throws {
         let defaults = try #require(UserDefaults(suiteName: "labelykit-\(UUID().uuidString)"))
         let a = AppState(engine: app.engine, labelsDir: app.labelsDir, defaults: defaults, debug: false)

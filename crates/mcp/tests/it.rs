@@ -1012,3 +1012,77 @@ async fn http_print_without_a_template_prints_the_open_document() {
     assert_eq!(answer(r).await.0, 401);
     api.http.shutdown();
 }
+
+/// Without print permission an agent reaches no network endpoint or device file of its choice:
+/// the call is refused before a socket is opened (issue #246).
+#[tokio::test(flavor = "multi_thread")]
+async fn connecting_to_an_arbitrary_address_needs_the_print_permission() {
+    let dir = tempfile::tempdir().unwrap();
+    let exec = Arc::new(LocalExecutor::new(Session::with_policy(
+        labely_printers::default_services(),
+        Policy::restricted(vec![dir.path().to_path_buf()]),
+    )));
+    let server = LabelyMcp::new(exec.clone());
+    let connect = |address: String| {
+        let a = args(json!({"id": "device.connect", "params": {"address": address}}));
+        let server = server.clone();
+        async move { envelope(&server.call("command_run", a).await) }
+    };
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let outside = dir.path().join("..");
+    for address in [
+        format!("tcp:127.0.0.1:{port}"),
+        format!("tcp:127.0.0.1:{port}?model=generic.zpl_203"),
+        format!("TCP:127.0.0.1:{port}"),
+        format!(" tcp :127.0.0.1:{port}"),
+        format!("usb:{}", dir.path().join("not-a-port").display()),
+        "usb:/dev/null?model=generic.zpl_203".to_owned(),
+        format!("fake:{}", outside.display()),
+        "nowhere:1".to_owned(),
+        "127.0.0.1".to_owned(),
+    ] {
+        let env = connect(address.clone()).await;
+        assert_eq!(env["error"]["code"], "forbidden", "{address}: {env}");
+        assert_eq!(env["error"]["param"], "address", "{address}");
+        assert!(env["error"]["hint"].is_string(), "{address}");
+    }
+    let batch = args(json!({"atomic": false, "steps": [
+        {"id": "device.connect", "params": {"address": format!("tcp:127.0.0.1:{port}")}},
+    ]}));
+    let env = envelope(&server.call("command_batch", batch).await);
+    assert_eq!(
+        env["result"]["results"][0]["error"]["code"], "forbidden",
+        "{env}"
+    );
+    let tried = listener.accept().map(|_| ()).unwrap_err();
+    assert_eq!(tried.kind(), std::io::ErrorKind::WouldBlock);
+
+    // What Labely finds itself, and a fake printer below the roots, still connect.
+    for address in [
+        "sim:niimbot.b21_pro".to_owned(),
+        format!("fake:{}", dir.path().join("out").display()),
+    ] {
+        let env = connect(address.clone()).await;
+        assert_eq!(env["ok"], true, "{address}: {env}");
+    }
+
+    // With the permission the address is dialled; the connection stays usable without it.
+    let allow = |on: bool| {
+        exec.with_session(|s| {
+            let mut p = s.policy().clone();
+            p.allow_print = on;
+            s.set_policy(p);
+        });
+    };
+    let address = format!("tcp:127.0.0.1:{port}?model=generic.zpl_203");
+    allow(true);
+    let env = connect(address.clone()).await;
+    assert_eq!(env["ok"], true, "{env}");
+    allow(false);
+    let env = connect(address.clone()).await;
+    assert_eq!(env["ok"], true, "{env}");
+    let env = connect(format!("tcp:127.0.0.1:{port}")).await;
+    assert_eq!(env["error"]["code"], "forbidden", "{env}");
+}

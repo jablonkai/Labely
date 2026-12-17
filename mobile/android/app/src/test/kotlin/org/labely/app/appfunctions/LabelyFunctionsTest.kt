@@ -6,6 +6,8 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.os.Looper
 import androidx.appfunctions.AppFunctionData
+import androidx.appfunctions.AppFunctionDeniedException
+import androidx.appfunctions.AppFunctionElementNotFoundException
 import androidx.appfunctions.AppFunctionException
 import androidx.appfunctions.AppFunctionInvalidArgumentException
 import androidx.appfunctions.AppFunctionPermissionRequiredException
@@ -19,6 +21,9 @@ import androidx.appfunctions.metadata.AppFunctionReferenceTypeMetadata
 import androidx.appfunctions.testing.AppFunctionTestRule
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
 import java.time.Duration
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -26,10 +31,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.async
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.labely.app.KnownPrinter
 import org.labely.app.LabelyApplication
 import org.labely.app.SIM_ADDRESS
 import org.labely.app.ble.BlePermissions
@@ -177,7 +184,7 @@ class LabelyFunctionsTest {
     @Test
     fun printLabelRejectsAnUnknownLabel() {
         app.allowAgentPrint = true
-        failure<androidx.appfunctions.AppFunctionElementNotFoundException>(
+        failure<AppFunctionElementNotFoundException>(
             call("printLabel") { setString("labelId", "../secret.labely"); setString("printerId", SIM_ADDRESS) },
         )
     }
@@ -197,6 +204,54 @@ class LabelyFunctionsTest {
         val printers = result(call("listPrinters") { setBoolean("scan", true) }).list(Printer::class.java)
         // Robolectric's scanner finds nothing, so only the debug simulator is listed.
         assertEquals(listOf(SIM_ADDRESS), printers.map { it.printerId })
+    }
+
+    @Test
+    fun anAssistantCannotOpenAnAddressOfItsOwn() {
+        val label = result(call("createLabelFromText") { setString("text", "Hi") }).single(SavedLabel::class.java)
+        app.allowAgentPrint = true
+        onMain { app.connectNow(SIM_ADDRESS, "Mine") }
+        ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
+            val address = "tcp:127.0.0.1:${server.localPort}"
+            for (id in listOf(address, "$address?model=generic.zpl_203", address.uppercase(), "usb:/dev/null", "ble:new")) {
+                failure<AppFunctionElementNotFoundException>(call("getPrinterStatus") { setString("printerId", id) })
+                failure<AppFunctionElementNotFoundException>(
+                    call("printLabel") { setString("labelId", label.labelId); setString("printerId", id) },
+                )
+            }
+            server.soTimeout = 200
+            assertThrows(SocketTimeoutException::class.java) { server.accept() }
+        }
+        assertEquals(SIM_ADDRESS, app.printer?.address)
+        assertEquals(listOf(KnownPrinter(SIM_ADDRESS, "Mine")), app.known)
+    }
+
+    @Test
+    fun statusKeepsTheConnectedPrinterAndTheSavedList() {
+        onMain {
+            app.connectNow(OTHER_SIM, "Other")
+            app.connectNow(SIM_ADDRESS, "Mine")
+        }
+        val saved = app.known
+        assertEquals(listOf(SIM_ADDRESS, OTHER_SIM), saved.map { it.address })
+        failure<AppFunctionDeniedException>(call("getPrinterStatus") { setString("printerId", OTHER_SIM) })
+        assertEquals(SIM_ADDRESS, app.printer?.address)
+
+        // With nothing connected it connects to a saved printer, and the list keeps its order.
+        onMain { app.disconnect().join() }
+        val status = result(call("getPrinterStatus") { setString("printerId", OTHER_SIM) }).single(PrinterStatus::class.java)
+        assertEquals(OTHER_SIM, status.printerId)
+        assertEquals(saved, app.known)
+    }
+
+    @Test
+    fun aPrinterTheAssistantFoundIsUsedButNotSaved() {
+        app.agentFound = setOf(OTHER_SIM)
+        result(call("getPrinterStatus") { setString("printerId", OTHER_SIM) })
+        assertEquals(emptyList<KnownPrinter>(), app.known)
+        // The user connecting to it saves it.
+        onMain { app.connectNow(OTHER_SIM, "Mine") }
+        assertEquals(listOf(KnownPrinter(OTHER_SIM, "Mine")), app.known)
     }
 
     // ---- helpers ----
@@ -256,5 +311,9 @@ class LabelyFunctionsTest {
         job.getCompletionExceptionOrNull()?.let { throw it }
         @OptIn(ExperimentalCoroutinesApi::class)
         return job.getCompleted()
+    }
+
+    private companion object {
+        const val OTHER_SIM = "sim:niimbot.d110"
     }
 }

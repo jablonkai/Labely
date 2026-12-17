@@ -5,14 +5,17 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use crate::address::{fake_dir, split_query};
 use crate::command::{CommandError, ErrorCode};
+use crate::services::DeviceHub;
 
 /// Limits applied by [`Session::execute`](crate::Session::execute) and file commands.
 #[derive(Debug, Clone)]
 pub struct Policy {
     /// Directories file commands may read and write below; `None` means anywhere.
     pub file_roots: Option<Vec<PathBuf>>,
-    /// Whether `print.*` commands may run.
+    /// Whether `print.*` commands may run, and `device.connect` may open any address
+    /// (see [`Policy::check_connect`]).
     pub allow_print: bool,
 }
 
@@ -85,6 +88,54 @@ impl Policy {
             ))
         }
     }
+
+    /// Check that `device.connect` may open `address`, before anything is opened.
+    ///
+    /// A `fake:` printer writes files, so its directory follows the file roots. Without print
+    /// permission the other addresses must be ones that Labely finds itself (`ble:`, `sim:`, a
+    /// USB serial port that is plugged in) or already connected, so an agent cannot reach an
+    /// arbitrary network endpoint or device file. A scheme added later is refused until it is
+    /// listed here.
+    pub fn check_connect(
+        &self,
+        address: &str,
+        devices: &dyn DeviceHub,
+    ) -> Result<(), CommandError> {
+        let (scheme, target) = address.split_once(':').unwrap_or((address, ""));
+        let scheme = scheme.trim().to_ascii_lowercase();
+        if scheme == "fake" {
+            return self.check_path(fake_dir(target), true).map(|_| ());
+        }
+        if self.allow_print
+            || matches!(scheme.as_str(), "ble" | "sim")
+            || devices.connected().iter().any(|d| d.address == address)
+        {
+            return Ok(());
+        }
+        let mut e = CommandError::new(
+            ErrorCode::Forbidden,
+            format!("connecting to `{address}` is not allowed while agent printing is off"),
+        )
+        .with_hint(
+            "connect to a printer that device.scan finds, or ask the user to connect to this \
+             one or to allow agent printing",
+        );
+        if scheme == "usb" {
+            // Compared as the hub opens it, so a spelling that differs is refused.
+            let port = split_query(target).0;
+            let ports = devices.usb_ports();
+            if ports
+                .iter()
+                .any(|d| d.address.strip_prefix("usb:") == Some(port))
+            {
+                return Ok(());
+            }
+            if !ports.is_empty() {
+                e = e.with_accepted(ports.into_iter().map(|d| d.address));
+            }
+        }
+        Err(e)
+    }
 }
 
 /// `path` ends at, or goes through, a symlink whose target does not exist.
@@ -127,6 +178,7 @@ fn resolve(p: &Path, write: bool) -> Result<PathBuf, Dangling> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::{DeviceError, DeviceInfo};
 
     #[test]
     fn roots() {
@@ -166,6 +218,98 @@ mod tests {
         let inside = dir.path().join("later").join("x.png");
         assert!(p.check_path(inside.to_str().unwrap(), true).is_ok());
         assert!(check("later/x.png").is_ok());
+    }
+
+    /// A hub with one USB port and one connected network printer; it opens nothing.
+    struct Ports;
+
+    impl DeviceHub for Ports {
+        fn models(&self) -> Vec<crate::services::ModelInfo> {
+            Vec::new()
+        }
+        fn scan(&self, _: u64) -> Result<Vec<DeviceInfo>, DeviceError> {
+            Err(DeviceError::Other("not used".into()))
+        }
+        fn usb_ports(&self) -> Vec<DeviceInfo> {
+            vec![device("usb:/dev/cu.usbmodem1")]
+        }
+        fn connected(&self) -> Vec<DeviceInfo> {
+            vec![device("tcp:10.0.0.5?model=generic.zpl_203")]
+        }
+        fn connect(&self, _: &str) -> Result<DeviceInfo, DeviceError> {
+            Err(DeviceError::Other("not used".into()))
+        }
+        fn disconnect(&self, _: &str) -> Result<(), DeviceError> {
+            Err(DeviceError::Other("not used".into()))
+        }
+        fn status(&self, _: &str) -> Result<crate::services::DeviceStatus, DeviceError> {
+            Err(DeviceError::Other("not used".into()))
+        }
+        fn print(
+            &self,
+            _: &str,
+            _: crate::services::PrintRequest,
+            _: &crate::services::JobControl,
+        ) -> Result<crate::services::PrintReport, DeviceError> {
+            Err(DeviceError::Other("not used".into()))
+        }
+    }
+
+    fn device(address: &str) -> DeviceInfo {
+        DeviceInfo {
+            address: address.to_owned(),
+            name: String::new(),
+            connected: false,
+            model: None,
+            firmware: None,
+            hardware: None,
+            serial: None,
+        }
+    }
+
+    #[test]
+    fn connecting_without_print_permission_is_limited_to_found_printers() {
+        let mut p = Policy::restricted(Vec::new());
+        for address in [
+            "ble:AA:BB",
+            "ble:AA:BB?model=phomemo.m110",
+            "sim:",
+            "usb:/dev/cu.usbmodem1",
+            "usb:/dev/cu.usbmodem1?model=generic.tspl_203",
+            "tcp:10.0.0.5?model=generic.zpl_203",
+        ] {
+            assert!(p.check_connect(address, &Ports).is_ok(), "{address}");
+        }
+        let refused = [
+            "tcp:10.0.0.5",
+            "Tcp:10.0.0.6:22",
+            " tcp:10.0.0.6",
+            "usb:/dev/cu.usbmodem2",
+            "usb: /dev/cu.usbmodem1",
+            "usb:/dev/cu.usbmodem1/../disk0",
+            "usb:/dev/cu.usbmodem1?model=x/../../disk0",
+            "lpr:printer",
+            "",
+        ];
+        for address in refused {
+            let e = p.check_connect(address, &Ports).unwrap_err();
+            assert_eq!(e.code, ErrorCode::Forbidden, "{address}");
+            assert!(e.hint.is_some(), "{address}");
+        }
+        let e = p.check_connect("usb:/dev/null", &Ports).unwrap_err();
+        assert_eq!(e.accepted.unwrap(), ["usb:/dev/cu.usbmodem1"]);
+
+        p.allow_print = true;
+        for address in refused {
+            assert!(p.check_connect(address, &Ports).is_ok(), "{address}");
+        }
+        // The file roots hold with the print permission too.
+        assert!(p.check_connect("fake:/", &Ports).is_err());
+        assert!(
+            Policy::unrestricted()
+                .check_connect("fake:/", &Ports)
+                .is_ok()
+        );
     }
 
     #[cfg(unix)]

@@ -85,6 +85,10 @@ public enum AssistantError: Error, Equatable {
     case noField(field: String, fields: [String])
     case noLabel(String)
     case noPrinter
+    /// Not a printer the app knows or the last scan found.
+    case unknownPrinter(String)
+    /// Another printer is connected, and reading a status must not drop it.
+    case otherPrinterConnected(name: String)
     case badCopies(max: Int)
     /// The user has not turned on "Allow assistants to print".
     case printNotAllowed
@@ -215,18 +219,22 @@ public final class Assistant {
             if app.debug { add(PrinterInfo(printerId: AppState.simAddress, name: simulatorName, connected: false, model: "")) }
             if scan {
                 let r = try await engine.call("device.scan", ["timeout_ms": JSON(Self.scanMs)])
-                for d in (r["devices"]?.objects ?? []).compactMap(Device.from) where d.address.hasPrefix("ble:") {
-                    add(Self.info(d))
-                }
+                let near = (r["devices"]?.objects ?? []).compactMap(Device.from).filter { $0.address.hasPrefix("ble:") }
+                app.agentFound = Set(near.map(\.address))
+                for d in near { add(Self.info(d)) }
             }
             return found.filter(\.connected) + found.filter { !$0.connected }
         }
     }
 
-    /// Battery and paper of `printerId`, connecting to it first if needed.
+    /// Battery and paper of `printerId`, connecting to it first if no printer is connected.
+    /// Another connected printer stays connected, and the call fails.
     public func printerStatus(_ printerId: String) async throws -> PrinterReport {
         try await mapped {
-            let dev = try await app.connectNow(printerId)
+            if let p = app.printer, p.address != printerId, app.agentMayUse(printerId) {
+                throw AssistantError.otherPrinterConnected(name: p.name)
+            }
+            let dev = try await connect(printerId)
             let s = DeviceStatus.from(try await engine.call("device.status", ["address": JSON(printerId)]))
             return PrinterReport(
                 printerId: dev.address,
@@ -248,7 +256,7 @@ public final class Assistant {
             let file = try labelFile(labelId)
             let chosen = printerId.flatMap { $0.isEmpty ? nil : $0 }
             guard let address = chosen ?? defaultPrinterId() else { throw AssistantError.noPrinter }
-            _ = try await app.connectNow(address)
+            _ = try await connect(address)
             let docId = try await docId(engine.call("doc.open", ["path": JSON(file.path)]))
             let job = try await withDoc(docId) {
                 let r = try await self.engine.call("print.submit", [
@@ -304,6 +312,13 @@ public final class Assistant {
     }
 
     // MARK: - Helpers
+
+    /// Connect to `address`, which must be a printer the app knows or the last scan found: an
+    /// assistant cannot open an address of its own (#246). It does not change the saved printers.
+    private func connect(_ address: String) async throws -> Device {
+        guard app.agentMayUse(address) else { throw AssistantError.unknownPrinter(address) }
+        return try await app.connectNow(address, remember: false)
+    }
 
     /// Run `body` on an open document and close it afterwards, whatever happens.
     private func withDoc<T>(_ docId: String, _ body: () async throws -> T) async throws -> T {

@@ -33,7 +33,9 @@ conformance cannot be guarded by `#available` while the app targets iOS 18.
   - **Entities.** A `LabelEntity` id is the file name in the label folder, as the Android label
     id; its query lists the saved labels, newest first. A `TemplateEntity` id is the template
     ref, and its string query searches by name. A `PrinterEntity` id is the printer address;
-    an id the app does not list still resolves, so a saved shortcut keeps its printer.
+    an id the app does not list still resolves, so that a saved shortcut does not fall back to
+    the default printer. Update (#246): `Assistant` then refuses it unless the app knows the
+    printer, with the printer rules of ADR-0028.
   - **Fields** are a list of `name=value` texts, because an intent parameter cannot be a
     dictionary. The first `=` splits. Which elements are fields, and their names and
     kinds, follow ADR-0028.
