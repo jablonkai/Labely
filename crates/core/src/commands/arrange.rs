@@ -4,6 +4,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::element::validate_element;
 use crate::command::{Command, CommandError, CommandMeta, Ctx, element_not_found};
 use crate::document::{Document, ElementId};
 
@@ -93,15 +94,16 @@ fn union(doc: &Document, ids: &[ElementId]) -> (f64, f64, f64, f64) {
 }
 
 /// Move element `id` by (dx, dy); returns whether it moved.
-fn shift(doc: &mut Document, id: ElementId, dx: f64, dy: f64) -> bool {
+fn shift(doc: &mut Document, id: ElementId, dx: f64, dy: f64) -> Result<bool, CommandError> {
     let round = |v: f64| (v * 1000.0).round() / 1000.0;
     match doc.element_mut(id) {
         Some(e) if dx.abs() > 1e-9 || dy.abs() > 1e-9 => {
             e.x_mm = round(e.x_mm + dx);
             e.y_mm = round(e.y_mm + dy);
-            true
+            validate_element(e)?;
+            Ok(true)
         }
-        _ => false,
+        _ => Ok(false),
     }
 }
 
@@ -152,7 +154,7 @@ impl Command for Align {
                 AlignEdge::Bottom => (0.0, target.3 - b.3),
                 AlignEdge::Middle => (0.0, (target.1 + target.3 - b.1 - b.3) / 2.0),
             };
-            if shift(doc, id, dx, dy) {
+            if shift(doc, id, dx, dy)? {
                 moved.push(id);
             }
         }
@@ -229,7 +231,7 @@ impl Command for Distribute {
             let d = pos - lo;
             if i != 0 && i != last {
                 let (dx, dy) = if h { (d, 0.0) } else { (0.0, d) };
-                if shift(doc, id, dx, dy) {
+                if shift(doc, id, dx, dy)? {
                     moved.push(id);
                 }
             }

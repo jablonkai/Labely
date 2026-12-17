@@ -1081,6 +1081,7 @@ impl Command for Duplicate {
         copy.locked = false;
         copy.group = None;
         copy.mirror = None;
+        validate_element(&copy)?;
         let page = page.unwrap_or(0);
         if let Some(pg) = doc.pages.get_mut(page) {
             pg.elements.push(copy);

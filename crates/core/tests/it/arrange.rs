@@ -156,3 +156,33 @@ fn lock_and_unlock() {
         json!({"id": a, "x_mm": 5, "y_mm": 5}),
     );
 }
+
+#[test]
+fn arranging_out_of_range_is_refused() {
+    let mut s = session_with_doc();
+    // The right edge of `far` is at 15 000 mm.
+    let far = rect(&mut s, 9_000.0, 0.0, 6_000.0, 2.0);
+    let a = rect(&mut s, 0.0, 0.0, 2.0, 2.0);
+    let b = rect(&mut s, 8_999.0, 0.0, 2.0, 2.0);
+    let before = s.doc(None).unwrap().clone();
+    let e = err(
+        &mut s,
+        "element.align",
+        json!({"ids": [a, b, far], "edge": "right"}),
+    );
+    assert_eq!(e.code, ErrorCode::BadParams);
+    assert_eq!(*s.doc(None).unwrap(), before, "nothing was moved");
+
+    // Between two wide elements the even gap can start past the limit too.
+    let mut s = session_with_doc();
+    let wide = rect(&mut s, 5_000.0, 0.0, 10_000.0, 2.0);
+    let mid = rect(&mut s, 6_000.0, 0.0, 2.0, 2.0);
+    let last = rect(&mut s, 10_000.0, 0.0, 10_000.0, 2.0);
+    let before = s.doc(None).unwrap().clone();
+    err(
+        &mut s,
+        "element.distribute",
+        json!({"ids": [wide, mid, last], "axis": "horizontal"}),
+    );
+    assert_eq!(*s.doc(None).unwrap(), before, "nothing was moved");
+}

@@ -550,3 +550,46 @@ fn oversized_span_and_cell_fonts_are_refused_and_clamped_on_open() {
     assert_eq!(elements[0]["cells"][0][1]["font_size_pt"], 1000.0);
     assert_eq!(elements[1]["spans"][0]["font_size_pt"], 1000.0);
 }
+
+#[test]
+fn duplicates_out_of_range_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("far.labely");
+    let mut s = session_with_doc();
+    let mut add = |x: f64, y: f64| {
+        ok(
+            &mut s,
+            "element.add_rect",
+            json!({"x_mm": x, "y_mm": y, "width_mm": 5, "height_mm": 5}),
+        )["id"]
+            .clone()
+    };
+    let near = add(1.0, 1.0);
+    let right = add(9_999.0, 1.0);
+    let top = add(1.0, -9_999.0);
+    let before = s.doc(None).unwrap().clone();
+
+    // The default offset is 2 mm.
+    let e = err(&mut s, "element.duplicate", json!({"id": right}));
+    assert_eq!(e.code, ErrorCode::BadParams);
+    assert_eq!(e.param.as_deref(), Some("x_mm"));
+    let e = err(&mut s, "element.duplicate", json!({"id": top, "dy_mm": -2}));
+    assert_eq!(e.param.as_deref(), Some("y_mm"));
+    // A selection is duplicated in a batch: one bad copy and none are made.
+    let steps = json!([
+        {"id": "element.duplicate", "params": {"id": near}},
+        {"id": "element.duplicate", "params": {"id": right}},
+    ]);
+    err(&mut s, "command.batch", json!({"steps": steps}));
+    assert_eq!(*s.doc(None).unwrap(), before, "nothing was duplicated");
+
+    // A copy right at the limit is fine, and the file opens again.
+    ok(
+        &mut s,
+        "element.duplicate",
+        json!({"id": right, "dx_mm": 1}),
+    );
+    let path = path.to_str().unwrap();
+    ok(&mut s, "doc.save", json!({"path": path}));
+    ok(&mut s, "doc.open", json!({"path": path}));
+}
