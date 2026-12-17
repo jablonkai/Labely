@@ -10,7 +10,7 @@ repository.workspace = true
 [features]
 default = []
 ble = ["dep:btleplug", "dep:tokio", "dep:futures"]
-serial = ["dep:serialport"]
+serial = ["dep:serialport", "dep:nix"]
 
 [dependencies]
 thiserror.workspace = true
@@ -19,6 +19,9 @@ btleplug = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }
 serialport = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, optional = true }
 
 [[example]]
 name = "ble_scan"

@@ -68,12 +68,15 @@ pub enum RenderIssue {
         element_id: ElementId,
         requested: String,
     },
-    /// Placement of a drawn code: blank dots between the symbol and its box on the
-    /// quiet-zone sides, and the quiet zone the symbology needs, in modules.
+    /// Placement of a drawn code: blank dots between the symbol and the left/right and the
+    /// top/bottom sides of its box, before the element is rotated (a 1D code needs no quiet
+    /// zone above and below, so its `slack_y_dots` is 0), and the quiet zone the symbology
+    /// needs, in modules.
     CodeLayout {
         element_id: ElementId,
         module_dots: u32,
-        slack_dots: u32,
+        slack_x_dots: u32,
+        slack_y_dots: u32,
         quiet_modules: u32,
     },
     /// The text [`Renderer::decode_codes`] reads from a drawn barcode. It differs from the

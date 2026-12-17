@@ -1,6 +1,6 @@
 //! Size-bounded reads of files and base64 params.
 
-use std::fs::File;
+use std::fs::{File, Metadata};
 use std::io::{self, Read};
 use std::path::Path;
 
@@ -20,17 +20,57 @@ impl From<io::Error> for ReadError {
 }
 
 /// Read the regular file at `path`, holding at most `max` + 1 bytes of it. Anything else is
-/// refused before it is opened: opening a pipe nobody writes to never returns.
+/// refused, if possible before it is opened: that alone can have an effect on a device.
 pub(crate) fn read_bounded(path: &Path, max: usize) -> Result<Vec<u8>, ReadError> {
-    if !std::fs::metadata(path)?.is_file() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file").into());
-    }
-    let file = File::open(path)?;
+    require_regular(&std::fs::metadata(path)?)?;
+    let file = open_regular(path)?;
     if file.metadata()?.len() > max as u64 {
         return Err(ReadError::TooLarge);
     }
     // The file may still grow, and some report no length.
     read_at_most(file, max)
+}
+
+fn require_regular(meta: &Metadata) -> io::Result<()> {
+    if meta.is_file() {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "not a regular file",
+    ))
+}
+
+/// Open `path` and check what was opened, which a file swapped in meanwhile cannot change.
+fn open_regular(path: &Path) -> io::Result<File> {
+    let file = open_nonblocking(path)?;
+    require_regular(&file.metadata()?)?;
+    Ok(file)
+}
+
+/// Opening a pipe nobody writes to would otherwise never return. Reads of a regular file are
+/// the same in this mode.
+#[cfg(unix)]
+fn open_nonblocking(path: &Path) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut opts = File::options();
+    opts.read(true).custom_flags(libc::O_NONBLOCK);
+    // A file server's lease (e.g. Samba's) makes the open fail instead of wait: give it time.
+    for _ in 0..100 {
+        match opts.open(path) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            opened => return opened,
+        }
+    }
+    opts.open(path)
+}
+
+/// Opening a pipe does not wait here.
+#[cfg(not(unix))]
+fn open_nonblocking(path: &Path) -> io::Result<File> {
+    File::open(path)
 }
 
 fn read_at_most(from: impl Read, max: usize) -> Result<Vec<u8>, ReadError> {
@@ -81,6 +121,30 @@ mod tests {
             read_bounded(&dir.path().join("missing"), 5),
             Err(ReadError::Io(e)) if e.kind() == io::ErrorKind::NotFound
         ));
+    }
+
+    /// What [`read_bounded`] meets when the file is swapped for a pipe after its first check.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_is_refused_after_opening_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        assert!(made.unwrap().success());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(open_regular(&path).map(|_| ())));
+        let opened = rx.recv_timeout(std::time::Duration::from_secs(30));
+        let e = opened.expect("the open blocks").unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn a_large_file_is_read_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        let bytes: Vec<u8> = (0..5_000_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(read_bounded(&path, bytes.len()).unwrap() == bytes);
     }
 
     #[test]

@@ -1,10 +1,13 @@
 //! USB CDC-ACM serial transport (protocol.md §3.2). Framing is identical to BLE.
 
 use std::fmt;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{self, ErrorKind};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use serialport::{DataBits, FlowControl, Parity, SerialPort, SerialPortType, StopBits};
+use serialport::{
+    ClearBuffer, DataBits, FlowControl, Parity, SerialPort, SerialPortType, StopBits,
+};
 
 use crate::{Discovered, Transport, TransportError, TransportInfo, TransportKind};
 
@@ -20,6 +23,37 @@ const READ_SLICE: Duration = Duration::from_millis(20);
 /// How long the printer may accept no bytes, for example while it heats or feeds, before
 /// `send` gives up.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long `close` waits for the OS, which may wait for the printer to take its last bytes.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+
+trait Port: SerialPort {
+    /// Make writes return instead of waiting until the printer accepts every byte. Windows
+    /// needs no switch: the port timeout bounds its writes.
+    fn set_nonblocking(&mut self, _on: bool) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(unix)]
+impl Port for serialport::TTYPort {
+    fn set_nonblocking(&mut self, on: bool) -> io::Result<()> {
+        use std::os::fd::AsRawFd;
+
+        use nix::fcntl::{FcntlArg, OFlag, fcntl};
+
+        // `serialport` leaves no other status flag set.
+        let flags = if on {
+            OFlag::O_NONBLOCK
+        } else {
+            OFlag::empty()
+        };
+        fcntl(self.as_raw_fd(), FcntlArg::F_SETFL(flags))?;
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+impl Port for serialport::COMPort {}
 
 /// List USB serial ports. Never fails just because nothing is plugged in.
 pub fn list() -> Result<Vec<Discovered>, TransportError> {
@@ -71,7 +105,7 @@ pub fn open(path: &str, baud: u32) -> Result<SerialTransport, TransportError> {
         .stop_bits(StopBits::One)
         .flow_control(FlowControl::None)
         .timeout(READ_SLICE)
-        .open()
+        .open_native()
         .map_err(|e| match e.kind() {
             serialport::ErrorKind::NoDevice => TransportError::NotFound(path.to_owned()),
             _ => TransportError::Io(e.into()),
@@ -83,7 +117,7 @@ pub fn open(path: &str, baud: u32) -> Result<SerialTransport, TransportError> {
     };
     Ok(SerialTransport {
         info,
-        port: Some(port),
+        port: Some(Box::new(port)),
         write_timeout: WRITE_TIMEOUT,
     })
 }
@@ -91,7 +125,7 @@ pub fn open(path: &str, baud: u32) -> Result<SerialTransport, TransportError> {
 /// An open serial port.
 pub struct SerialTransport {
     info: TransportInfo,
-    port: Option<Box<dyn SerialPort>>,
+    port: Option<Box<dyn Port>>,
     write_timeout: Duration,
 }
 
@@ -104,7 +138,7 @@ impl fmt::Debug for SerialTransport {
     }
 }
 
-fn map_io(e: std::io::Error) -> TransportError {
+fn map_io(e: io::Error) -> TransportError {
     match e.kind() {
         ErrorKind::BrokenPipe | ErrorKind::NotConnected | ErrorKind::UnexpectedEof => {
             TransportError::Disconnected
@@ -114,7 +148,7 @@ fn map_io(e: std::io::Error) -> TransportError {
 }
 
 /// Write all of `bytes`, failing once the port has accepted nothing for `timeout`.
-fn write_all(port: &mut dyn SerialPort, bytes: &[u8], timeout: Duration) -> std::io::Result<()> {
+fn write_all(port: &mut dyn Port, bytes: &[u8], timeout: Duration) -> io::Result<()> {
     let mut rest = bytes;
     let mut progress = Instant::now();
     while !rest.is_empty() {
@@ -141,14 +175,56 @@ fn write_all(port: &mut dyn SerialPort, bytes: &[u8], timeout: Duration) -> std:
     Ok(())
 }
 
+/// Wait until the OS has sent everything, failing once nothing has left for `timeout`. `flush`
+/// (`tcdrain`, `FlushFileBuffers`) does the same but cannot be interrupted.
+fn drain(port: &dyn Port, timeout: Duration) -> io::Result<()> {
+    let mut left = port.bytes_to_write()?;
+    let mut progress = Instant::now();
+    while left > 0 {
+        if progress.elapsed() >= timeout {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        std::thread::sleep(Duration::from_millis(1));
+        let now = port.bytes_to_write()?;
+        if now < left {
+            progress = Instant::now();
+        }
+        left = now;
+    }
+    Ok(())
+}
+
+/// Drop `value` on another thread and wait at most `timeout` for it.
+fn drop_within<T: Send + 'static>(value: T, timeout: Duration) {
+    let (done, dropped) = mpsc::channel();
+    // If no thread can start, `value` drops here.
+    let thread = std::thread::Builder::new()
+        .name("serial-close".into())
+        .spawn(move || {
+            drop(value);
+            let _ = done.send(());
+        });
+    if thread.is_ok() {
+        let _ = dropped.recv_timeout(timeout);
+    }
+}
+
 impl Transport for SerialTransport {
     fn send(&mut self, bytes: &[u8]) -> Result<(), TransportError> {
         let port = self.port.as_mut().ok_or(TransportError::Disconnected)?;
         // The port has one timeout for both directions; `recv` sets its own.
         port.set_timeout(self.write_timeout)
             .map_err(|e| map_io(e.into()))?;
-        write_all(port.as_mut(), bytes, self.write_timeout).map_err(map_io)?;
-        port.flush().map_err(map_io)
+        port.set_nonblocking(true).map_err(map_io)?;
+        let sent = write_all(port.as_mut(), bytes, self.write_timeout)
+            .and_then(|()| drain(port.as_ref(), self.write_timeout));
+        if sent.is_err() {
+            // Otherwise closing the port waits for these bytes.
+            let _ = port.clear(ClearBuffer::Output);
+        }
+        // A non-blocking close could drop the end of a finished print.
+        let blocking = port.set_nonblocking(false);
+        sent.and(blocking).map_err(map_io)
     }
 
     fn recv(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, TransportError> {
@@ -182,36 +258,49 @@ impl Transport for SerialTransport {
     }
 
     fn close(&mut self) {
-        self.port = None;
+        if let Some(port) = self.port.take() {
+            drop_within(port, CLOSE_TIMEOUT);
+        }
+    }
+}
+
+impl Drop for SerialTransport {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
-    use std::io;
+    use std::io::{Read, Write};
     use std::sync::{Arc, Mutex, MutexGuard};
 
-    use serialport::{ClearBuffer, Result as PortResult};
+    use serialport::Result as PortResult;
 
     use super::*;
 
     #[derive(Default)]
-    struct Port {
+    struct State {
         timeout: Duration,
         /// Results of the next writes, each after a pause; then everything is accepted.
         writes: VecDeque<(Duration, io::Result<usize>)>,
         written: Vec<u8>,
+        /// Results of the next output queue checks; the last one stays.
+        queued: VecDeque<u32>,
+        cleared: bool,
         write_timeouts: Vec<Duration>,
         input: Vec<u8>,
         read_timeouts: Vec<Duration>,
     }
 
     #[derive(Clone, Default)]
-    struct FakePort(Arc<Mutex<Port>>);
+    struct FakePort(Arc<Mutex<State>>);
+
+    impl Port for FakePort {}
 
     impl FakePort {
-        fn lock(&self) -> MutexGuard<'_, Port> {
+        fn lock(&self) -> MutexGuard<'_, State> {
             self.0.lock().unwrap()
         }
 
@@ -267,7 +356,7 @@ mod tests {
         }
 
         fn flush(&mut self) -> io::Result<()> {
-            Ok(())
+            panic!("flush cannot be interrupted")
         }
     }
 
@@ -296,8 +385,16 @@ mod tests {
         fn read_ring_indicator(&mut self) -> PortResult<bool> { Ok(false) }
         fn read_carrier_detect(&mut self) -> PortResult<bool> { Ok(true) }
         fn bytes_to_read(&self) -> PortResult<u32> { Ok(self.lock().input.len() as u32) }
-        fn bytes_to_write(&self) -> PortResult<u32> { Ok(0) }
-        fn clear(&self, _: ClearBuffer) -> PortResult<()> { Ok(()) }
+        fn bytes_to_write(&self) -> PortResult<u32> {
+            let mut p = self.lock();
+            let next = if p.queued.len() > 1 { p.queued.pop_front() } else { p.queued.front().copied() };
+            Ok(next.unwrap_or(0))
+        }
+        fn clear(&self, buffer: ClearBuffer) -> PortResult<()> {
+            assert!(matches!(buffer, ClearBuffer::Output));
+            self.lock().cleared = true;
+            Ok(())
+        }
         fn try_clone(&self) -> PortResult<Box<dyn SerialPort>> { Ok(Box::new(self.clone())) }
         fn set_break(&self) -> PortResult<()> { Ok(()) }
         fn clear_break(&self) -> PortResult<()> { Ok(()) }
@@ -370,6 +467,90 @@ mod tests {
         let err = port.transport(WRITE_TIMEOUT).send(&[0; 10]).unwrap_err();
         assert!(matches!(err, TransportError::Disconnected), "{err:?}");
         assert_eq!(port.lock().write_timeouts.len(), 1);
+    }
+
+    #[test]
+    fn send_waits_for_the_output_queue() {
+        let port = FakePort::default();
+        // Each step is progress, so only the sum is longer than the deadline.
+        port.lock().queued = (0..100).rev().collect();
+        port.transport(Duration::from_millis(80))
+            .send(&[0; 10])
+            .unwrap();
+        assert_eq!(port.lock().queued, [0]);
+        assert!(!port.lock().cleared);
+    }
+
+    #[test]
+    fn send_gives_up_on_a_stuck_output_queue() {
+        let port = FakePort::default();
+        port.lock().queued = [9, 5].into();
+        let err = port
+            .transport(Duration::from_millis(50))
+            .send(&[0; 10])
+            .unwrap_err();
+        assert!(
+            matches!(&err, TransportError::Io(e) if e.kind() == ErrorKind::TimedOut),
+            "{err:?}"
+        );
+        assert!(port.lock().cleared);
+    }
+
+    /// Run `send` then `close` on a terminal whose other end never reads.
+    #[cfg(unix)]
+    fn send_to_a_stopped_terminal(len: usize) -> Result<(), TransportError> {
+        let (_printer, port) = serialport::TTYPort::pair().unwrap();
+        let mut t = FakePort::default().transport(Duration::from_millis(300));
+        t.port = Some(Box::new(port));
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let sent = t.send(&vec![0; len]);
+            let start = Instant::now();
+            t.close();
+            tx.send((sent, start.elapsed())).unwrap();
+        });
+        let (sent, closing) = rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("send or close blocked");
+        assert!(closing < CLOSE_TIMEOUT, "close took {closing:?}");
+        sent
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stopped_terminal_does_not_block_the_write() {
+        let err = send_to_a_stopped_terminal(200_000).unwrap_err();
+        assert!(
+            matches!(&err, TransportError::Io(e) if e.kind() == ErrorKind::TimedOut),
+            "{err:?}"
+        );
+    }
+
+    /// Linux pseudo-terminals report no queued output, so only macOS can stall here.
+    #[cfg(unix)]
+    #[test]
+    fn a_stopped_terminal_does_not_block_the_drain() {
+        let sent = send_to_a_stopped_terminal(100);
+        if cfg!(target_os = "macos") {
+            assert!(
+                matches!(&sent, Err(TransportError::Io(e)) if e.kind() == ErrorKind::TimedOut),
+                "{sent:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn closing_does_not_wait_for_a_stuck_port() {
+        struct Stuck(mpsc::Receiver<()>);
+        impl Drop for Stuck {
+            fn drop(&mut self) {
+                let _ = self.0.recv_timeout(Duration::from_secs(20));
+            }
+        }
+        let (_release, stuck) = mpsc::channel();
+        let start = Instant::now();
+        drop_within(Stuck(stuck), Duration::from_millis(50));
+        assert!(start.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

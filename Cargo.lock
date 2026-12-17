@@ -2977,6 +2977,7 @@ dependencies = [
  "csv",
  "insta",
  "labely-testkit",
+ "libc",
  "miniz_oxide 0.9.1",
  "quick-xml 0.42.0",
  "schemars",
@@ -3116,6 +3117,7 @@ version = "0.1.0"
 dependencies = [
  "btleplug",
  "futures",
+ "nix 0.26.4",
  "serde",
  "serialport",
  "thiserror 2.0.21",

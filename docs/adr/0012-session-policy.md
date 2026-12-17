@@ -50,7 +50,8 @@ and new file-taking commands could slip past it.
   allowed, every address works. `fake:<dir>` follows the file roots in both cases.
 - **Bounded reads.** Update (#267): file commands read through a size limit (a document file:
   256 MiB, which `doc.save` also refuses to exceed) and refuse anything that is not a regular
-  file, such as a named pipe, which could block or never end.
+  file, such as a named pipe, which could block or never end. Update (#346): the opened file is
+  checked again, so one swapped in after the first check is refused too.
 
 ## Consequences
 - Update (#215, #282): `labely watch` is the one CLI command that restricts itself, to its
