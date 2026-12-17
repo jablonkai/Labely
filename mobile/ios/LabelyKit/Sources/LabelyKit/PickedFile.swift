@@ -26,16 +26,16 @@ enum PickedFile {
         try await offMain { try copyNow(url, to: target) }
     }
 
-    /// Copy `files` under their names into a new folder of `importsDir`, all or none. `discard`
-    /// one of the copies when the engine is done with them.
-    static func stage(_ files: [(url: URL, name: String)], in dataDir: URL) async throws -> [URL] {
+    /// Have each of `files` written under its name into a new folder of `importsDir`, one after
+    /// the other, all or none. `discard` one of the copies when the engine is done with them.
+    static func stage(_ files: [(name: String, write: @Sendable (URL) throws -> Void)], in dataDir: URL) async throws -> [URL] {
         try await offMain {
             let folder = importsDir(dataDir).appendingPathComponent(UUID().uuidString, isDirectory: true)
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 return try files.map { file in
                     let copy = folder.appendingPathComponent(file.name)
-                    try copyNow(file.url, to: copy)
+                    try autoreleasepool { try file.write(copy) }
                     return copy
                 }
             } catch {
@@ -46,7 +46,7 @@ enum PickedFile {
     }
 
     static func stage(_ url: URL, in dataDir: URL) async throws -> URL {
-        try await stage([(url, url.lastPathComponent)], in: dataDir)[0]
+        try await stage([(url.lastPathComponent, { @Sendable copy in try copyNow(url, to: copy) })], in: dataDir)[0]
     }
 
     /// Remove the folder `stage` made for `copy`.

@@ -232,6 +232,7 @@ private struct Toast: View {
         case .failure(let e): L(e)
         case .printerLost: L("printer_lost")
         case .calibrated: L("calibrated")
+        case .picturesLeftOut: L("data_images_limit", ImageImport.maxDataImages)
         case .linkOpened: L("share_opened")
         }
     }

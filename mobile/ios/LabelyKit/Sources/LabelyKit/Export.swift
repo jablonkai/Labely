@@ -121,6 +121,8 @@ extension EditorState {
 public enum ImageImport {
     /// The longer side of an embedded image, in pixels.
     public static let maxPixels = 1024
+    /// Most pictures attached as data at once, as on Android.
+    public static let maxDataImages = 100
 
     public struct Prepared: Sendable, Equatable {
         public let png: Data
@@ -131,23 +133,57 @@ public enum ImageImport {
     /// Decode `data` (any format ImageIO reads), apply its orientation, scale it down so the
     /// longer side is at most `maxPixels`, and encode it as PNG.
     public static func prepare(_ data: Data) throws -> Prepared {
+        let image = try thumbnail(CGImageSourceCreateWithData(data as CFData, nil))
+        return Prepared(png: try encode(image, as: .png), width: image.width, height: image.height)
+    }
+
+    /// `data` ready for `data.attach_images`: a small upright picture that the engine reads stays
+    /// as it is; any other is scaled as in `prepare` and encoded as PNG when it has transparency,
+    /// else as JPEG (a photo stays small in the document).
+    static func dataImage(_ data: Data) throws -> Data {
+        let src = CGImageSourceCreateWithData(data as CFData, nil)
+        if let src, fitsAsIs(src, bytes: data.count) { return data }
+        let image = try thumbnail(src)
+        let opaque = [.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
+        return try encode(image, as: opaque ? .jpeg : .png)
+    }
+
+    private static func fitsAsIs(_ src: CGImageSource, bytes: Int) -> Bool {
+        guard let type = CGImageSourceGetType(src) as String?,
+              [UTType.png, .jpeg, .bmp, .webP].contains(where: { $0.identifier == type }),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let width = props[kCGImagePropertyPixelWidth] as? Int,
+              let height = props[kCGImagePropertyPixelHeight] as? Int
+        else { return false }
+        // No larger than its raw pixels may be: metadata can outweigh a small picture.
+        return max(width, height) <= maxPixels && (props[kCGImagePropertyOrientation] as? Int ?? 1) == 1
+            && bytes <= maxPixels * maxPixels * 4
+    }
+
+    /// The picture upright, its longer side at most `maxPixels`.
+    private static func thumbnail(_ src: CGImageSource?) throws -> CGImage {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixels,
         ]
-        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+        guard let src,
               let image = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary)
         else { throw CommandFailure(code: "bad_params", message: "cannot read the image", hint: nil) }
+        return image
+    }
+
+    private static func encode(_ image: CGImage, as type: UTType) throws -> Data {
         let out = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else {
+        guard let dest = CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil) else {
             throw CommandFailure(code: "internal", message: "cannot encode the image", hint: nil)
         }
-        CGImageDestinationAddImage(dest, image, nil)
+        // The quality counts for JPEG only.
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
         guard CGImageDestinationFinalize(dest) else {
             throw CommandFailure(code: "internal", message: "cannot encode the image", hint: nil)
         }
-        return Prepared(png: out as Data, width: image.width, height: image.height)
+        return out as Data
     }
 
     /// The largest frame with the picture's aspect ratio inside the label, 1 mm from its edges,

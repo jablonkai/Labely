@@ -333,19 +333,35 @@ extension EditorState {
     }
 
     /// One record per picked image (`data.attach_images`): the images go into the `image`
-    /// column and an image element bound to it is placed. The files are copied into the data
-    /// directory for the engine to read and removed again; when one cannot be copied, none is
-    /// attached. `urls` may be security-scoped.
+    /// column and an image element bound to it is placed. They are scaled down into the data
+    /// directory for the engine to read and removed again; when one cannot be read, none is
+    /// attached. Only the first `ImageImport.maxDataImages` are taken,
+    /// and a message says so when there were more. `urls` may be security-scoped.
     @discardableResult
     public func attachImages(_ urls: [URL]) -> Task<Void, Never> {
+        attachImages(urls) { try ImageImport.dataImage(PickedFile.read($0)) }
+    }
+
+    /// Each picture is loaded, written and let go before the next, so a long list is never in
+    /// memory at once.
+    func attachImages(_ urls: [URL], load: @escaping @Sendable (URL) throws -> Data) -> Task<Void, Never> {
         Task {
             // Numbered, so two files of the same name both arrive.
-            let files = urls.prefix(500).enumerated().map { (url: $1, name: "\($0 + 1)-\($1.lastPathComponent)") }
+            let files = urls.prefix(ImageImport.maxDataImages).enumerated().map { i, url in
+                (name: "\(i + 1)-\(url.lastPathComponent)", write: { @Sendable (copy: URL) in try load(url).write(to: copy, options: .withoutOverwriting) })
+            }
             var copies: [URL] = []
             await app.report { copies = try await PickedFile.stage(files, in: engine.dataDir) }
             guard let first = copies.first else { return }
             cleanUp()
-            await exec("data.attach_images", ["paths": .array(copies.map { JSON($0.path) })], select: true).value
+            await app.report {
+                let r = try await engine.call("data.attach_images", ["doc_id": JSON(docId), "paths": .array(copies.map { JSON($0.path) })])
+                if let id = r["element_id"]?.int64 { selectedId = id }
+                saved = false
+                try await refresh()
+                try await save()
+                if urls.count > copies.count { app.message = .picturesLeftOut }
+            }
             PickedFile.discard(first)
         }
     }

@@ -2,7 +2,9 @@ import Contacts
 import CoreGraphics
 import Foundation
 import ImageIO
+import Synchronization
 import Testing
+import UniformTypeIdentifiers
 
 @testable import LabelyKit
 
@@ -224,6 +226,17 @@ struct ParityLogicTests {
         #expect(small.width == 300 && small.height == 400)
         #expect(throws: CommandFailure.self) { try ImageImport.prepare(Data("not an image".utf8)) }
     }
+}
+
+/// `picture` in another format, with an EXIF orientation.
+func encoded(_ picture: Data, as type: UTType, orientation: Int) throws -> Data {
+    let src = try #require(CGImageSourceCreateWithData(picture as CFData, nil))
+    let image = try #require(CGImageSourceCreateImageAtIndex(src, 0, nil))
+    let out = NSMutableData()
+    let dest = try #require(CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil))
+    CGImageDestinationAddImage(dest, image, [kCGImagePropertyOrientation: orientation] as CFDictionary)
+    try #require(CGImageDestinationFinalize(dest))
+    return out as Data
 }
 
 /// A grey test picture with a black box, as PNG.
@@ -464,7 +477,7 @@ struct ParityTests {
         #expect(try refused())
         // All or none: the small picture before the large one is not attached alone.
         let small = picked.appendingPathComponent("small.png")
-        try Data("x".utf8).write(to: small)
+        try png(width: 20, height: 10).write(to: small)
         await ed.attachImages([small, try big("big.png")]).value
         #expect(try refused())
         // The data and its spreadsheet are still there to read again.
@@ -503,6 +516,68 @@ struct ParityTests {
         await ed.attachImages([png, same]).value
         #expect(app.message == nil && ed.data?.rowCount == 2)
         #expect(try imports().isEmpty)
+    }
+
+    /// Issue #344: each picture is on disk before the next is loaded, and at most 100 are taken.
+    @Test func loadsPicturesOneByOne() async throws {
+        let ed = try await editor()
+        let folder = PickedFile.importsDir(dir)
+        let picture = try png(width: 20, height: 10)
+        let onDisk = Mutex<[Int]>([])
+        let urls = (1...101).map { dir.appendingPathComponent("p\($0).png") }
+        await ed.attachImages(urls) { _ in
+            let copies = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?
+                .filter { ($0 as? URL)?.pathExtension == "png" }.count ?? 0
+            onDisk.withLock { $0.append(copies) }
+            return picture
+        }.value
+        #expect(app.message == .picturesLeftOut && ed.data?.rowCount == 100)
+        #expect(onDisk.withLock { $0 } == Array(0..<100))
+        #expect(ed.rows.prefix(2).map(\.last) == ["1-p1.png", "2-p2.png"])
+        #expect(try imports().isEmpty)
+
+        // Exactly the limit leaves nothing out.
+        app.message = nil
+        await ed.attachImages(Array(urls.prefix(100))) { _ in picture }.value
+        #expect(app.message == nil && ed.data?.rowCount == 100)
+
+        // One that cannot be read: nothing is attached and the copies go.
+        await ed.attachImages(Array(urls.prefix(2))) { url in
+            if url == urls[1] { throw CocoaError(.fileReadCorruptFile) }
+            return picture
+        }.value
+        #expect(app.message != nil && ed.data?.rowCount == 100)
+        #expect(try imports().isEmpty)
+    }
+
+    /// Issue #344: large pictures are scaled down; a small one is attached as it is.
+    @Test func scalesPicturesAttachedAsData() async throws {
+        let ed = try await editor()
+        let small = try png(width: 300, height: 400)
+        let large = try png(width: 3000, height: 1500)
+        let urls = [dir.appendingPathComponent("large.png"), dir.appendingPathComponent("small.png")]
+        try large.write(to: urls[0])
+        try small.write(to: urls[1])
+        await ed.attachImages(urls).value
+        #expect(app.message == nil)
+        #expect(ed.rows.map(\.last) == ["1-large.png", "2-small.png"])
+
+        #expect(try ImageImport.dataImage(small) == small)
+        let scaled = try ImageImport.prepare(ImageImport.dataImage(large))
+        #expect(scaled.width == 1024 && scaled.height == 512)
+
+        // A photo stays a JPEG, turned upright even when it is small.
+        let jpeg: [UInt8] = [0xFF, 0xD8, 0xFF]
+        let upright = try encoded(small, as: .jpeg, orientation: 1)
+        #expect(try ImageImport.dataImage(upright) == upright)
+        let turned = try ImageImport.dataImage(encoded(small, as: .jpeg, orientation: 6))
+        #expect(turned.starts(with: jpeg))
+        let size = try ImageImport.prepare(turned)
+        #expect(size.width == 400 && size.height == 300)
+        #expect(try ImageImport.dataImage(encoded(large, as: .jpeg, orientation: 1)).starts(with: jpeg))
+        // The engine reads no TIFF; transparency keeps it a PNG.
+        #expect(try ImageImport.dataImage(encoded(small, as: .tiff, orientation: 1)).starts(with: [0x89, 0x50, 0x4E, 0x47]))
+        #expect(throws: CommandFailure.self) { try ImageImport.dataImage(Data("not an image".utf8)) }
     }
 
     /// The copy of a PDF lives as long as its pages, and until a started import has read it (#262).
