@@ -25,8 +25,9 @@ new agent surface for something only the studio does to its own data directory).
   else is stored: no printer, no print job, no history, no secret.
 - **Atomic.** A copy is written to `<name>.tmp`, synced and renamed over the old one.
 - **When.** Each frame `LabelyApp::autosave` compares the documents that need saving
-  (`needs_save`: dirty, and not an empty new document) with the copies, by `Arc` identity. A
-  document that changed is written `AUTOSAVE_AFTER` (3 s) after the first change not yet
+  (`needs_save`: dirty, and not a new document nobody has worked on: no file, no elements,
+  data, serials or variables, nothing to undo, and not restored) with the copies, by `Arc`
+  identity. A document that changed is written `AUTOSAVE_AFTER` (3 s) after the first change not yet
   copied. Until then the frame asks for one `request_repaint_after`; with nothing to write it
   asks for nothing, so the idle window stays idle (#76).
 - **Off the UI thread.** The frame hands the document `Arc` to a writer thread
@@ -46,7 +47,8 @@ new agent surface for something only the studio does to its own data directory).
   the next start.
   - *Restore:* each document opens through `Session::adopt_unsaved`: unsaved, with its name
     and its file path, no undo history. The user's file is not read or written until the user
-    saves. The copy moves into the new session's directory, so the document stays covered.
+    saves. The copy moves into the new session's directory, so the document stays covered. A
+    copy that cannot be moved is kept, locked and updated where it is.
   - *Discard:* the copies are deleted.
 - **Unreadable copies.** A copy that does not read, parse or validate is skipped, renamed to
   `*.unreadable` (kept for a rescue by hand, not offered again) and reported once in the status

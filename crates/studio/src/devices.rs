@@ -28,10 +28,11 @@ pub struct AfterConnect {
     pub select: bool,
     /// Empty the typed address of the printers page, when it still names this printer.
     pub clear_manual: bool,
-    /// Read the loaded paper, and apply it when the user turned that on (ADR-0041).
+    /// Read the loaded paper, and apply it when the user turned that on (ADR-0041): to the
+    /// label in front when the connect was asked for, if it still is.
     pub detect: bool,
     /// Queue this print, if its print form is still on screen and its label unchanged.
-    pub print: Option<PendingPrint>,
+    pub print: Option<Box<PendingPrint>>,
 }
 
 /// A print that waits for its printer: what was asked for, and on which document.
@@ -58,7 +59,8 @@ pub enum Task {
     Detect {
         address: Option<String>,
         /// Apply a recognised paper that differs from the label, when the user turned
-        /// "Use the detected paper automatically" on.
+        /// "Use the detected paper automatically" on. Only to the label that was in front
+        /// when the read was asked for.
         apply: bool,
         tell: bool,
     },
@@ -72,11 +74,20 @@ struct Done {
     status: Option<Envelope>,
 }
 
+/// A task in flight.
+#[derive(Debug)]
+struct Running {
+    id: u64,
+    task: Task,
+    /// The active document when it was asked for; a detected paper is applied to no other.
+    doc_id: Option<String>,
+}
+
 /// The tasks in flight and the channel their results come back on.
 pub struct DeviceWork {
     tx: Sender<Done>,
     rx: Receiver<Done>,
-    running: Vec<(u64, Task)>,
+    running: Vec<Running>,
     next_id: u64,
     /// The UI context, known from the first frame on: a worker wakes the idle window with it.
     wake: Arc<OnceLock<Context>>,
@@ -111,12 +122,12 @@ impl DeviceWork {
 
     /// A scan is in flight.
     pub fn scanning(&self) -> bool {
-        self.running.iter().any(|(_, t)| *t == Task::Scan)
+        self.running.iter().any(|r| r.task == Task::Scan)
     }
 
     /// Address of a connect in flight.
     pub fn connecting(&self) -> Option<&str> {
-        self.running.iter().find_map(|(_, t)| match t {
+        self.running.iter().find_map(|r| match &r.task {
             Task::Connect { address, .. } => Some(address.as_str()),
             _ => None,
         })
@@ -126,12 +137,13 @@ impl DeviceWork {
     pub fn connecting_to_print(&self) -> bool {
         self.running
             .iter()
-            .any(|(_, t)| matches!(t, Task::Connect { then, .. } if then.print.is_some()))
+            .any(|r| matches!(&r.task, Task::Connect { then, .. } if then.print.is_some()))
     }
 
-    /// The same I/O is already in flight: a second click must not start it again.
-    fn duplicate(&self, task: &Task) -> bool {
-        self.running.iter().any(|(_, t)| match (t, task) {
+    /// Join `task`, asked for with `doc_id` in front, to the same I/O when that is already in
+    /// flight: a second click must not start it again, but what should follow it counts.
+    fn join(&mut self, task: &Task, doc_id: Option<&str>) -> bool {
+        let same = |r: &&mut Running| match (&r.task, task) {
             (Task::Scan, Task::Scan) => true,
             (Task::Connect { address: a, .. }, Task::Connect { address: b, .. })
             | (Task::Status { address: a }, Task::Status { address: b }) => a == b,
@@ -148,7 +160,27 @@ impl DeviceWork {
                 },
             ) => a == b && x == y && s == u,
             _ => false,
-        })
+        };
+        let Some(running) = self.running.iter_mut().find(same) else {
+            return false;
+        };
+        // The paper is for the label in front at the last click that asked for it.
+        let mut reads_paper = matches!(task, Task::Detect { .. });
+        if let (Task::Connect { then, .. }, Task::Connect { then: new, .. }) =
+            (&mut running.task, task)
+        {
+            then.select |= new.select;
+            then.clear_manual |= new.clear_manual;
+            then.detect |= new.detect;
+            if new.print.is_some() {
+                then.print.clone_from(&new.print);
+            }
+            reads_paper = new.detect;
+        }
+        if reads_paper {
+            running.doc_id = doc_id.map(str::to_owned);
+        }
+        true
     }
 }
 
@@ -181,9 +213,10 @@ fn work(session: &mut Session, task: &Task) -> (Envelope, Option<Envelope>) {
 }
 
 /// Start `task` on a worker thread; its result arrives in a later frame. A task that is
-/// already in flight is not started twice.
+/// already in flight is not started twice; what should follow the new one is added to it.
 pub fn start(app: &mut LabelyApp, task: Task) {
-    if app.devices.duplicate(&task) {
+    let doc_id = app.session.active_doc_id().map(str::to_owned);
+    if app.devices.join(&task, doc_id.as_deref()) {
         return;
     }
     app.devices.next_id += 1;
@@ -206,7 +239,7 @@ pub fn start(app: &mut LabelyApp, task: Task) {
             }
         });
     match spawned {
-        Ok(_) => app.devices.running.push((id, task)),
+        Ok(_) => app.devices.running.push(Running { id, task, doc_id }),
         Err(e) => app.set_status(e.to_string(), true),
     }
 }
@@ -247,15 +280,10 @@ fn report(app: &mut LabelyApp, env: &Envelope) {
 
 /// Apply the result of a finished task to the view state.
 fn finish(app: &mut LabelyApp, done: Done) {
-    let Some(at) = app
-        .devices
-        .running
-        .iter()
-        .position(|(id, _)| *id == done.id)
-    else {
+    let Some(at) = app.devices.running.iter().position(|r| r.id == done.id) else {
         return;
     };
-    let (_, task) = app.devices.running.remove(at);
+    let Running { task, doc_id, .. } = app.devices.running.remove(at);
     match task {
         Task::Scan => {
             report(app, &done.env);
@@ -291,7 +319,7 @@ fn finish(app: &mut LabelyApp, done: Done) {
             if then.detect
                 && let Some(status) = &done.status
             {
-                set_detected(app, status, true);
+                set_detected(app, status, doc_id.as_deref());
             }
             if let Some(print) = then.print {
                 finish_print(app, &print);
@@ -299,7 +327,7 @@ fn finish(app: &mut LabelyApp, done: Done) {
         }
         Task::Status { address } => set_status(app, &address, &done.env),
         Task::Detect { apply, tell, .. } => {
-            set_detected(app, &done.env, apply);
+            set_detected(app, &done.env, doc_id.as_deref().filter(|_| apply));
             if tell && app.ui.detected.is_none() {
                 app.set_status(app.i18n.t("status-no-rfid"), false);
             }
@@ -353,13 +381,18 @@ fn detected(app: &LabelyApp, env: &Envelope) -> Option<Value> {
     serde_json::to_value(out).ok().filter(|v| v["rfid"] == true)
 }
 
-/// Set `ui.detected` from a status read. With `apply`, a recognised paper that differs from
-/// the label is applied when the user turned "Use the detected paper automatically" on
-/// (ADR-0041); the edit is one undo step. A label opened for printing is left
-/// alone (ADR-0058). One behind the home tab is not: the printers page there connects too.
-fn set_detected(app: &mut LabelyApp, env: &Envelope, apply: bool) {
+/// Set `ui.detected` from a status read. With `apply_to`, a recognised paper that differs from
+/// that label is applied when the user turned "Use the detected paper automatically" on
+/// (ADR-0041); the edit is one undo step. Nothing is applied when another label came to the
+/// front during the read: the printers panel offers the paper for that one. A label opened for
+/// printing is left alone (ADR-0058). One behind the home tab is not: the printers page there
+/// connects too.
+fn set_detected(app: &mut LabelyApp, env: &Envelope, apply_to: Option<&str>) {
     app.ui.detected = detected(app, env);
-    if !(apply && app.prefs.auto_apply_paper) || app.locked() {
+    let Some(doc_id) = apply_to.filter(|id| app.session.active_doc_id() == Some(*id)) else {
+        return;
+    };
+    if !app.prefs.auto_apply_paper || app.locked() {
         return;
     }
     let Some(d) = app.ui.detected.clone() else {
@@ -368,7 +401,8 @@ fn set_detected(app: &mut LabelyApp, env: &Envelope, apply: bool) {
     let (Some(id), false) = (d["paper"]["id"].as_str(), d["matches_label"] != false) else {
         return;
     };
-    if app.run_reporting("paper.apply", json!({ "id": id })).ok {
+    let params = json!({ "id": id, "doc_id": doc_id });
+    if app.run_reporting("paper.apply", params).ok {
         app.ui.fit_pending = true;
         // The roll is the same; only its match with the label changed.
         app.ui.detected = detected(app, env);

@@ -17,7 +17,9 @@ barcode table so that common rolls are known on first load.
 - **When it applies.** Only where a roll is read on purpose: on connect, and from
   Print → Detect paper. With the setting on, a recognised paper that differs from the label is
   applied with `paper.apply`, the status bar names the paper, and the view is fitted. It is
-  one undo step. The paper library and the new-document dialog still only detect.
+  one undo step. The paper library and the new-document dialog still only detect. It goes only
+  to the label that was in front when the read was asked for: when another one is in front by
+  the time the printer answers, nothing is applied and the printers panel offers the paper.
 - **It stays in the studio.** `paper.detect` still never changes the document (ADR-0020), so
   an agent or the CLI sees no change. The mobile shells show no RFID paper yet.
 - **Bundled table.** `crates/core/papers/builtin.json` gets a top-level `rfid` map from

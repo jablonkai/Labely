@@ -149,9 +149,13 @@ impl Prefs {
             std::fs::create_dir_all(dir)?;
         }
         let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, path)
+        // Two studios may save at the same moment: each writes its own temp file.
+        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+        std::fs::write(&tmp, json)
+            .and_then(|()| std::fs::rename(&tmp, path))
+            .inspect_err(|_| {
+                let _ = std::fs::remove_file(&tmp);
+            })
     }
 
     /// Put `path` first in the recent list. Returns whether the list changed.
@@ -219,5 +223,16 @@ mod tests {
                 .contains("\"theme\": \"dark\"")
         );
         assert_eq!(Prefs::load(&dir.path().join("none.json")), Prefs::default());
+    }
+
+    #[test]
+    fn saving_keeps_off_the_temp_file_of_another_studio() {
+        let dir = tempfile::tempdir().unwrap();
+        // Stands in for a save in progress: nothing can be written under that name.
+        std::fs::create_dir(dir.path().join("studio.json.tmp")).unwrap();
+        let file = dir.path().join(PREFS_FILE);
+        Prefs::default().save(&file).unwrap();
+        assert!(file.is_file());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 }
