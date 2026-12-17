@@ -102,6 +102,8 @@ struct RootView: View {
         ZStack(alignment: .bottom) {
             if let editor = state.editor {
                 EditorScreen(ed: editor, onClose: { state.closeEditor() })
+                    // A file opened over this label starts with a screen of its own.
+                    .id(editor.docId)
                     .transition(.move(edge: .trailing))
             } else {
                 VStack(spacing: 0) {
@@ -152,10 +154,7 @@ struct RootView: View {
                 return
             }
             guard url.isFileURL else { return }
-            Task {
-                await state.closeEditor().value
-                await state.openFile(url).value
-            }
+            state.openFile(url)
         }
     }
 }

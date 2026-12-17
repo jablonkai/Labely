@@ -352,6 +352,7 @@ public final class EditorState: Identifiable {
     public func print(_ o: PrintOptions) -> Task<Void, Never>? {
         guard let printer = app.printer else { return nil }
         printTask?.cancel()
+        jobId = nil
         let hasData = (data?.rowCount ?? 0) > 0
         let total = labelCount(o) ?? 0
         progress = PrintProgress(done: 0, total: total, state: "queued", error: nil)
@@ -372,10 +373,14 @@ public final class EditorState: Identifiable {
                         "variables": o.variables.isEmpty ? nil : .object(o.variables.mapValues { JSON($0) }),
                         "wait": false,
                     ])
+                    // Cancelled means another print replaced this one: `progress` and `jobId`
+                    // are that one's now. The engine call itself does not notice.
+                    try Task.checkCancellation()
                     guard let jobId = r["job_id"]?.idString else { return }
                     self.jobId = jobId
                     // The engine pushes each change (ADR-0031); stop at the final state.
                     for await j in engine.job(jobId) {
+                        try Task.checkCancellation()
                         let p = PrintProgress(
                             done: j["pages_done"]?.int ?? 0,
                             total: j["pages_total"]?.int ?? total,
@@ -385,8 +390,10 @@ public final class EditorState: Identifiable {
                         progress = p
                         if p.finished { break }
                     }
+                    try Task.checkCancellation()
                     self.jobId = nil
                 } catch {
+                    if Task.isCancelled { throw CancellationError() }
                     jobId = nil
                     progress = PrintProgress(done: 0, total: total, state: "failed", error: app.errorText(error, address: printer.address))
                     throw error

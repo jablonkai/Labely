@@ -16,6 +16,7 @@ import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -415,6 +416,54 @@ class EditorStateTest {
         onMain { while (ed.progress?.finished != true) delay(10) }
         assertEquals("done", ed.progress!!.state)
         assertEquals(2, ed.progress!!.done)
+    }
+
+    /** Issue #275: the print it replaces must not show its cancellation as this print's failure. */
+    @Test
+    fun aReplacedPrintLeavesTheNewProgressAlone() {
+        val ed = editor()
+        onMain {
+            app.connectNow(SIM_ADDRESS)
+            app.engine.call("job.pause")
+        }
+        val seen = mutableListOf<PrintProgress?>()
+        onMain {
+            // Replaced while its job is being submitted. The renders run between the two submits
+            // and show the progress after the first one has ended.
+            ed.print(1, null)
+            val renders = List(10) {
+                app.scope.launch {
+                    app.engine.render(203, ed.docId)
+                    seen += ed.progress
+                }
+            }
+            ed.print(2, null)
+            renders.joinAll()
+        }
+        assertTrue(seen.toString(), seen.all { it?.state == "queued" && it.total == 2 })
+        onMain {
+            app.engine.call("job.resume")
+            while (ed.progress?.finished != true) delay(10)
+        }
+        assertEquals("done", ed.progress!!.state)
+        assertEquals(2, ed.progress!!.done)
+    }
+
+    /** Issue #275: a caller cancelled at any moment, such as a list row, leaves no document open. */
+    @Test
+    fun aCancelledThumbnailClosesItsDocument() {
+        suspend fun open() = app.engine.call("doc.list").getJSONArray("docs").length()
+        onMain {
+            for (wait in 0L..20L) {
+                // No such icon, so no thumbnail is kept and each turn opens a document.
+                val job = app.scope.launch { app.iconThumb("none-$wait") }
+                delay(wait)
+                job.cancel()
+                job.join()
+            }
+            // The template thumbnails of the app's start come and go; a leaked document stays.
+            while (open() > 0) delay(10)
+        }
     }
 
     /** Issue #212: the answers of the print sheet are job parameters, not document edits. */

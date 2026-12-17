@@ -369,7 +369,11 @@ public final class AppState {
                 let ed = EditorState(app: self, docId: docId)
                 ed.forPrinting = forPrinting
                 try await ed.refresh()
+                // Only now, so a file that does not open leaves the open label as it is. The new
+                // editor takes over at once; the old document is saved and closed behind it.
+                let closing = editor == nil ? nil : closeEditor()
                 editor = ed
+                await closing?.value
             }
         }
     }

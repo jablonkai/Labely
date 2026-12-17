@@ -1,6 +1,7 @@
 package org.labely.app.ble
 
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -35,6 +36,7 @@ class GattLinkTest {
         var onCccd: () -> Boolean = { events.onDescriptorWrite(OK); true }
         var onWrite: (ByteArray) -> Boolean? = { events.onCharacteristicWrite(OK); true }
         var onDisconnect: () -> Unit = {}
+        var onSetNotification: () -> Unit = {}
 
         private fun call(name: String) {
             calls += name
@@ -68,6 +70,7 @@ class GattLinkTest {
 
         override fun setNotification(): Boolean {
             call("notify")
+            onSetNotification()
             return notification
         }
 
@@ -443,6 +446,40 @@ class GattLinkTest {
         link.disconnect()
         writer.joined()
         assertTrue("expected NotFound, got ${error.get()}", error.get() is BleException.NotFound)
+    }
+
+    @Test
+    fun aDropAfterTheLastOpenStepFailsTheOpen() {
+        gatt.cccd = false
+        gatt.onSetNotification = { gatt.events.onDisconnected() }
+        failsWith<BleException.NotFound>("printer disconnected") { GattLink.open(gatt, sink, noWait) }
+        assertEquals(0, sink.drops.get())
+    }
+
+    @Test
+    fun aBusyWriteStopsWhenTheLinkCloses() {
+        val link = open()
+        gatt.onWrite = { link.disconnect(); null }
+        failsWith<BleException.NotFound>("printer disconnected") { link.write(byteArrayOf(1)) }
+        assertEquals(1, gatt.count("write:1"))
+    }
+
+    @Test
+    fun aLossSeenByTwoThreadsIsReportedOnce() {
+        repeat(500) {
+            val port = FakeGatt()
+            val drops = FakeSink()
+            GattLink.open(port, drops, noWait)
+            val barrier = CyclicBarrier(2)
+            val racers = List(2) {
+                thread {
+                    barrier.await()
+                    port.events.onDisconnected()
+                }
+            }
+            racers.forEach { it.joined() }
+            assertEquals(1, drops.drops.get())
+        }
     }
 
     @Test

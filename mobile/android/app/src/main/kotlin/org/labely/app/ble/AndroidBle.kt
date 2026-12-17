@@ -75,9 +75,12 @@ class AndroidBle(context: Context) : NativeBle {
             }
         }
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        guard { scanner.startScan(null, settings, callback) }
-        failed.await(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-        runCatching { guard { scanner.stopScan(callback) } }
+        try {
+            guard { scanner.startScan(null, settings, callback) }
+            failed.await(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+        } finally {
+            runCatching { guard { scanner.stopScan(callback) } }
+        }
         if (failure != 0) throw BleException.Failed("scan failed with code $failure")
         return found.values.sortedByDescending { it.rssi ?: Short.MIN_VALUE }
     }
