@@ -10,6 +10,7 @@ use super::device::MAX_JOB_LABELS;
 use super::render::{pick_dpi, render_error};
 use super::render_options_for;
 use crate::command::{Command, CommandError, CommandMeta, Ctx};
+use crate::services::RenderOptions;
 use crate::sheet::{SheetLayout, SheetParams};
 
 fn write_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), CommandError> {
@@ -218,12 +219,18 @@ impl Command for ExportPdf {
             .map(|s| s.layout(doc.label.width_mm, doc.label.height_mm))
             .transpose()?;
         let renderer = ctx.services().renderer.clone();
+        // One time for every label, as in a print job.
+        let now = crate::datetime::clock(&doc);
         let mut pages = Vec::with_capacity(total);
         // A label fitted to its content has its own length; the others the document's.
         let mut lengths = Vec::with_capacity(total);
         for (n, row) in labels.into_iter().enumerate() {
             for page in 0..doc.pages.len() {
-                let opts = render_options_for(&doc, dpi, page, row, n as u64);
+                let opts = RenderOptions {
+                    dpi,
+                    page,
+                    values: super::binding_values_at(&doc, row, n as u64, 0, Some(now)),
+                };
                 if layout.is_some() {
                     // The cells of a sheet have one size: the design length, never a fitted one.
                     pages.push(renderer.render(&doc, &opts).map_err(render_error)?.bitmap);

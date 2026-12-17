@@ -59,7 +59,8 @@ pub fn cut(kind: Cut) -> [u8; 3] {
     ]
 }
 
-/// Append `view` as `GS v 0` blocks of at most `block_rows` rows.
+/// Append `view` as `GS v 0` blocks of at most `block_rows` rows. The header holds at most
+/// 65 535 bytes per row: a wider raster loses its right edge.
 pub fn raster(view: &RasterView<'_>, block_rows: u16, out: &mut Vec<u8>) {
     let block_rows = u32::from(block_rows.max(1));
     let width_bytes = view.row_bytes().min(usize::from(u16::MAX)) as u16;
@@ -70,7 +71,8 @@ pub fn raster(view: &RasterView<'_>, block_rows: u16, out: &mut Vec<u8>) {
         out.extend_from_slice(&width_bytes.to_le_bytes());
         out.extend_from_slice(&rows.to_le_bytes());
         for r in 0..u32::from(rows) {
-            out.extend_from_slice(&view.row(y + r));
+            let row = view.row(y + r);
+            out.extend_from_slice(row.get(..usize::from(width_bytes)).unwrap_or(&row));
         }
         y += u32::from(rows);
     }
@@ -318,6 +320,17 @@ mod tests {
             (decoded.pages[1].width(), decoded.pages[1].height()),
             (16, 600)
         );
+    }
+
+    #[test]
+    fn a_row_is_as_long_as_its_header_says() {
+        let stride = usize::from(u16::MAX) + 1;
+        let data = vec![0xFF; stride * 2];
+        let view = RasterView::new(stride as u32 * 8, 2, stride, &data).unwrap();
+        let decoded = decode(&page(&view, &JobSettings::default())).unwrap();
+        assert_eq!(decoded.pages.len(), 1);
+        let page = &decoded.pages[0];
+        assert_eq!((page.row_bytes(), page.height()), (stride - 1, 2));
     }
 
     #[test]

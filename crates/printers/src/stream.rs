@@ -26,6 +26,8 @@ const TSPL_GAP_MM: f64 = 2.0;
 /// How long a Marklife printer gets to report a page done. A printer that stays silent has
 /// usually printed all the same, so the job goes on.
 const MARKLIFE_DONE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How often a wait looks whether the job is cancelled.
+const CANCEL_POLL: Duration = Duration::from_millis(100);
 
 /// The printer language of a model, from its `driver` and `task` registry fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,23 +128,24 @@ impl StreamDriver {
     ) -> Result<Option<T>, DeviceError> {
         self.drain_input();
         self.send(request)?;
-        self.wait_for(STATUS_TIMEOUT, done)
+        self.wait_for(STATUS_TIMEOUT, || false, done)
     }
 
-    /// Collect received bytes until `done` accepts them or `timeout` is over.
+    /// Collect received bytes until `done` accepts them, `timeout` is over or `stop` is true.
     fn wait_for<T>(
         &mut self,
         timeout: Duration,
+        stop: impl Fn() -> bool,
         done: impl Fn(&[u8]) -> Option<T>,
     ) -> Result<Option<T>, DeviceError> {
         let deadline = Instant::now() + timeout;
         let mut reply = Vec::new();
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
+            if left.is_zero() || stop() {
                 return Ok(None);
             }
-            if let Some(bytes) = self.transport.recv(left).map_err(io_err)? {
+            if let Some(bytes) = self.transport.recv(left.min(CANCEL_POLL)).map_err(io_err)? {
                 reply.extend_from_slice(&bytes);
                 if let Some(value) = done(&reply) {
                     return Ok(Some(value));
@@ -357,9 +360,12 @@ impl Driver for StreamDriver {
                 control.start_page();
                 self.send(bytes)?;
                 if self.language == Language::MarklifeL11 {
-                    let done = self.wait_for(MARKLIFE_DONE_TIMEOUT, |r| {
-                        marklife::is_done(r).then_some(())
-                    })?;
+                    // A cancel ends the wait, not the page: that has been sent.
+                    let done = self.wait_for(
+                        MARKLIFE_DONE_TIMEOUT,
+                        || control.is_cancelled(),
+                        |r| marklife::is_done(r).then_some(()),
+                    )?;
                     if done.is_none() {
                         debug!("no end-of-job byte from the printer");
                     }
@@ -381,7 +387,10 @@ impl Driver for StreamDriver {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::sync::atomic::Ordering;
+
+    use labely_core::services::{MemoryPages, PagePlanes};
 
     use super::*;
     use crate::driver::tests::Flood;
@@ -393,5 +402,37 @@ mod tests {
         let model = Registry::builtin().by_id("generic.zpl_203").unwrap();
         StreamDriver::new(Box::new(flood), model.clone(), Language::Zpl).drain_input();
         assert!(reads.load(Ordering::Relaxed) < Flood::READS);
+    }
+
+    #[test]
+    fn a_cancel_ends_the_wait_for_a_silent_marklife_printer() {
+        let (host, mut peer) = labely_transport::memory::MemoryTransport::pair("raw", 128);
+        let model = Registry::builtin().by_id("marklife.p12").unwrap();
+        let mut drv = StreamDriver::new(Box::new(host), model.clone(), Language::MarklifeL11);
+        let job = PrintRequest {
+            pages: Arc::new(MemoryPages::new(
+                vec![Bitmap1::new(64, 8), Bitmap1::new(64, 8)],
+                PagePlanes::None,
+            )),
+            copies: 1,
+            density: 3,
+            media: MediaType::Gap,
+            cut: None,
+        };
+        let control = JobControl::new();
+        let started = Instant::now();
+        let result = std::thread::scope(|scope| {
+            let (rx, control) = (&mut peer.rx, &control);
+            scope.spawn(move || {
+                // The first bytes of the first page are out.
+                rx.recv().unwrap();
+                control.cancel();
+            });
+            drv.print(&job, control)
+        });
+        assert_eq!(result.unwrap_err(), DeviceError::Cancelled);
+        assert!(started.elapsed() < MARKLIFE_DONE_TIMEOUT / 2);
+        // The page that was sent counts.
+        assert_eq!(control.progress(), (1, 2));
     }
 }

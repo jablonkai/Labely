@@ -178,6 +178,55 @@ fn history_records_and_reopens() {
     assert_eq!(ok(s, "job.history", json!({}))["total"], 0);
 }
 
+/// Issue #285: a finished job does not rewrite what is there, and nothing gets lost.
+#[test]
+fn history_appends_to_a_log_and_a_deletion_folds_it_in() {
+    use labely_core::jobs::{HISTORY_FILE, HISTORY_LOG};
+
+    let mut kit = kit_with_label();
+    let s = &mut kit.session;
+    let dir = tempfile::tempdir().unwrap();
+    s.set_history_dir(Some(dir.path().to_owned()));
+    let (index, log) = (dir.path().join(HISTORY_FILE), dir.path().join(HISTORY_LOG));
+    // An index from before the log, as older builds wrote it.
+    let old = r#"[{"id": "20250101-000000", "printed_at": "2025-01-01 00:00:00",
+        "doc_name": "Old", "address": "fake", "labels": 1, "copies": 1,
+        "pages_printed": 1, "state": "done"}]"#;
+    std::fs::write(&index, old).unwrap();
+    for _ in 0..3 {
+        ok(s, "print.submit", json!({}));
+    }
+    assert_eq!(std::fs::read_to_string(&index).unwrap(), old);
+
+    // A crash in the middle of a line costs that line only.
+    let mut text = std::fs::read_to_string(&log).unwrap();
+    text.push_str("\n{\"id\": \"2025");
+    std::fs::write(&log, text).unwrap();
+    ok(s, "print.submit", json!({}));
+
+    let ids = |s: &mut labely_core::Session| -> Vec<String> {
+        let h = ok(s, "job.history", json!({}));
+        let entries = h["entries"].as_array().unwrap();
+        entries
+            .iter()
+            .map(|e| e["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let all = ids(s);
+    assert_eq!(all.len(), 5);
+    assert_eq!(all[4], "20250101-000000", "newest first");
+
+    let kept_log = std::fs::read(&log).unwrap();
+    ok(s, "job.history_delete", json!({"ids": [all[4]]}));
+    assert_eq!(ids(s), all[..4]);
+    assert!(!log.exists());
+    // A log that could not be removed repeats nothing.
+    std::fs::write(&log, kept_log).unwrap();
+    assert_eq!(ids(s), all[..4]);
+    ok(s, "print.submit", json!({}));
+    assert_eq!(ids(s)[1..], all[..4]);
+}
+
 #[test]
 fn observer_sees_every_change_in_order() {
     use std::sync::{Arc, Mutex};

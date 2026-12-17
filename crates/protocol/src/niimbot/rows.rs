@@ -38,6 +38,14 @@ fn counts(row: &[u8], mode: CountMode) -> [u8; 3] {
     }
 }
 
+/// The row number on the wire is 16 bits wide.
+fn check_height(height: u32) -> Result<u32, PacketError> {
+    if height > u32::from(u16::MAX) {
+        return Err(PacketError::TooManyRows(height));
+    }
+    Ok(height)
+}
+
 /// Rows between two check-lines of the B21 tasks (§7).
 pub const CHECK_LINE_INTERVAL: u32 = 200;
 
@@ -58,7 +66,7 @@ pub fn encode_rows_checked(
     check_every: Option<u32>,
 ) -> Result<Vec<Packet>, PacketError> {
     let mut out = Vec::new();
-    let height = raster.height();
+    let height = check_height(raster.height())?;
     let check_every = check_every.filter(|n| *n > 0);
     let mut y = 0u32;
     while y < height {
@@ -111,7 +119,7 @@ pub fn encode_rows_two_color(
     red: &RasterView<'_>,
 ) -> Result<Vec<Packet>, PacketError> {
     let mut out = Vec::new();
-    let height = black.height().min(red.height());
+    let height = check_height(black.height().min(red.height()))?;
     let mut y = 0u32;
     while y < height {
         let (b, r) = (black.row(y), red.row(y));
@@ -298,7 +306,7 @@ pub fn expand_gray_row(runs: &[u8], data: &[u8]) -> Vec<u8> {
 /// Identical consecutive rows are merged (≤255).
 pub fn encode_rows_gray(raster: &GrayView<'_>) -> Result<Vec<Packet>, PacketError> {
     let mut out = Vec::new();
-    let height = raster.height();
+    let height = check_height(raster.height())?;
     let same = |a: &[u8], b: &[u8]| a.iter().zip(b).all(|(a, b)| level(*a) == level(*b));
     let mut y = 0u32;
     while y < height {
@@ -503,6 +511,28 @@ mod tests {
         let p = encode_rows(&r, CountMode::Zero).unwrap();
         assert_eq!(p.len(), 2);
         assert_eq!(p[1].payload, vec![0, 255, 45]);
+    }
+
+    #[test]
+    fn rows_past_16_bits_are_refused() {
+        let max = u32::from(u16::MAX);
+        let data = vec![0u8; (max as usize + 1) * 2];
+        for (height, ok) in [(max, true), (max + 1, false)] {
+            let mono = RasterView::new(8, height, 1, &data).unwrap();
+            let gray = GrayView::new(2, height, &data).unwrap();
+            for packets in [
+                encode_rows(&mono, CountMode::Zero),
+                encode_rows_checked(&mono, CountMode::Zero, Some(CHECK_LINE_INTERVAL)),
+                encode_rows_two_color(&mono, &mono),
+                encode_rows_gray(&gray),
+            ] {
+                if ok {
+                    assert!(packets.is_ok());
+                } else {
+                    assert_eq!(packets, Err(PacketError::TooManyRows(height)));
+                }
+            }
+        }
     }
 
     #[test]
