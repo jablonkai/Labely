@@ -2,13 +2,16 @@
 //! (ADR-0007).
 //!
 //! Pipeline: label mm → dots; each visible element is drawn (frame + rotation about its
-//! centre) into its own 8-bit RGBA layer with tiny-skia, converted to 1-bit (threshold for
-//! text/shapes/codes, the element's [`Dither`] for images) and composed in z-order.
+//! centre) into an 8-bit RGBA layer with tiny-skia, converted to 1-bit (threshold for
+//! text/shapes/codes, the element's dither for images) and composed in z-order. Only the
+//! dots a layer covers are visited.
 //! A code turned by a multiple of 90° is remapped dot for dot, so it keeps its module widths.
 //! Shapes and codes use hard edges; text uses only the bundled Noto Sans faces by default, so
 //! output is deterministic.
 
+mod cache;
 mod codes;
+mod compose;
 mod dither;
 mod icons;
 #[cfg(feature = "pdf")]
@@ -17,11 +20,11 @@ mod resample;
 mod shapes;
 mod text;
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use base64::Engine as _;
 use labely_core::document::{
-    BarcodeProps, Code2dProps, DEFAULT_FONT, Dither, Element, ElementKind, HumanReadable, ImageFit,
+    BarcodeProps, Code2dProps, DEFAULT_FONT, Element, ElementKind, HumanReadable, ImageFit,
     ImageProps, InkColor, MAX_FONT_PT, Symbology1d, Symbology2d, TableProps, TextDirection,
     TextFit, TextProps, VAlign,
 };
@@ -31,8 +34,11 @@ use labely_core::services::{
     RenderOutput, Renderer, label_raster_fits,
 };
 use labely_core::{Document, document::HAlign};
-use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
+use sha2::{Digest as _, Sha256};
+use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
+use cache::ImageCache;
+use compose::{Conv, Page, PageLayer};
 pub use dither::dither;
 use text::{TextEngine, TextStyle};
 
@@ -58,6 +64,12 @@ pub use labely_core::services::GrayImage;
 #[derive(Debug)]
 pub struct LabelRenderer {
     text: Mutex<TextEngine>,
+    images: Mutex<ImageCache>,
+}
+
+/// Lock `m`; a render that panicked leaves nothing half-done that the next one could trip on.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Default for LabelRenderer {
@@ -71,6 +83,7 @@ impl LabelRenderer {
     pub fn new() -> Self {
         Self {
             text: Mutex::new(TextEngine::new(false)),
+            images: Mutex::default(),
         }
     }
 
@@ -78,6 +91,7 @@ impl LabelRenderer {
     pub fn with_system_fonts() -> Self {
         Self {
             text: Mutex::new(TextEngine::new(true)),
+            images: Mutex::default(),
         }
     }
 
@@ -87,8 +101,7 @@ impl LabelRenderer {
         doc: &Document,
         opts: &RenderOptions,
     ) -> Result<(RenderOutput, GrayImage), RenderError> {
-        let mut engine = self.text.lock().unwrap_or_else(PoisonError::into_inner);
-        render_page(&mut engine, doc, opts)
+        render_page(self, doc, opts)
     }
 
     /// 8-bit gray preview of the page.
@@ -131,18 +144,11 @@ impl Renderer for LabelRenderer {
     }
 
     fn fonts(&self) -> Vec<String> {
-        self.text
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .families()
+        lock(&self.text).families()
     }
 
     fn add_font(&self, bytes: Vec<u8>) -> Result<Vec<String>, RenderError> {
-        self.text
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .add_font(bytes)
-            .map_err(RenderError::Other)
+        lock(&self.text).add_font(bytes).map_err(RenderError::Other)
     }
 
     fn icons(&self) -> Vec<labely_core::services::IconInfo> {
@@ -203,13 +209,6 @@ pub fn gray_to_png(img: &GrayImage) -> Result<Vec<u8>, RenderError> {
     Ok(out)
 }
 
-/// How a layer becomes 1-bit.
-#[derive(Debug, Clone, Copy)]
-enum Conv {
-    Threshold,
-    Dither(Dither, u8),
-}
-
 fn pixmap(w: u32, h: u32) -> Result<Pixmap, RenderError> {
     Pixmap::new(w, h).ok_or_else(|| RenderError::Other(format!("cannot allocate {w}×{h} canvas")))
 }
@@ -223,6 +222,7 @@ fn put(pm: &mut Pixmap, i: usize, g: u8, a: u8) {
 }
 
 struct Ctx<'a> {
+    renderer: &'a LabelRenderer,
     doc: &'a Document,
     opts: &'a RenderOptions,
     dpi: u32,
@@ -253,7 +253,7 @@ impl Ctx<'_> {
 }
 
 fn render_page(
-    engine: &mut TextEngine,
+    renderer: &LabelRenderer,
     doc: &Document,
     opts: &RenderOptions,
 ) -> Result<(RenderOutput, GrayImage), RenderError> {
@@ -277,25 +277,37 @@ fn render_page(
         return Err(bad());
     }
     let mut ctx = Ctx {
+        renderer,
         doc,
         opts,
         dpi: opts.dpi,
         issues: Vec::new(),
     };
-    let mut bitmap = Bitmap1::new(lw, lh);
-    let mut gray = vec![255u8; (lw * lh) as usize];
-    let mut red = page
+    let red = page
         .elements
         .iter()
-        .any(|e| !e.hidden && e.color == InkColor::Red)
-        .then(|| Bitmap1::new(lw, lh));
+        .any(|e| !e.hidden && e.color == InkColor::Red);
+    let mut out = Page {
+        bitmap: Bitmap1::new(lw, lh),
+        red: red.then(|| Bitmap1::new(lw, lh)),
+        gray: vec![255u8; (lw * lh) as usize],
+    };
+    let mut layer = None;
     for el in page.elements.iter() {
         if ctx.skips(el) {
             continue;
         }
-        if let Some((layer, conv)) = render_element(&mut ctx, engine, el, lw, lh)? {
-            let ink = red.as_mut().map(|r| (r, el.color == InkColor::Red));
-            let (covered, black) = compose(&mut bitmap, ink, &mut gray, &layer, conv);
+        if let Some((drawn, conv)) = render_element(&mut ctx, &mut layer, el, lw, lh)? {
+            let is_red = el.color == InkColor::Red;
+            let (covered, black) = match (&drawn, &mut layer) {
+                (Drawn::At(pm, at), _) => out.compose_at(pm, *at, is_red, conv),
+                (Drawn::OnPage, Some(layer)) => {
+                    let dots = out.compose_layer(layer, is_red, conv);
+                    layer.clear();
+                    dots
+                }
+                (Drawn::OnPage, None) => (0, 0),
+            };
             if matches!(el.kind, ElementKind::Image(_)) && covered > 0 {
                 let pct = black as f64 * 100.0 / covered as f64;
                 if !(LOW_CONTRAST_PCT..=100.0 - LOW_CONTRAST_PCT).contains(&pct) {
@@ -307,17 +319,16 @@ fn render_page(
             }
         }
     }
-    let out = RenderOutput {
-        bitmap,
-        red,
-        issues: ctx.issues,
-    };
     Ok((
-        out,
+        RenderOutput {
+            bitmap: out.bitmap,
+            red: out.red,
+            issues: ctx.issues,
+        },
         GrayImage {
             width: lw,
             height: lh,
-            data: gray,
+            data: out.gray,
         },
     ))
 }
@@ -325,64 +336,33 @@ fn render_page(
 /// Images with less than this share (in %) of black or white dots are reported as low contrast.
 const LOW_CONTRAST_PCT: f64 = 2.0;
 
-/// Source-over the layer onto the gray preview and its 1-bit conversion onto the bitmap.
-/// With `red`, the red plane and whether this layer is red: its covered dots print red
-/// where they are ink, and an upper layer of any colour replaces what lies below.
-/// Returns (covered dots, black dots among them).
-fn compose(
-    bitmap: &mut Bitmap1,
-    mut red: Option<(&mut Bitmap1, bool)>,
-    gray: &mut [u8],
-    layer: &Pixmap,
-    conv: Conv,
-) -> (u64, u64) {
-    let (w, h) = (layer.width(), layer.height());
-    let data = layer.data();
-    let n = (w * h) as usize;
-    let mut covered = vec![false; n];
-    let mut value = vec![255u8; n];
-    for i in 0..n {
-        let (pg, a) = (data[i * 4], data[i * 4 + 3]);
-        if a == 0 {
-            continue;
-        }
-        let dst = u16::from(gray[i]);
-        gray[i] = (u16::from(pg) + (dst * (255 - u16::from(a)) + 127) / 255).min(255) as u8;
-        if a >= 128 {
-            covered[i] = true;
-            value[i] = ((u16::from(pg) * 255 + u16::from(a) / 2) / u16::from(a)).min(255) as u8;
-        }
-    }
-    let black = match conv {
-        Conv::Threshold => value.iter().map(|v| *v < 128).collect(),
-        Conv::Dither(m, t) => {
-            dither::dither_masked(&value, Some(&covered), w as usize, h as usize, m, t)
-        }
-    };
-    let (mut n_cov, mut n_black) = (0u64, 0u64);
-    for y in 0..h {
-        for x in 0..w {
-            let i = (y * w + x) as usize;
-            if covered[i] {
-                bitmap.set(x, y, black[i]);
-                if let Some((plane, is_red)) = red.as_mut() {
-                    plane.set(x, y, *is_red && black[i]);
-                }
-                n_cov += 1;
-                n_black += u64::from(black[i]);
-            }
-        }
-    }
-    (n_cov, n_black)
+/// Where [`render_element`] drew an element.
+enum Drawn {
+    /// Into a pixmap of its own whose top-left corner lies on this page dot.
+    At(Pixmap, (i64, i64)),
+    /// Onto the page-sized layer.
+    OnPage,
+}
+
+/// The page-sized layer, allocated when the first element needs it.
+fn page_layer(
+    layer: &mut Option<PageLayer>,
+    lw: u32,
+    lh: u32,
+) -> Result<&mut PageLayer, RenderError> {
+    Ok(match layer {
+        Some(l) => l,
+        None => layer.insert(PageLayer::new(pixmap(lw, lh)?)),
+    })
 }
 
 fn render_element(
     ctx: &mut Ctx<'_>,
-    engine: &mut TextEngine,
+    layer: &mut Option<PageLayer>,
     el: &Element,
     lw: u32,
     lh: u32,
-) -> Result<Option<(Pixmap, Conv)>, RenderError> {
+) -> Result<Option<(Drawn, Conv)>, RenderError> {
     let dpi = ctx.dpi;
     let dpm = dpi as f32 / 25.4;
     let x0 = mm_to_dots(el.x_mm, dpi);
@@ -411,17 +391,16 @@ fn render_element(
         }
         t
     };
-    let mut layer = pixmap(lw, lh)?;
     if let ElementKind::Line(p) = &el.kind {
         shapes::draw_line(
-            &mut layer,
+            page_layer(layer, lw, lh)?,
             p,
             fw as f32,
             fh as f32,
             dpm,
             ts(fw as f32, fh as f32),
         );
-        return Ok(Some((layer, Conv::Threshold)));
+        return Ok(Some((Drawn::OnPage, Conv::Threshold)));
     }
     if fw <= 0 || fh <= 0 || fw > MAX_DOTS || fh > MAX_DOTS {
         return Ok(None);
@@ -442,15 +421,17 @@ fn render_element(
     let local = match &el.kind {
         ElementKind::Rect(p) | ElementKind::Ellipse(p) => {
             let ellipse = matches!(el.kind, ElementKind::Ellipse(_));
-            shapes::draw_shape(&mut layer, p, ellipse, w as f32, h as f32, dpm, frame_ts);
-            return Ok(Some((layer, Conv::Threshold)));
+            let layer = page_layer(layer, lw, lh)?;
+            shapes::draw_shape(layer, p, ellipse, w as f32, h as f32, dpm, frame_ts);
+            return Ok(Some((Drawn::OnPage, Conv::Threshold)));
         }
         ElementKind::Line(_) => return Ok(None),
         ElementKind::Border(p) => {
-            shapes::draw_border(&mut layer, p, w as f32, h as f32, dpm, frame_ts);
-            return Ok(Some((layer, Conv::Threshold)));
+            let layer = page_layer(layer, lw, lh)?;
+            shapes::draw_border(layer, p, w as f32, h as f32, dpm, frame_ts);
+            return Ok(Some((Drawn::OnPage, Conv::Threshold)));
         }
-        ElementKind::Table(p) => Some((table_layer(ctx, engine, el, p, w, h)?, Conv::Threshold)),
+        ElementKind::Table(p) => Some((table_layer(ctx, el, p, w, h)?, Conv::Threshold)),
         ElementKind::Icon(p) => match icons::render(&p.icon, w, h, p.keep_aspect) {
             Some(mut pm) => {
                 if p.invert {
@@ -466,10 +447,8 @@ fn render_element(
                 None
             }
         },
-        ElementKind::Text(p) => Some((text_layer(ctx, engine, el, p, w, h)?, Conv::Threshold)),
-        ElementKind::Barcode(p) => {
-            barcode_layer(ctx, engine, el, p, w, h)?.map(|l| (l, Conv::Threshold))
-        }
+        ElementKind::Text(p) => Some((text_layer(ctx, el, p, w, h)?, Conv::Threshold)),
+        ElementKind::Barcode(p) => barcode_layer(ctx, el, p, w, h)?.map(|l| (l, Conv::Threshold)),
         ElementKind::Code2d(p) => code2d_layer(ctx, el, p, w, h)?.map(|l| (l, Conv::Threshold)),
         ElementKind::Image(p) => {
             image_layer(ctx, el, p, w, h)?.map(|l| (l, Conv::Dither(p.dither, p.threshold)))
@@ -478,26 +457,22 @@ fn render_element(
     let Some((local, conv)) = local else {
         return Ok(None);
     };
-    let paint = PixmapPaint {
-        quality: FilterQuality::Nearest,
-        ..PixmapPaint::default()
-    };
     // A layer keeps every dot through a quarter turn: its dots are remapped by index and the
     // turned frame is snapped to whole dots. Resampling about the frame centre would put dot
     // centres on dot edges when `w - h` is odd, and drop or double a column. The layer is
     // copied as RGBA, so an image is still dithered after the turn.
     if let Some(turns) = quarter_turns(el.rotation_deg) {
-        let turned = turn_quarters(&local, turns, el.flip_h, el.flip_v)?;
+        let turned = if turns == 0 && !el.flip_h && !el.flip_v {
+            local
+        } else {
+            turn_quarters(&local, turns, el.flip_h, el.flip_v)?
+        };
         let dx = x0 + (i64::from(w) - i64::from(turned.width())).div_euclid(2);
         let dy = y0 + (i64::from(h) - i64::from(turned.height())).div_euclid(2);
-        if let (Ok(dx), Ok(dy)) = (i32::try_from(dx), i32::try_from(dy)) {
-            let id = Transform::identity();
-            layer.draw_pixmap(dx, dy, turned.as_ref(), &paint, id, None);
-        }
-        return Ok(Some((layer, conv)));
+        return Ok(Some((Drawn::At(turned, (dx, dy)), conv)));
     }
-    layer.draw_pixmap(0, 0, local.as_ref(), &paint, frame_ts, None);
-    Ok(Some((layer, conv)))
+    page_layer(layer, lw, lh)?.draw_pixmap(&local, frame_ts);
+    Ok(Some((Drawn::OnPage, conv)))
 }
 
 /// The number of clockwise quarter turns in `deg`, when it is a multiple of 90°.
@@ -566,7 +541,6 @@ fn text_style(engine: &TextEngine, ctx: &mut Ctx<'_>, el: &Element, p: &TextProp
 
 fn text_layer(
     ctx: &mut Ctx<'_>,
-    engine: &mut TextEngine,
     el: &Element,
     p: &TextProps,
     w: u32,
@@ -577,7 +551,7 @@ fn text_layer(
         TextDirection::Horizontal => vec![plain_run(p, ctx.subst(&p.text))],
         TextDirection::Vertical => vec![plain_run(p, text::vertical(&ctx.subst(&p.text)))],
     };
-    draw_runs(ctx, engine, el, p, &runs, w, h)
+    draw_runs(ctx, el, p, &runs, w, h)
 }
 
 /// The whole text in the element's own style.
@@ -634,27 +608,27 @@ fn span_runs(ctx: &Ctx<'_>, p: &TextProps) -> Vec<text::Run> {
 /// Lay out and draw already-substituted text `s` with `p`'s style into a `w`×`h` pixmap.
 fn draw_text(
     ctx: &mut Ctx<'_>,
-    engine: &mut TextEngine,
     el: &Element,
     p: &TextProps,
     s: &str,
     w: u32,
     h: u32,
 ) -> Result<Pixmap, RenderError> {
-    draw_runs(ctx, engine, el, p, &[plain_run(p, s.to_owned())], w, h)
+    draw_runs(ctx, el, p, &[plain_run(p, s.to_owned())], w, h)
 }
 
 /// Lay out and draw styled runs with `p`'s paragraph settings into a `w`×`h` pixmap.
 fn draw_runs(
     ctx: &mut Ctx<'_>,
-    engine: &mut TextEngine,
     el: &Element,
     p: &TextProps,
     runs: &[text::Run],
     w: u32,
     h: u32,
 ) -> Result<Pixmap, RenderError> {
-    let mut st = text_style(engine, ctx, el, p);
+    let renderer = ctx.renderer;
+    let mut engine = lock(&renderer.text);
+    let mut st = text_style(&engine, ctx, el, p);
     let (bw, bh) = (w as f32, h as f32);
     let fits = |l: &text::Laid| l.width <= bw + 0.5 && l.height <= bh + 0.5;
     let mut laid = engine.layout_runs(runs, &st, bw);
@@ -716,6 +690,7 @@ fn draw_runs(
     .round() as i32;
     let mut cov = vec![0u8; (w * h) as usize];
     engine.draw(&mut laid, 0, dy, &mut cov, w, h);
+    drop(engine);
     let mut pm = pixmap(w, h)?;
     for (i, c) in cov.iter().enumerate() {
         if p.invert {
@@ -750,7 +725,6 @@ fn edges(weights: &[f64], total: u32) -> Vec<u32> {
 /// A table: grid lines (skipping lines inside merges) and shrink-to-fit cell text.
 fn table_layer(
     ctx: &mut Ctx<'_>,
-    engine: &mut TextEngine,
     el: &Element,
     p: &TableProps,
     w: u32,
@@ -818,7 +792,7 @@ fn table_layer(
                 invert: false,
                 ..Default::default()
             };
-            let layer = draw_text(ctx, engine, el, &tp, &text, cw, ch)?;
+            let layer = draw_text(ctx, el, &tp, &text, cw, ch)?;
             let paint = PixmapPaint::default();
             if cell.invert {
                 // White text: punch the glyphs out of the black cell.
@@ -920,7 +894,6 @@ const ITF14_QUIET: u32 = 10;
 
 fn barcode_layer(
     ctx: &mut Ctx<'_>,
-    engine: &mut TextEngine,
     el: &Element,
     p: &BarcodeProps,
     w: u32,
@@ -1016,6 +989,7 @@ fn barcode_layer(
             align: HAlign::Center,
             wrap: false,
         };
+        let mut engine = lock(&ctx.renderer.text);
         let mut laid = engine.layout(&shown, &st, w as f32);
         let text_y = if p.human_readable == HumanReadable::Above {
             0
@@ -1025,6 +999,7 @@ fn barcode_layer(
         let dy = text_y as i32 + ((th as f32 - laid.height) / 2.0).round() as i32;
         let mut cov = vec![0u8; (w * h) as usize];
         engine.draw(&mut laid, 0, dy, &mut cov, w, h);
+        drop(engine);
         for (i, c) in cov.iter().enumerate() {
             if *c > 0 {
                 let base = pm.data()[i * 4];
@@ -1111,7 +1086,7 @@ fn image_layer(
     } else {
         p.asset.clone()
     };
-    let img = match load_image(ctx.doc, &key) {
+    let img = match load_image(&ctx.renderer.images, ctx.doc, &key) {
         Ok(img) => img,
         Err(message) => {
             ctx.issues.push(RenderIssue::BadAsset {
@@ -1128,7 +1103,7 @@ fn image_layer(
             let y0 = (c.top * ih).floor() as u32;
             let x1 = ((c.right * iw).ceil() as u32).clamp(x0 + 1, img.width());
             let y1 = ((c.bottom * ih).ceil() as u32).clamp(y0 + 1, img.height());
-            image::imageops::crop_imm(&img, x0, y0, x1 - x0, y1 - y0).to_image()
+            Arc::new(image::imageops::crop_imm(&*img, x0, y0, x1 - x0, y1 - y0).to_image())
         }
         _ => img,
     };
@@ -1173,11 +1148,20 @@ fn image_layer(
     Ok(Some(pm))
 }
 
-fn load_image(doc: &Document, key: &str) -> Result<image::RgbaImage, String> {
+/// Decode the image asset `key`, or take it from `cache`. The decoding itself holds no lock.
+fn load_image(
+    cache: &Mutex<ImageCache>,
+    doc: &Document,
+    key: &str,
+) -> Result<Arc<image::RgbaImage>, String> {
     let asset = doc
         .assets
         .get(key)
         .ok_or_else(|| format!("asset {key} not found"))?;
+    let hash = Sha256::digest(asset.data_base64.as_bytes()).into();
+    if let Some(img) = lock(cache).get(&hash) {
+        return Ok(img);
+    }
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(asset.data_base64.trim())
         .map_err(|e| format!("invalid base64: {e}"))?;
@@ -1185,12 +1169,15 @@ fn load_image(doc: &Document, key: &str) -> Result<image::RgbaImage, String> {
     if img.width() == 0 || img.height() == 0 {
         return Err("empty image".to_owned());
     }
-    Ok(img.to_rgba8())
+    let img = Arc::new(img.into_rgba8());
+    lock(cache).insert(hash, &img);
+    Ok(img)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use labely_core::document::Dither;
 
     #[test]
     fn mm_to_dots_rounds() {
@@ -1213,5 +1200,225 @@ mod tests {
         let info = dec.info();
         assert_eq!((info.width, info.height), (9, 2));
         assert_eq!(info.bit_depth, png::BitDepth::One);
+    }
+
+    /// The page with every element flattened onto a page-sized layer of its own and every dot
+    /// of that layer visited: what [`render_page`] must be equal to.
+    fn straightforward(r: &LabelRenderer, doc: &Document, opts: &RenderOptions) -> Page {
+        let (lw, lh) = (
+            mm_to_dots(doc.label.width_mm, opts.dpi) as u32,
+            mm_to_dots(doc.label.height_mm, opts.dpi) as u32,
+        );
+        let n = (lw * lh) as usize;
+        let mut ctx = Ctx {
+            renderer: r,
+            doc,
+            opts,
+            dpi: opts.dpi,
+            issues: Vec::new(),
+        };
+        let mut page = Page {
+            bitmap: Bitmap1::new(lw, lh),
+            red: Some(Bitmap1::new(lw, lh)),
+            gray: vec![255; n],
+        };
+        for el in &doc.pages[0].elements {
+            let mut own = None;
+            let Some((drawn, conv)) = render_element(&mut ctx, &mut own, el, lw, lh).unwrap()
+            else {
+                continue;
+            };
+            let layer = match drawn {
+                Drawn::OnPage => own.unwrap().pixmap().clone(),
+                Drawn::At(pm, (x, y)) => {
+                    let mut layer = pixmap(lw, lh).unwrap();
+                    let paint = PixmapPaint::default();
+                    let id = Transform::identity();
+                    layer.draw_pixmap(x as i32, y as i32, pm.as_ref(), &paint, id, None);
+                    layer
+                }
+            };
+            let data = layer.data();
+            let mut covered = vec![false; n];
+            let mut value = vec![255u8; n];
+            for i in 0..n {
+                let (pg, a) = (u16::from(data[i * 4]), u16::from(data[i * 4 + 3]));
+                if a == 0 {
+                    continue;
+                }
+                let dst = u16::from(page.gray[i]);
+                page.gray[i] = (pg + (dst * (255 - a) + 127) / 255).min(255) as u8;
+                if a >= 128 {
+                    covered[i] = true;
+                    value[i] = ((u32::from(pg) * 255 + u32::from(a) / 2) / u32::from(a)) as u8;
+                }
+            }
+            let (method, t) = match conv {
+                Conv::Threshold => (Dither::Threshold, 128),
+                Conv::Dither(m, t) => (m, t),
+            };
+            let (w, h) = (lw as usize, lh as usize);
+            let black = dither::dither_masked(&value, Some(&covered), w, h, (0, 0), method, t);
+            for i in (0..n).filter(|i| covered[*i]) {
+                let (x, y) = ((i % w) as u32, (i / w) as u32);
+                page.bitmap.set(x, y, black[i]);
+                let red = el.color == InkColor::Red && black[i];
+                page.red.as_mut().unwrap().set(x, y, red);
+            }
+        }
+        page
+    }
+
+    /// The type and the properties of one element of every kind.
+    fn kinds() -> Vec<serde_json::Value> {
+        use serde_json::json;
+        let mut out = vec![
+            json!({"type": "text", "text": "Abc gj", "font_size_pt": 14.0}),
+            json!({"type": "text", "text": "Inv", "font_size_pt": 12.0, "invert": true}),
+            json!({"type": "rect", "stroke_mm": 0.7, "corner_radius_mm": 1.5}),
+            json!({"type": "rect", "fill": true}),
+            json!({"type": "ellipse", "stroke_mm": 0.4}),
+            json!({"type": "line", "stroke_mm": 1.1}),
+            json!({"type": "line", "stroke_mm": 0.3, "dash_mm": [1.0, 0.5]}),
+            json!({"type": "icon", "icon": "fragile"}),
+            json!({"type": "icon", "icon": "recycle", "invert": true}),
+            json!({"type": "barcode", "data": "A1", "symbology": "code128"}),
+            json!({"type": "code2d", "data": "A1", "symbology": "qr"}),
+            json!({"type": "table", "column_widths": [1.0, 2.0], "row_heights": [1.0],
+                "cells": [[{"text": "a"}, {"text": "b", "invert": true}]]}),
+        ];
+        for style in [
+            "single",
+            "double",
+            "thick_thin",
+            "dashed",
+            "dotted",
+            "corners",
+            "ticket",
+            "scallop",
+        ] {
+            out.push(json!({"type": "border", "style": style, "stroke_mm": 0.6}));
+        }
+        for dither in ["threshold", "floyd_steinberg", "atkinson", "bayer"] {
+            out.push(json!({"type": "image", "asset": "a", "dither": dither}));
+            out.push(json!({"type": "image", "asset": "a", "dither": dither, "invert": true, "fit": "cover"}));
+        }
+        out
+    }
+
+    /// A gradient that fades out to transparent.
+    fn gradient() -> labely_core::document::Asset {
+        let img = image::RgbaImage::from_fn(40, 30, |x, y| {
+            image::Rgba([(x * 6) as u8, (y * 8) as u8, 90, (255 - x * 6) as u8])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        labely_core::document::Asset {
+            mime: "image/png".into(),
+            data_base64: base64::engine::general_purpose::STANDARD.encode(png.into_inner()),
+        }
+    }
+
+    /// Overlapping, clipped, rotated, flipped, inverted and red elements come out as if each
+    /// had been composed over the whole page.
+    #[test]
+    fn composing_the_covered_dots_equals_composing_the_page() {
+        // Off every edge, across the corners, inside and past the page.
+        let places = [
+            (-6.0, -3.0),
+            (3.3, 2.1),
+            (12.7, 9.9),
+            (24.0, -4.5),
+            (25.1, 15.2),
+            (-5.5, 14.8),
+            (60.0, 5.0),
+        ];
+        let turns = [0.0, 33.0, 90.0, 180.0, 270.0, 359.5, 45.0];
+        let r = LabelRenderer::new();
+        let kinds = kinds();
+        let mut inked = 0;
+        for round in 0..14usize {
+            let label = labely_core::LabelSpec {
+                width_mm: 33.0,
+                height_mm: 21.0,
+                ..Default::default()
+            };
+            let mut doc = Document::new("t", label);
+            doc.assets.insert("a".into(), Arc::new(gradient()));
+            for (i, kind) in kinds.iter().enumerate() {
+                let n = i + round;
+                let (x, y) = places[(n * 3 + round / 7) % places.len()];
+                let mut v = serde_json::json!({
+                    "id": i + 1, "x_mm": x, "y_mm": y,
+                    "width_mm": 11.0 + (n % 3) as f64 * 1.3,
+                    "height_mm": 7.0 + (n % 4) as f64 * 0.9,
+                    "rotation_deg": turns[(i + round * 2) % turns.len()],
+                    "flip_h": n % 3 == 0, "flip_v": n % 5 == 0,
+                    "color": if n % 4 == 1 { "red" } else { "black" },
+                });
+                for (name, value) in kind.as_object().unwrap() {
+                    v[name] = value.clone();
+                }
+                // Another z-order each round, so that the last ones do not hide the rest.
+                let at = if round % 2 == 0 {
+                    doc.pages[0].elements.len()
+                } else {
+                    0
+                };
+                let el = serde_json::from_value(v).unwrap();
+                doc.pages[0].elements.insert(at, el);
+            }
+            // Few enough at a time to leave gaps, and then all of them.
+            for step in [5, 3, 1] {
+                let mut part = doc.clone();
+                let mut i = 0;
+                part.pages[0].elements.retain(|_| {
+                    i += 1;
+                    (i + round) % step == 0
+                });
+                let opts = RenderOptions::at_dpi(203);
+                let want = straightforward(&r, &part, &opts);
+                let (got, gray) = r.render_with_gray(&part, &opts).unwrap();
+                assert!(got.bitmap == want.bitmap, "bitmap, round {round}/{step}");
+                assert!(gray.data == want.gray, "gray, round {round}/{step}");
+                let red = part.pages[0]
+                    .elements
+                    .iter()
+                    .any(|e| e.color == InkColor::Red);
+                assert!(
+                    got.red == want.red.filter(|_| red),
+                    "red, round {round}/{step}"
+                );
+                inked += got
+                    .bitmap
+                    .data()
+                    .iter()
+                    .map(|b| b.count_ones())
+                    .sum::<u32>();
+            }
+        }
+        assert!(inked > 0);
+    }
+
+    /// Two documents may use one key for different images, and the cache must tell them apart.
+    #[test]
+    fn cached_images_are_told_apart_by_content() {
+        let r = LabelRenderer::new();
+        let doc = |level: u8| {
+            let mut doc = Document::new("t", labely_core::LabelSpec::default());
+            let mut asset = gradient();
+            let img = image::RgbaImage::from_pixel(4, 4, image::Rgba([level, level, level, 255]));
+            let mut png = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+            asset.data_base64 = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
+            doc.assets.insert("logo".into(), Arc::new(asset));
+            doc
+        };
+        let (black, white) = (doc(0), doc(255));
+        let load = |d: &Document| load_image(&r.images, d, "logo").unwrap();
+        let first = load(&black);
+        assert_eq!(first.get_pixel(0, 0).0, [0, 0, 0, 255]);
+        assert_eq!(load(&white).get_pixel(0, 0).0, [255; 4]);
+        assert!(Arc::ptr_eq(&first, &load(&black)), "decoded once");
     }
 }

@@ -1,8 +1,30 @@
 import CoreGraphics
 import Foundation
+import Observation
 import Testing
 
 @testable import LabelyKit
+
+/// Every print progress an editor shows.
+@MainActor
+private final class ProgressLog {
+    private(set) var seen: [PrintProgress] = []
+    private let ed: EditorState
+
+    init(_ ed: EditorState) {
+        self.ed = ed
+        watch()
+    }
+
+    private func watch() {
+        withObservationTracking { _ = ed.progress } onChange: {
+            Task { @MainActor in
+                if let p = self.ed.progress { self.seen.append(p) }
+                self.watch()
+            }
+        }
+    }
+}
 
 /// The further element kinds, tables, serials, papers, templates, the queue and the history
 /// against the real engine and the `sim:` printer.
@@ -513,6 +535,42 @@ struct FeatureTests {
         app.message = nil
         await app.openLink("labely://open#v1.AAAA").value
         #expect(app.editor === opened && app.message != nil)
+    }
+
+    /// A file opened over a label replaces it only once it opened, and closes that document (#275).
+    @Test func openingAnotherLabelClosesTheOpenOne() async throws {
+        let docs = { Set(try await self.app.engine.call("doc.list")["docs"]?.objects.compactMap { $0["doc_id"]?.string } ?? []) }
+        let first = try await editor()
+        await first.setLabelProps(["name": "First"]).value
+        let picked = dir.appendingPathComponent("picked.labely")
+        try FileManager.default.copyItem(atPath: try #require(first.doc?.path), toPath: picked.path)
+
+        let broken = dir.appendingPathComponent("broken.labely")
+        try Data("not a label".utf8).write(to: broken)
+        await app.openFile(broken).value
+        #expect(app.editor === first && app.message != nil)
+        #expect(try await docs().contains(first.docId))
+
+        app.message = nil
+        await app.openFile(picked).value
+        let second = try #require(app.editor)
+        #expect(second !== first && second.doc?.name == "First" && app.message == nil)
+        #expect(try await docs() == [second.docId])
+    }
+
+    /// A print that was replaced by another one leaves that one's progress alone (#275).
+    @Test func aReplacedPrintLeavesTheNewProgressAlone() async throws {
+        await app.connect(AppState.simAddress, name: "Sim").value
+        let ed = try await editor()
+        // The engine refuses the first one, after the second has taken its place.
+        let first = ed.print(copies: 1, density: 99)
+        let second = ed.print(copies: 2, density: 3)
+        let log = ProgressLog(ed)
+        await first?.value
+        await second?.value
+        #expect(!log.seen.contains { $0.state == "failed" })
+        #expect(ed.progress == PrintProgress(done: 2, total: 2, state: "done", error: nil))
+        #expect(ed.jobId == nil && app.message == nil)
     }
 
     /// A picked file becomes a label only once it opened, and a failed open leaves no file (#112).

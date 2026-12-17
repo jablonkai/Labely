@@ -34,7 +34,8 @@ editor. Without accounts it guards nothing, and it would read as a security feat
   "Edit template…"; only the home shortcuts act (`menu::shortcuts`), so undo, redo, save and
   delete do not. The phones show no canvas, inspector, undo, redo or document menu. The typed
   values are job parameters as in ADR-0048: the document is not dirty, the phones' save after
-  every edit does not run, and the file is unchanged. Agents over MCP can still edit it.
+  every edit does not run, and the file is unchanged. With several labels open, the studio
+  keeps the typed values per label. Agents over MCP can still edit it.
   The label stays locked behind the studio's home tab (`LabelyApp::locked`): the menus act on a
   label only while the editor is in front (`LabelyApp::can_edit_active`), a dropped or opened
   PDF is refused, and a detected roll (ADR-0041) or the paper library does not change it.

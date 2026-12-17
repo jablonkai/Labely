@@ -29,15 +29,16 @@ pub(crate) struct HistoryStep {
     pub(crate) coalesce: Option<String>,
 }
 
-/// An open document with its history.
+/// An open document with its history. `Session::execute` clones it before every command, so
+/// the history lists are shared: a clone copies no steps until one side changes them.
 #[derive(Debug, Clone)]
 pub(crate) struct OpenDoc {
     pub(crate) doc: Arc<Document>,
     pub(crate) path: Option<PathBuf>,
     /// Content at the last save/open; `None` for never-saved documents.
     pub(crate) saved: Option<Arc<Document>>,
-    pub(crate) undo: VecDeque<HistoryStep>,
-    pub(crate) redo: Vec<HistoryStep>,
+    pub(crate) undo: Arc<VecDeque<HistoryStep>>,
+    pub(crate) redo: Arc<Vec<HistoryStep>>,
     /// Selected element ids (view state; not part of undo).
     pub(crate) selection: Vec<ElementId>,
 }
@@ -50,8 +51,8 @@ impl OpenDoc {
             doc,
             path,
             saved,
-            undo: VecDeque::new(),
-            redo: Vec::new(),
+            undo: Arc::default(),
+            redo: Arc::default(),
             selection: Vec::new(),
         }
     }
@@ -64,10 +65,12 @@ impl OpenDoc {
     }
 
     pub(crate) fn push_undo(&mut self, step: HistoryStep) {
-        self.undo.push_back(step);
-        while self.undo.len() > UNDO_CAP {
-            self.undo.pop_front();
+        let undo = Arc::make_mut(&mut self.undo);
+        // Room first: a step past the cap would make the list grow.
+        while undo.len() >= UNDO_CAP {
+            undo.pop_front();
         }
+        undo.push_back(step);
     }
 }
 
@@ -173,8 +176,8 @@ impl Session {
     pub fn detached(&self) -> Self {
         let mut state = self.state.clone();
         for open in state.docs.values_mut() {
-            open.undo.clear();
-            open.redo.clear();
+            open.undo = Arc::default();
+            open.redo = Arc::default();
         }
         Self {
             state,
@@ -377,7 +380,7 @@ impl Session {
 
         let before = self.state.clone();
         let journal_len = self.journal.len();
-        let journal_params = params.clone();
+        let journal_params = entry.meta.journal.then(|| params.clone());
         let depth = self.batch_depth;
 
         let outcome = catch_unwind(AssertUnwindSafe(|| {
@@ -412,10 +415,10 @@ impl Session {
                 if entry.meta.kind == CommandKind::Edit && entry.meta.undoable {
                     self.record_history(&before, id, coalesce);
                 }
-                if entry.meta.journal {
+                if let Some(params) = journal_params {
                     self.journal.push(JournalEntry {
                         id: id.to_owned(),
-                        params: journal_params,
+                        params,
                     });
                 }
                 let result = (!terse).then_some(result);
@@ -472,7 +475,7 @@ impl Session {
                     coalesce: coalesce.clone(),
                 });
             }
-            open.redo.clear();
+            open.redo = Arc::default();
             touched = Some(doc_id.clone());
         }
         if let Some(doc_id) = touched {
@@ -493,12 +496,12 @@ impl Session {
                             label: label.to_owned(),
                             coalesce: None,
                         });
-                        open.redo.clear();
+                        open.redo = Arc::default();
                     }
                 }
                 None => {
-                    open.undo.clear();
-                    open.redo.clear();
+                    open.undo = Arc::default();
+                    open.redo = Arc::default();
                 }
             }
         }
@@ -635,5 +638,135 @@ mod tests {
             detached += 1;
         }
         assert!(detached > 0, "no command is detached");
+    }
+
+    struct NoServices;
+
+    impl crate::services::Renderer for NoServices {
+        fn render(
+            &self,
+            _: &Document,
+            _: &crate::services::RenderOptions,
+        ) -> Result<crate::services::RenderOutput, crate::services::RenderError> {
+            unreachable!()
+        }
+        fn decode_codes(&self, _: &crate::raster::Bitmap1) -> Vec<crate::services::DecodedCode> {
+            unreachable!()
+        }
+        fn to_png(
+            &self,
+            _: &crate::raster::Bitmap1,
+        ) -> Result<Vec<u8>, crate::services::RenderError> {
+            unreachable!()
+        }
+    }
+
+    impl crate::services::DeviceHub for NoServices {
+        fn models(&self) -> Vec<crate::services::ModelInfo> {
+            Vec::new()
+        }
+        fn scan(
+            &self,
+            _: u64,
+        ) -> Result<Vec<crate::services::DeviceInfo>, crate::services::DeviceError> {
+            unreachable!()
+        }
+        fn connected(&self) -> Vec<crate::services::DeviceInfo> {
+            Vec::new()
+        }
+        fn connect(
+            &self,
+            _: &str,
+        ) -> Result<crate::services::DeviceInfo, crate::services::DeviceError> {
+            unreachable!()
+        }
+        fn disconnect(&self, _: &str) -> Result<(), crate::services::DeviceError> {
+            unreachable!()
+        }
+        fn status(
+            &self,
+            _: &str,
+        ) -> Result<crate::services::DeviceStatus, crate::services::DeviceError> {
+            unreachable!()
+        }
+        fn print(
+            &self,
+            _: &str,
+            _: crate::services::PrintRequest,
+            _: &crate::services::JobControl,
+        ) -> Result<crate::services::PrintReport, crate::services::DeviceError> {
+            unreachable!()
+        }
+    }
+
+    /// A faulty query: it changes everything it can reach, then fails or panics.
+    struct BadQuery;
+
+    impl crate::command::Command for BadQuery {
+        const ID: &'static str = "test.bad_query";
+        type Params = serde_json::Map<String, Value>;
+        type Output = ();
+
+        fn meta() -> crate::command::CommandMeta {
+            crate::command::CommandMeta::query("Bad", "Bad")
+        }
+
+        fn run(ctx: &mut Ctx<'_>, p: Self::Params) -> Result<(), CommandError> {
+            ctx.doc_mut(None)?.name = "changed".to_owned();
+            let state = &mut ctx.session().state;
+            for open in state.docs.values_mut() {
+                Arc::make_mut(&mut open.undo).pop_back();
+                Arc::make_mut(&mut open.redo).clear();
+            }
+            state.active = None;
+            state.coalesce = None;
+            assert!(!p.contains_key("panic"), "bad query");
+            Err(CommandError::internal("bad query"))
+        }
+    }
+
+    #[test]
+    fn a_failing_query_leaves_documents_and_history_alone() {
+        let services = Services {
+            renderer: Arc::new(NoServices),
+            devices: Arc::new(NoServices),
+        };
+        let mut s = Session::new(services);
+        let run = |s: &mut Session, id: &str, p: Value| {
+            let env = s.execute(id, p);
+            assert!(env.ok, "{id}: {:?}", env.error);
+        };
+        run(
+            &mut s,
+            "doc.new",
+            serde_json::json!({"width_mm": 50, "height_mm": 30}),
+        );
+        for x in 1..4 {
+            run(
+                &mut s,
+                "element.add_text",
+                serde_json::json!({"text": "a", "x_mm": x, "y_mm": 1, "width_mm": 9, "height_mm": 5}),
+            );
+        }
+        run(&mut s, "history.undo", serde_json::json!({}));
+        let builtin = s.registry;
+        for params in [serde_json::json!({}), serde_json::json!({"panic": true})] {
+            let before = s.state.clone();
+            let journal = s.journal.clone();
+            s.registry = Box::leak(Box::new(Registry::new(vec![crate::registry::Entry::of::<
+                BadQuery,
+            >()])));
+            assert!(!s.execute("test.bad_query", params).ok);
+            s.registry = builtin;
+            assert_eq!(s.state.active, before.active);
+            assert_eq!(s.journal, journal);
+            let (a, b) = (&s.state.docs["doc1"], &before.docs["doc1"]);
+            assert!(Arc::ptr_eq(&a.doc, &b.doc));
+            // The snapshot shares the history lists instead of copying their steps.
+            assert!(Arc::ptr_eq(&a.undo, &b.undo) && Arc::ptr_eq(&a.redo, &b.redo));
+            assert_eq!((a.undo.len(), a.redo.len()), (2, 1));
+        }
+        run(&mut s, "history.redo", serde_json::json!({}));
+        assert_eq!(s.doc(None).map(|d| d.elements().count()), Some(3));
     }
 }

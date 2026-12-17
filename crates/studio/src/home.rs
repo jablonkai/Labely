@@ -650,6 +650,9 @@ fn template_card(app: &mut LabelyApp, ui: &mut Ui, t: &TemplateInfo, width: f32)
     };
     let enabled = ui.is_enabled();
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
+    if !ui.is_rect_visible(rect) {
+        return resp;
+    }
     let hovered = resp.hovered();
     ui.painter().rect(
         rect,

@@ -260,9 +260,11 @@ fn device_pill(app: &mut LabelyApp, ui: &mut Ui) {
         ),
     };
     if r.clicked() {
-        if app.editing() {
+        if app.can_edit_active() {
             app.ui.show_printers = true;
         } else {
+            // The operator screen has no printers panel (ADR-0058).
+            app.ui.home = true;
             app.ui.home_page = crate::home::Page::Printers;
         }
     }
@@ -703,9 +705,7 @@ fn layer_rows(app: &mut LabelyApp, ui: &mut Ui, full: bool, query: &str) {
     let selection = app.selection();
     let q = query.to_lowercase();
     let warn: Vec<u64> = app
-        .ui
-        .check
-        .as_ref()
+        .check_result()
         .and_then(|c| c["issues"].as_array().cloned())
         .unwrap_or_default()
         .iter()

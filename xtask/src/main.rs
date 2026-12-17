@@ -1,7 +1,7 @@
 //! Project automation:
 //! `cargo xtask <ci|layers|bless|i18n-check|schema-hash|bindings|xcframework|package>`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
@@ -75,34 +75,202 @@ const RESTRICTED: &[(&str, &[&str])] = &[
     ("fluent-bundle", &["labely-i18n"]),
 ];
 
-/// Message ids of every `.ftl` file under `dir`, keyed by file name.
-fn ftl_keys(dir: &std::path::Path) -> Result<BTreeMap<String, std::collections::BTreeSet<String>>> {
-    let mut out = BTreeMap::new();
-    for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
-        let path = entry?.path();
-        if path.extension().is_none_or(|e| e != "ftl") {
-            continue;
+/// The ids of a Fluent file in order, repeated ones included, each with the `$variables` its
+/// value uses.
+fn ftl_messages(text: &str) -> Vec<(String, BTreeSet<String>)> {
+    let mut out: Vec<(String, BTreeSet<String>)> = Vec::new();
+    let mut in_message = false;
+    for line in text.lines() {
+        let body = if line.starts_with([' ', '}']) {
+            line
+        } else {
+            let is_id = |id: &str| {
+                id.starts_with(|c: char| c.is_ascii_alphabetic() || c == '-')
+                    && id
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            };
+            match line.split_once('=') {
+                Some((id, value)) if is_id(id.trim_end()) => {
+                    out.push((id.trim_end().to_owned(), BTreeSet::new()));
+                    in_message = true;
+                    value
+                }
+                _ => {
+                    in_message &= line.is_empty();
+                    continue;
+                }
+            }
+        };
+        if in_message && let Some((_, vars)) = out.last_mut() {
+            vars.extend(ftl_variables(body));
         }
-        let text = std::fs::read_to_string(&path)?;
-        let keys = text
-            .lines()
-            .filter(|l| l.starts_with(|c: char| c.is_ascii_lowercase()))
-            .filter_map(|l| l.split_once('=').map(|(k, _)| k.trim().to_owned()))
+    }
+    out
+}
+
+/// The `$variables` of a piece of a Fluent value: `{ $name }`, `{ $name -> …` and
+/// `{ FUNCTION($name) }`. Any other `$` is text.
+fn ftl_variables(text: &str) -> impl Iterator<Item = String> {
+    text.match_indices('$').filter_map(|(at, _)| {
+        let name: String = text[at + 1..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
             .collect();
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        out.insert(name, keys);
+        (text[..at].trim_end().ends_with(['{', '(']) && !name.is_empty()).then_some(name)
+    })
+}
+
+type FtlFiles = BTreeMap<String, Vec<(String, BTreeSet<String>)>>;
+
+/// The messages of every `.ftl` file in `dir`, keyed by file name.
+fn ftl_files(dir: &std::path::Path) -> Result<FtlFiles> {
+    let mut out = BTreeMap::new();
+    for (name, path) in source_files(dir, "ftl")? {
+        out.insert(name, ftl_messages(&std::fs::read_to_string(&path)?));
     }
     Ok(out)
 }
 
+fn ftl_keys(files: &FtlFiles) -> BTreeMap<String, BTreeSet<String>> {
+    files
+        .iter()
+        .map(|(name, msgs)| (name.clone(), msgs.iter().map(|(k, _)| k.clone()).collect()))
+        .collect()
+}
+
+/// The variables of every message of a locale. An id defined twice, in one file or in two, is
+/// an error: Fluent keeps only the first definition.
+fn ftl_unique(
+    code: &str,
+    files: &FtlFiles,
+    errors: &mut Vec<String>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let mut seen: BTreeMap<String, (&str, BTreeSet<String>)> = BTreeMap::new();
+    for (file, msgs) in files {
+        for (key, vars) in msgs {
+            if let Some((first, _)) = seen.get(key) {
+                errors.push(format!(
+                    "{code}/{file}: duplicate `{key}` (already in {first})"
+                ));
+            } else {
+                seen.insert(key.clone(), (file, vars.clone()));
+            }
+        }
+    }
+    seen.into_iter().map(|(k, (_, vars))| (k, vars)).collect()
+}
+
+/// Messages that do not use the same variables as in English. Missing keys are left to
+/// [`key_diff`].
+fn placeholder_diff(
+    code: &str,
+    en: &BTreeMap<String, BTreeSet<String>>,
+    other: &BTreeMap<String, BTreeSet<String>>,
+    errors: &mut Vec<String>,
+) {
+    for (key, vars) in en {
+        let Some(found) = other.get(key) else {
+            continue;
+        };
+        for v in vars.difference(found) {
+            errors.push(format!("{code}: `{key}` does not use `${v}`"));
+        }
+        for v in found.difference(vars) {
+            errors.push(format!("{code}: `{key}` uses `${v}`, which en does not"));
+        }
+    }
+}
+
+/// The English Fluent files that `lib` (the source of `labely-i18n`) does not embed for `code`.
+fn embed_check(lib: &str, code: &str, en: &FtlFiles, errors: &mut Vec<String>) {
+    for file in en.keys() {
+        let include = format!("include_str!(\"../locales/{code}/{file}\")");
+        let embedded = lib
+            .lines()
+            .any(|l| !l.trim_start().starts_with("//") && l.contains(&include));
+        if !embedded {
+            errors.push(format!("{I18N_LIB}: `{code}/{file}` is not embedded"));
+        }
+    }
+}
+
+/// The files with extension `ext` under `dir`, subdirectories included, sorted, each with its
+/// `/`-separated path relative to `dir`. Hidden entries (`._x` on exFAT) are skipped.
+fn source_files(dir: &std::path::Path, ext: &str) -> Result<Vec<(String, std::path::PathBuf)>> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+        let entry = entry?;
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            let inner = source_files(&path, ext)?;
+            out.extend(inner.into_iter().map(|(n, p)| (format!("{name}/{n}"), p)));
+        } else if path.extension().is_some_and(|e| e == ext) {
+            out.push((name, path));
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// The crates under `crates` that depend on `labely-i18n`.
+fn i18n_users(crates: &std::path::Path) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(crates)? {
+        let entry = entry?;
+        let manifest = entry.path().join("Cargo.toml");
+        if manifest.is_file()
+            && std::fs::read_to_string(manifest)?
+                .lines()
+                .any(|l| l.starts_with("labely-i18n"))
+        {
+            out.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// The keys written as a literal first argument of `t(…)` or `t_args(…)` in Rust source, with
+/// their line. Keys built at run time (`format!`, a variable, a constant, a match) are not
+/// literals there and are skipped.
+fn rust_t_keys(text: &str) -> Vec<(usize, String)> {
+    let code: String = text
+        .lines()
+        .map(|l| {
+            if l.trim_start().starts_with("//") {
+                "\n".to_owned()
+            } else {
+                format!("{l}\n")
+            }
+        })
+        .collect();
+    let mut out = Vec::new();
+    for call in ["t(", "t_args("] {
+        for (at, _) in code.match_indices(call) {
+            let inside_name = code[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_');
+            let literal = code[at + call.len()..]
+                .trim_start()
+                .strip_prefix('"')
+                .and_then(|rest| rest.split_once('"'));
+            if let Some((key, _)) = literal
+                && !inside_name
+            {
+                out.push((code[..at].matches('\n').count() + 1, key.to_owned()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
 /// `name` attributes of every `<string>`/`<plurals>` in the Android `strings*.xml` files of
 /// `dir` (a `res/values*` directory), keyed by file name. Empty when `dir` does not exist.
-fn android_string_keys(
-    dir: &std::path::Path,
-) -> Result<BTreeMap<String, std::collections::BTreeSet<String>>> {
+fn android_string_keys(dir: &std::path::Path) -> Result<BTreeMap<String, BTreeSet<String>>> {
     let mut out = BTreeMap::new();
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Ok(out);
@@ -135,8 +303,8 @@ fn android_string_keys(
 /// Differences between two key sets per file, reported against `label` (the second set).
 fn key_diff(
     label: &str,
-    en: &BTreeMap<String, std::collections::BTreeSet<String>>,
-    hu: &BTreeMap<String, std::collections::BTreeSet<String>>,
+    en: &BTreeMap<String, BTreeSet<String>>,
+    hu: &BTreeMap<String, BTreeSet<String>>,
     errors: &mut Vec<String>,
 ) {
     for (file, keys) in en {
@@ -180,7 +348,7 @@ fn xcstrings_check(
     label: &str,
     langs: &[String],
     errors: &mut Vec<String>,
-) -> Result<std::collections::BTreeSet<String>> {
+) -> Result<BTreeSet<String>> {
     let catalog: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
     let strings = catalog["strings"]
         .as_object()
@@ -200,19 +368,11 @@ fn xcstrings_check(
     Ok(strings.keys().cloned().collect())
 }
 
-/// `L("key")` string literals (without interpolation) in the Swift files of `dir`, and the
+/// `L("key")` string literals (without interpolation) in the Swift files under `dir`, and the
 /// `"intent_…"` keys of the App Intents' `LocalizedStringResource`s.
 fn swift_l_keys(dir: &std::path::Path) -> Result<Vec<(String, String)>> {
     let mut out = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.extension().is_none_or(|e| e != "swift") {
-            continue;
-        }
-        let file = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+    for (file, path) in source_files(dir, "swift")? {
         let text = std::fs::read_to_string(&path)?;
         for part in text.split("L(\"").skip(1) {
             if let Some((key, _)) = part.split_once('"')
@@ -257,21 +417,36 @@ fn android_qualifier(code: &str) -> String {
 
 /// Every locale must define the same message ids as English (ADR-0009) on every surface: the
 /// Fluent files (also embedded in `labely-i18n`), the Android string resources and the iOS
-/// string catalogs (also a known region of the Xcode project).
+/// string catalogs (also a known region of the Xcode project). Fluent ids must also be unique
+/// and use the English variables, and the key literals in Rust and Swift code must exist.
 fn i18n_check() -> Result<()> {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let root = repo.join("crates/i18n/locales");
     let locales = i18n_locales(&root)?;
-    let en = ftl_keys(&root.join("en"))?;
     let mut errors = Vec::new();
+    let en_files = ftl_files(&root.join("en"))?;
+    let en = ftl_keys(&en_files);
+    let en_vars = ftl_unique("en", &en_files, &mut errors);
     let i18n_lib = std::fs::read_to_string(repo.join(I18N_LIB))?;
     for code in std::iter::once("en").chain(locales.iter().map(String::as_str)) {
-        if !i18n_lib.contains(&format!("include_str!(\"../locales/{code}/")) {
-            errors.push(format!("{I18N_LIB}: locale `{code}` is not embedded"));
-        }
+        embed_check(&i18n_lib, code, &en_files, &mut errors);
     }
     for code in &locales {
-        key_diff(code, &en, &ftl_keys(&root.join(code))?, &mut errors);
+        let files = ftl_files(&root.join(code))?;
+        key_diff(code, &en, &ftl_keys(&files), &mut errors);
+        let vars = ftl_unique(code, &files, &mut errors);
+        placeholder_diff(code, &en_vars, &vars, &mut errors);
+    }
+    for user in i18n_users(&repo.join("crates"))? {
+        for (file, path) in source_files(&repo.join("crates").join(&user), "rs")? {
+            for (line, key) in rust_t_keys(&std::fs::read_to_string(&path)?) {
+                if !en_vars.contains_key(&key) {
+                    errors.push(format!(
+                        "crates/{user}/{file}:{line}: key `{key}` is not in en/*.ftl"
+                    ));
+                }
+            }
+        }
     }
     let mut files = en.len() * (1 + locales.len());
     for res in ANDROID_RES {
@@ -321,7 +496,7 @@ fn i18n_check() -> Result<()> {
         eprintln!("i18n-check: ok ({files} files)");
         Ok(())
     } else {
-        bail!("i18n key mismatch:\n  {}", errors.join("\n  "))
+        bail!("i18n-check failed:\n  {}", errors.join("\n  "))
     }
 }
 
@@ -806,6 +981,143 @@ mod tests {
         let locales = i18n_locales(&root)?;
         assert!(locales.iter().any(|l| l == "hu"));
         assert!(!locales.iter().any(|l| l == "en"));
+        Ok(())
+    }
+
+    fn ftl(files: &[(&str, &str)]) -> FtlFiles {
+        files
+            .iter()
+            .map(|(name, text)| ((*name).to_owned(), ftl_messages(text)))
+            .collect()
+    }
+
+    #[test]
+    fn ftl_messages_reads_ids_and_variables() {
+        let text = "# c = { $no }\na = { $x } costs 5 $y\nb =\n    { $n ->\n        [one] 1\n\n       \
+                    *[other] { NUMBER($m) }\n    }\n# d = 1\n    { $no }\n";
+        let vars = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
+        assert_eq!(
+            ftl_messages(text),
+            [
+                ("a".to_owned(), vars(&["x"])),
+                ("b".to_owned(), vars(&["m", "n"])),
+            ]
+        );
+    }
+
+    #[test]
+    fn duplicate_ftl_ids_are_errors() {
+        let mut errors = Vec::new();
+        ftl_unique(
+            "hu",
+            &ftl(&[("a.ftl", "x = 1\ny = 1\n"), ("b.ftl", "z = 1\n")]),
+            &mut errors,
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+        ftl_unique(
+            "hu",
+            &ftl(&[("a.ftl", "x = 1\nx = 2\ny = 1\n"), ("b.ftl", "y = 1\n")]),
+            &mut errors,
+        );
+        assert_eq!(
+            errors,
+            [
+                "hu/a.ftl: duplicate `x` (already in a.ftl)",
+                "hu/b.ftl: duplicate `y` (already in a.ftl)",
+            ]
+        );
+    }
+
+    #[test]
+    fn placeholders_must_match_english() {
+        let vars = |text: &str| ftl_unique("", &ftl(&[("a.ftl", text)]), &mut Vec::new());
+        let en = vars("a = { $file } to { $dir }\nb = { $n } items\nc = { $n }\n");
+        let mut errors = Vec::new();
+        // The order and the number of uses are free.
+        let good = vars("a = { $dir }: { $file }\nb = { $n ->\n   *[other] { $n } db\n }\n");
+        placeholder_diff("hu", &en, &good, &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        let bad = vars("a = { $file } to { $dri }\nb = items\n");
+        placeholder_diff("hu", &en, &bad, &mut errors);
+        assert_eq!(
+            errors,
+            [
+                "hu: `a` does not use `$dir`",
+                "hu: `a` uses `$dri`, which en does not",
+                "hu: `b` does not use `$n`",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_english_file_must_be_embedded() {
+        let en = ftl(&[("common.ftl", ""), ("new.ftl", "")]);
+        let lib = "include_str!(\"../locales/hu/common.ftl\"),\n\
+                   // include_str!(\"../locales/hu/new.ftl\"),\n\
+                   include_str!(\"../locales/en/new.ftl\"),\n";
+        let mut errors = Vec::new();
+        embed_check(lib, "hu", &en, &mut errors);
+        assert_eq!(
+            errors,
+            ["crates/i18n/src/lib.rs: `hu/new.ftl` is not embedded"]
+        );
+    }
+
+    #[test]
+    fn rust_t_keys_finds_literals_only() {
+        let text = r#"
+            app.i18n.t("a-one");
+            // app.i18n.t("commented");
+            i18n.t_args(
+                "a-two",
+                &[("count", Arg::Num(1.0))],
+            );
+            t("a-three");
+            app.i18n.t(&format!("kind-{kind}"));
+            app.i18n.t(key); app.i18n.t(KEY); app.i18n.t(state_key("x"));
+            app.i18n.t(match m { M::A => "arm", _ => "other" });
+            t(app, "history.undo"); list.insert("x"); set("y");
+        "#;
+        let keys = rust_t_keys(text);
+        assert_eq!(
+            keys,
+            [
+                (2, "a-one".to_owned()),
+                (4, "a-two".to_owned()),
+                (8, "a-three".to_owned()),
+            ]
+        );
+    }
+
+    /// The scanners must not pass because they look in the wrong place.
+    #[test]
+    fn key_scanners_reach_the_frontends() -> Result<()> {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates");
+        assert_eq!(i18n_users(&crates)?, ["cli", "studio"]);
+        let mut found = 0;
+        for (_, path) in source_files(&crates.join("studio"), "rs")? {
+            found += rust_t_keys(&std::fs::read_to_string(path)?).len();
+        }
+        assert!(found > 100, "{found}");
+        Ok(())
+    }
+
+    #[test]
+    fn swift_l_keys_reads_subdirectories() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("labely-xtask-swift-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Views/Home"))?;
+        std::fs::write(dir.join("App.swift"), r#"L("top") L("kind_\(type)")"#)?;
+        std::fs::write(dir.join("Views/Home/Home.swift"), r#"L("nested")"#)?;
+        let keys = swift_l_keys(&dir);
+        std::fs::remove_dir_all(&dir)?;
+        assert_eq!(
+            keys?,
+            [
+                ("App.swift".to_owned(), "top".to_owned()),
+                ("Views/Home/Home.swift".to_owned(), "nested".to_owned()),
+            ]
+        );
         Ok(())
     }
 

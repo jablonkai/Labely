@@ -181,6 +181,29 @@ class LabelyFunctionsTest {
         assertTrue(status.batteryPercent in -1..100)
     }
 
+    /** Issue #275: a job the agent was told did not finish must not print later. */
+    @Test
+    fun printLabelCancelsOnlyItsOwnJobWhenItTimesOut() {
+        val label = result(call("createLabelFromText") { setString("text", "Hi") }).single(SavedLabel::class.java)
+        app.allowAgentPrint = true
+        val other = onMain {
+            app.connectNow(SIM_ADDRESS)
+            app.engine.call("job.pause")
+            val docId = app.engine.call("doc.new", "width_mm" to 50.0, "height_mm" to 30.0).getString("doc_id")
+            app.engine.call("print.submit", "doc_id" to docId, "address" to SIM_ADDRESS, "wait" to false).getString("job_id")
+        }
+        val e = failure<AppFunctionException>(
+            call("printLabel", stepMs = 1_000) { setString("labelId", label.labelId); setString("printerId", SIM_ADDRESS) },
+        )
+        assertTrue(e.errorMessage.orEmpty(), e.errorMessage.orEmpty().contains("cancelled"))
+        val states = onMain { app.engine.call("job.list") }.getJSONArray("jobs").let { a ->
+            (0 until a.length()).associate { a.getJSONObject(it).getString("id") to a.getJSONObject(it).getString("state") }
+        }
+        assertEquals(2, states.size)
+        assertEquals("queued", states[other])
+        assertEquals("cancelled", states.filterKeys { it != other }.values.single())
+    }
+
     @Test
     fun printLabelRejectsAnUnknownLabel() {
         app.allowAgentPrint = true
@@ -260,8 +283,8 @@ class LabelyFunctionsTest {
         rule.getAppFunctionManager().searchAppFunctions(AppFunctionSearchSpec(packageNames = setOf(context.packageName)))
 
     /** Call [name] as an agent would, with parameters set by [params]. */
-    private fun call(name: String, params: AppFunctionData.Builder.(AppFunctionMetadata) -> Unit = {}): ExecuteAppFunctionResponse =
-        onMain {
+    private fun call(name: String, stepMs: Long = 10, params: AppFunctionData.Builder.(AppFunctionMetadata) -> Unit = {}): ExecuteAppFunctionResponse =
+        onMain(stepMs) {
             val meta = functions().single { it.id.endsWith("#$name") }
             val data = AppFunctionData.Builder(meta.parameters, meta.components).apply { params(meta) }.build()
             rule.getAppFunctionManager().executeAppFunction(ExecuteAppFunctionRequest(context.packageName, meta.id, data))
@@ -295,17 +318,18 @@ class LabelyFunctionsTest {
 
     /**
      * Run [block] on the main thread, where the app's state and the AppFunction service live,
-     * and run the main looper until it is done. Engine calls finish on the engine's thread.
+     * and run the main looper, [stepMs] of its clock at a time, until it is done. Engine calls
+     * finish on the engine's thread.
      */
     @OptIn(DelicateCoroutinesApi::class)
-    private fun <T> onMain(block: suspend () -> T): T {
+    private fun <T> onMain(stepMs: Long = 10, block: suspend () -> T): T {
         val job = GlobalScope.async(Dispatchers.Main) { block() }
         val looper = shadowOf(Looper.getMainLooper())
         val deadline = System.nanoTime() + 60_000_000_000L
         while (!job.isCompleted) {
             if (System.nanoTime() > deadline) throw AssertionError("call did not finish in 60 s")
             // Advance the paused clock too, so delays (job polling) come due.
-            looper.idleFor(Duration.ofMillis(10))
+            looper.idleFor(Duration.ofMillis(stepMs))
             Thread.sleep(1)
         }
         job.getCompletionExceptionOrNull()?.let { throw it }

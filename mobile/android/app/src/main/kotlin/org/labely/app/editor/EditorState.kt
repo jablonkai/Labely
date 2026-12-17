@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
 import java.util.Base64
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -769,8 +770,7 @@ class EditorState(val app: AppState, val docId: String) {
      */
     private suspend fun encodeError(e: Element, symbology: String, data: String): String? {
         val l = doc?.label ?: return null
-        val scratch = engine.call("doc.new", "width_mm" to l.widthMm, "height_mm" to l.heightMm).getString("doc_id")
-        try {
+        return app.withDoc({ engine.call("doc.new", "width_mm" to l.widthMm, "height_mm" to l.heightMm) }) { scratch ->
             engine.call(
                 if (e.type == "barcode") "element.add_barcode" else "element.add_code2d",
                 "doc_id" to scratch, "x_mm" to e.xMm, "y_mm" to e.yMm, "width_mm" to e.widthMm, "height_mm" to e.heightMm,
@@ -779,9 +779,7 @@ class EditorState(val app: AppState, val docId: String) {
             // GS1 data that breaks the AI table is `gs1_data` (ADR-0056); an unknown AI is only a warning.
             val issue = Issue.list(engine.call("doc.check", "doc_id" to scratch))
                 .firstOrNull { it.rule == "encode_failed" || (it.rule == "gs1_data" && it.severity == "error") }
-            return issue?.let { it.detail ?: it.message }
-        } finally {
-            engine.call("doc.close", "doc_id" to scratch)
+            issue?.let { it.detail ?: it.message }
         }
     }
 
@@ -940,6 +938,9 @@ class EditorState(val app: AppState, val docId: String) {
                         progress = p
                         p.finished
                     }
+                } catch (e: CancellationException) {
+                    // Another print replaced this one: `progress` is already that one's.
+                    throw e
                 } catch (e: Exception) {
                     progress = PrintProgress(0, total, "failed", app.errorText(e, printer.address))
                     throw e

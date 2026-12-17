@@ -111,7 +111,8 @@ public final class Assistant {
     private static let textPt = 28.0
     private static let nameChars = 40
     private static let scanMs = 5000
-    private static let printTimeout: Duration = .seconds(5 * 60)
+    /// How long `printLabel` waits for its job; tests shorten it.
+    var printTimeout: Duration = .seconds(5 * 60)
 
     public let app: AppState
     /// A template's name in the user's language (starters are translated by the app).
@@ -265,7 +266,9 @@ public final class Assistant {
                 guard let jobId = r["job_id"]?.idString else {
                     throw AssistantError.engine(code: "internal", message: "print.submit returned no job")
                 }
-                guard let job = await Self.timeout(Self.printTimeout, { await self.engine.finished(jobId) }) else {
+                guard let job = await Self.timeout(self.printTimeout, { await self.engine.finished(jobId) }) else {
+                    // Left in the queue it would print later, after the user was told it did not.
+                    _ = try? await self.engine.call("job.cancel", ["id": JSON(jobId)])
                     throw AssistantError.printTimeout(jobId: jobId)
                 }
                 return job

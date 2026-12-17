@@ -399,12 +399,21 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     /** Open a document with [open], render it small, close it. Failures leave no thumbnail. */
     private suspend fun thumbnail(key: String, open: suspend () -> JSONObject) {
         runCatching {
-            val docId = open().getString("doc_id")
-            try {
-                thumbs[key] = engine.render(THUMB_DPI, docId)
-            } finally {
-                engine.call("doc.close", "doc_id" to docId)
-            }
+            withDoc(open) { docId -> thumbs[key] = engine.render(THUMB_DPI, docId) }
+        }
+    }
+
+    /**
+     * Run [block] on the document [open] gives and close it afterwards, whatever happens. Opening
+     * and closing also finish when the caller is cancelled: the engine keeps a document until it
+     * is closed, and a cancelled call drops its `doc_id`.
+     */
+    internal suspend fun <T> withDoc(open: suspend () -> JSONObject, block: suspend (String) -> T): T {
+        val docId = withContext(NonCancellable) { open() }.getString("doc_id")
+        try {
+            return block(docId)
+        } finally {
+            withContext(NonCancellable) { runCatching { engine.call("doc.close", "doc_id" to docId) } }
         }
     }
 
@@ -493,12 +502,9 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         val key = "icon:$name"
         thumbs[key]?.let { return it }
         return runCatching {
-            val docId = engine.call("doc.new", "width_mm" to 10.0, "height_mm" to 10.0).getString("doc_id")
-            try {
+            withDoc({ engine.call("doc.new", "width_mm" to 10.0, "height_mm" to 10.0) }) { docId ->
                 engine.call("element.add_icon", "doc_id" to docId, "x_mm" to 0.5, "y_mm" to 0.5, "width_mm" to 9.0, "height_mm" to 9.0, "icon" to name)
                 engine.render(THUMB_DPI, docId).also { thumbs[key] = it }
-            } finally {
-                engine.call("doc.close", "doc_id" to docId)
             }
         }.getOrNull()
     }
@@ -577,16 +583,12 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     }
 
     /** Run [edit] on the saved document of [r] and save it to [target]. */
-    private suspend fun editFile(r: Recent, target: String, edit: suspend (String) -> Unit): ImageBitmap {
-        val docId = engine.call("doc.open", "path" to r.path).getString("doc_id")
-        try {
+    private suspend fun editFile(r: Recent, target: String, edit: suspend (String) -> Unit): ImageBitmap =
+        withDoc({ engine.call("doc.open", "path" to r.path) }) { docId ->
             edit(docId)
             engine.call("doc.save", "doc_id" to docId, "path" to target)
-            return engine.render(THUMB_DPI, docId)
-        } finally {
-            engine.call("doc.close", "doc_id" to docId)
+            engine.render(THUMB_DPI, docId)
         }
-    }
 
     /** A copy of a recent label under [name], as a new file. */
     fun duplicateRecent(r: Recent, name: String) = scope.launch {
@@ -784,12 +786,9 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     /** The name and size stored in the label file at [path], or null when it does not open. */
     private suspend fun labelInfo(path: String): Recent? =
         runCatching {
-            val docId = engine.call("doc.open", "path" to path).getString("doc_id")
-            try {
+            withDoc({ engine.call("doc.open", "path" to path) }) { docId ->
                 val d = Doc.from(engine.call("doc.get", "doc_id" to docId))
                 Recent(path, d.name, d.label.widthMm, d.label.heightMm)
-            } finally {
-                engine.call("doc.close", "doc_id" to docId)
             }
         }.getOrNull()
 

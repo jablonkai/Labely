@@ -12,6 +12,8 @@ import androidx.appfunctions.AppFunctionPermissionRequiredException
 import androidx.appfunctions.AppFunctionService
 import androidx.appfunctions.AppFunctionServiceEntryPoint
 import java.io.File
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.labely.app.AppState
@@ -68,11 +70,10 @@ abstract class LabelyFunctions : AppFunctionService() {
                 throw AppFunctionInvalidArgumentException("label size ${w}x$h mm is out of range (10–120 × 5–120 mm)")
             }
             val name = text.lineSequence().first { it.isNotBlank() }.trim().take(NAME_CHARS)
-            val docId = app.engine.call(
-                "doc.new",
-                "width_mm" to w, "height_mm" to h, "media" to "gap", "printer_model" to app.modelId, "name" to name,
-            ).getString("doc_id")
-            withDoc(docId) {
+            val new = suspend {
+                app.engine.call("doc.new", "width_mm" to w, "height_mm" to h, "media" to "gap", "printer_model" to app.modelId, "name" to name)
+            }
+            app.withDoc(new) { docId ->
                 val m = minOf(MARGIN_MM, minOf(w, h) / 10)
                 app.engine.call(
                     "element.add_text",
@@ -103,9 +104,7 @@ abstract class LabelyFunctions : AppFunctionService() {
         mapped {
             val template = Template.list(app.engine.call("template.list")).find { it.ref == templateId }
                 ?: throw AppFunctionElementNotFoundException("no template `$templateId`; call listTemplates")
-            val docId = app.engine.call("template.new", "ref" to templateId, "name" to template.displayName(this))
-                .getString("doc_id")
-            withDoc(docId) {
+            app.withDoc({ app.engine.call("template.new", "ref" to templateId, "name" to template.displayName(this)) }) { docId ->
                 val elements = fieldElements(Doc.from(app.engine.call("doc.get", "doc_id" to docId)))
                 for (f in fields) {
                     val targets = elements.filter { it.first == f.name }
@@ -136,8 +135,9 @@ abstract class LabelyFunctions : AppFunctionService() {
         mapped {
             val list = Template.list(app.engine.call("template.list", "query" to query?.takeIf(String::isNotBlank)))
             list.map { t ->
-                val docId = app.engine.call("template.new", "ref" to t.ref).getString("doc_id")
-                val fields = withDoc(docId) { fieldElements(Doc.from(app.engine.call("doc.get", "doc_id" to docId))) }
+                val fields = app.withDoc({ app.engine.call("template.new", "ref" to t.ref) }) { docId ->
+                    fieldElements(Doc.from(app.engine.call("doc.get", "doc_id" to docId)))
+                }
                 LabelTemplate(
                     templateId = t.ref,
                     name = t.displayName(this),
@@ -255,12 +255,14 @@ abstract class LabelyFunctions : AppFunctionService() {
                 ?: app.known.singleOrNull()?.address
                 ?: throw AppFunctionInvalidArgumentException("no printer chosen; call listPrinters and pass a printerId")
             connect(address)
-            val docId = app.engine.call("doc.open", "path" to file.path).getString("doc_id")
-            val job = withDoc(docId) {
+            val job = app.withDoc({ app.engine.call("doc.open", "path" to file.path) }) { docId ->
                 val jobId = app.engine.call("print.submit", "doc_id" to docId, "address" to address, "copies" to n, "wait" to false)
                     .getString("job_id")
-                withTimeoutOrNull(PRINT_TIMEOUT_MS) { app.engine.finished(jobId) }
-                    ?: throw AppFunctionAppUnknownException("job $jobId did not finish in time; the print queue may be paused")
+                withTimeoutOrNull(PRINT_TIMEOUT_MS) { app.engine.finished(jobId) } ?: run {
+                    // Left in the queue it would print later, after the agent was told it did not.
+                    withContext(NonCancellable) { runCatching { app.engine.call("job.cancel", "id" to jobId) } }
+                    throw AppFunctionAppUnknownException("job $jobId did not finish in time and was cancelled; the print queue may be paused")
+                }
             }
             app.refreshHistory()
             app.refreshStatus()
@@ -297,14 +299,6 @@ abstract class LabelyFunctions : AppFunctionService() {
         }
         return app.connectNow(address, remember = false)
     }
-
-    /** Run [block] on an open document and close it afterwards, whatever happens. */
-    private suspend fun <T> withDoc(docId: String, block: suspend () -> T): T =
-        try {
-            block()
-        } finally {
-            runCatching { app.engine.call("doc.close", "doc_id" to docId) }
-        }
 
     /** Save [docId] to the label folder, list it in the app's recents and check it. */
     private suspend fun save(docId: String): SavedLabel {

@@ -35,11 +35,12 @@ fn parse_args() -> Result<StudioOptions, String> {
                     .ok_or("--agent-root needs a directory")?,
             ),
             "--lang" => {
-                o.lang = args
+                let lang = args
                     .next()
                     .as_deref()
                     .and_then(labely_i18n::Lang::parse)
                     .ok_or_else(|| format!("--lang takes {}", labely_i18n::Lang::codes()))?;
+                o.lang = Some(lang);
             }
             "-h" | "--help" => {
                 println!(

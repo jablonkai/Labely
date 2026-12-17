@@ -13,7 +13,7 @@ fn options() -> StudioOptions {
     StudioOptions {
         mcp: false,
         native_dialogs: false,
-        lang: Lang::En,
+        lang: Some(Lang::En),
         // Never write the real app-data history from tests.
         history_dir: Some(std::env::temp_dir().join("labely-studio-test-history")),
         paper_file: Some(std::env::temp_dir().join("labely-studio-test-papers.json")),
@@ -192,7 +192,7 @@ fn menus_are_generated_and_localised() {
     let mut app = LabelyApp::new(
         None,
         StudioOptions {
-            lang: Lang::Hu,
+            lang: Some(Lang::Hu),
             ..options()
         },
     );
@@ -1776,7 +1776,7 @@ fn copy_and_paste_elements_between_documents() {
     h.run();
     h.event(egui::Event::Copy);
     h.run();
-    let (_, text) = h.state().ui.clipboard.clone().expect("copied");
+    let text = h.state().ui.clipboard.clone().expect("copied").text;
     assert!(text.contains("labely/elements"));
 
     // Into the same document: 1 mm off the original, selected.
@@ -2007,13 +2007,21 @@ fn prefs_restore_language_and_label_colour() {
         r#"{"recent": [], "units": "mm", "lang": "hu", "label_color": [255, 236, 140]}"#,
     )
     .unwrap();
-    let app = LabelyApp::new(
-        None,
-        StudioOptions {
-            prefs_file: Some(prefs.clone()),
-            ..options()
-        },
-    );
+    // `--lang` wins over the saved language, for that run only.
+    let start = |lang| {
+        LabelyApp::new(
+            None,
+            StudioOptions {
+                prefs_file: Some(prefs.clone()),
+                lang,
+                ..options()
+            },
+        )
+    };
+    let app = start(Some(Lang::De));
+    assert_eq!(app.i18n.lang(), Lang::De);
+    assert_eq!(app.lang_choice(), Some(Lang::Hu));
+    let app = start(None);
     assert_eq!(app.i18n.lang(), Lang::Hu);
     assert_eq!(app.ui.label_color, [255, 236, 140]);
 
@@ -2880,6 +2888,8 @@ struct GatedHub {
     inner: labely_printers::Hub,
     open: std::sync::Mutex<bool>,
     changed: std::sync::Condvar,
+    /// Calls that reached the gate.
+    calls: std::sync::atomic::AtomicUsize,
     found: Vec<labely_core::services::DeviceInfo>,
 }
 
@@ -2901,6 +2911,7 @@ impl GatedHub {
             inner: labely_printers::Hub::new(),
             open: std::sync::Mutex::new(false),
             changed: std::sync::Condvar::new(),
+            calls: std::sync::atomic::AtomicUsize::new(0),
             found,
         })
     }
@@ -2910,7 +2921,28 @@ impl GatedHub {
         self.changed.notify_all();
     }
 
+    /// Open the gate after a while whatever happens, so a frozen window fails its test
+    /// instead of hanging it.
+    fn open_later(self: &std::sync::Arc<Self>) {
+        let hub = std::sync::Arc::downgrade(self);
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            if let Some(hub) = hub.upgrade() {
+                hub.set_open(true);
+            }
+        });
+    }
+
+    fn is_open(&self) -> bool {
+        *self.open.lock().unwrap()
+    }
+
+    fn called(&self) -> bool {
+        self.calls.load(std::sync::atomic::Ordering::SeqCst) > 0
+    }
+
     fn pass(&self) {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut open = self.open.lock().unwrap();
         while !*open {
             open = self.changed.wait(open).unwrap();
@@ -2980,6 +3012,109 @@ fn frames_until_idle(h: &mut Harness<'static, LabelyApp>) {
         std::thread::sleep(std::time::Duration::from_millis(5));
         h.step();
     }
+}
+
+/// A window on `hub` that serves agents, and its connection details.
+fn agent_harness(
+    hub: &std::sync::Arc<GatedHub>,
+    dir: &std::path::Path,
+) -> (
+    Harness<'static, LabelyApp>,
+    labely_mcp::connection::ConnectionInfo,
+) {
+    let conn = dir.join("mcp-connection.json");
+    let mut h = harness(hub.app(StudioOptions {
+        mcp_port: 0,
+        agent_roots: vec![dir.to_path_buf()],
+        connection_file: Some(conn.clone()),
+        ..options()
+    }));
+    let ctx = h.ctx.clone();
+    h.state_mut().start_mcp(&ctx);
+    let info = labely_mcp::connection::read(&conn).unwrap().unwrap();
+    (h, info)
+}
+
+/// An agent on a thread of its own that makes one `command_run` call.
+fn agent_call(
+    info: &labely_mcp::connection::ConnectionInfo,
+    id: &str,
+    params: serde_json::Value,
+) -> std::thread::JoinHandle<Option<serde_json::Value>> {
+    use rmcp::ServiceExt;
+    use rmcp::model::CallToolRequestParams;
+    use rmcp::transport::StreamableHttpClientTransport;
+    use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+    let config = StreamableHttpClientTransportConfig::with_uri(info.url.clone())
+        .auth_header(info.token.clone());
+    let args = json!({"id": id, "params": params});
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async move {
+            let t = StreamableHttpClientTransport::from_config(config);
+            let client = ().serve(t).await.ok()?;
+            let p = CallToolRequestParams::new("command_run")
+                .with_arguments(args.as_object().cloned().unwrap());
+            client.call_tool(p).await.ok()?.structured_content
+        })
+    })
+}
+
+/// Step frames, as the window does, until `done`.
+fn frames_until(h: &mut Harness<'static, LabelyApp>, mut done: impl FnMut(&LabelyApp) -> bool) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !done(h.state()) {
+        assert!(std::time::Instant::now() < until, "nothing happened");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        h.step();
+    }
+}
+
+/// Issue #261: an agent's scan that does not come back leaves the window and other agent
+/// calls alone.
+#[test]
+fn slow_agent_device_commands_do_not_freeze_the_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = GatedHub::new(&["sim:found"]);
+    hub.open_later();
+    let (mut h, info) = agent_harness(&hub, dir.path());
+    let scan = agent_call(&info, "device.scan", json!({}));
+    frames_until(&mut h, |_| hub.called());
+
+    let edit = agent_call(&info, "doc.new", json!({"width_mm": 40, "height_mm": 25}));
+    frames_until(&mut h, |_| edit.is_finished());
+    assert_eq!(edit.join().unwrap().unwrap()["ok"], true);
+    assert!(h.state().session.doc(None).is_some());
+    // The print switch holds off the UI thread as well.
+    let print = agent_call(&info, "print.submit", json!({"address": "sim:found"}));
+    frames_until(&mut h, |_| print.is_finished());
+    assert_eq!(print.join().unwrap().unwrap()["error"]["code"], "forbidden");
+    assert!(!hub.is_open() && !scan.is_finished(), "the window froze");
+
+    hub.set_open(true);
+    frames_until(&mut h, |app| {
+        app.ui.agent_log.iter().any(|l| l == "✔ device.scan")
+    });
+    let env = scan.join().unwrap().unwrap();
+    assert_eq!(env["result"]["devices"][0]["address"], "sim:found");
+}
+
+/// Issue #261: an agent that waits for a printer does not hold up closing the studio.
+#[test]
+fn the_studio_closes_while_an_agent_waits_for_a_printer() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = GatedHub::new(&[]);
+    hub.open_later();
+    let (mut h, info) = agent_harness(&hub, dir.path());
+    // Not joined: rmcp's client retries a lost studio for ever.
+    let _agent = agent_call(&info, "device.scan", json!({}));
+    frames_until(&mut h, |_| hub.called());
+    drop(h);
+    assert!(!hub.is_open(), "closing waited for the agent");
+    hub.set_open(true);
 }
 
 #[test]
@@ -3692,6 +3827,8 @@ fn unreadable_recovery_copy_is_skipped() {
     let status = h.state().ui.status.clone().expect("a message");
     assert!(status.error);
     assert!(status.text.contains("could not be read"), "{}", status.text);
+    let named = copies[0].with_extension("unreadable").display().to_string();
+    assert!(status.text.contains(&named), "{}", status.text);
     // Kept under another name for a rescue by hand, and not reported again.
     assert!(recovery_copies(&recovery).is_empty());
     assert_eq!(recovery_files(&recovery, "unreadable").len(), 3);
@@ -4346,7 +4483,11 @@ fn locked_app(dir: &std::path::Path) -> LabelyApp {
     let rect = json!({"x_mm": 1, "y_mm": 12, "width_mm": 5, "height_mm": 5});
     let created = app.run_as_agent("element.add_rect", rect).created;
     app.select(&created);
-    app.ui.clipboard = Some(("doc0".into(), "pasted".into()));
+    app.ui.clipboard = Some(labely_studio::menu::Copied {
+        doc_id: "doc0".into(),
+        text: "pasted".into(),
+        pastes: 0,
+    });
     app
 }
 
@@ -4572,4 +4713,374 @@ fn detected_paper_leaves_a_label_opened_for_printing_alone() {
     assert!(app.ui.home);
     connect(app);
     assert_eq!(width(app), 25.0);
+}
+
+/// Issue #274: a check result belongs to the label and the content it was run on.
+#[test]
+fn check_result_is_not_shown_for_another_or_edited_label() {
+    let mut h = harness(LabelyApp::new(None, options()));
+    h.run();
+    new_doc(&mut h, "Alpha");
+    let alpha = h.state().session.active_doc_id().unwrap().to_owned();
+    new_doc(&mut h, "Beta");
+    h.state_mut().activate(&alpha);
+    labely_studio::menu::invoke(h.state_mut(), "doc.check");
+    h.run();
+    let not_run = |h: &Harness<'_, LabelyApp>| {
+        assert_eq!(
+            h.state().check_result().is_none(),
+            h.query_all_by_label("Not checked yet.").next().is_some()
+        );
+        h.state().check_result().is_none()
+    };
+    assert!(!not_run(&h));
+
+    h.get_by_label("Beta •").click();
+    h.run();
+    assert!(not_run(&h), "Alpha's result is not Beta's");
+    h.state_mut().activate(&alpha);
+    h.run();
+    assert!(!not_run(&h), "Alpha did not change");
+    add_rect(&mut h);
+    assert!(not_run(&h), "the result is out of date");
+}
+
+/// Issue #274: values typed on the operator screen and a record range stay with their label.
+#[test]
+fn print_values_stay_with_their_label() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = LabelyApp::new(None, options());
+    let mut ids = Vec::new();
+    for name in ["a", "b"] {
+        let sub = dir.path().join(name);
+        std::fs::create_dir(&sub).unwrap();
+        assert!(app.open_for_printing(&asked_template(&sub, true)));
+        ids.push(app.session.active_doc_id().unwrap().to_owned());
+    }
+    app.activate(&ids[0]);
+    let mut h = harness(app);
+    h.run();
+    let field = h.get_by_label("Lot number");
+    field.focus();
+    field.type_text("L-42");
+    h.run();
+    h.state_mut().ui.print.records = "3".into();
+    let lot = |h: &Harness<'_, LabelyApp>| h.state().raster().unwrap().values["lot"].clone();
+    assert_eq!(lot(&h), "L-42");
+
+    h.state_mut().activate(&ids[1]);
+    h.run();
+    assert!(h.state().operating());
+    assert_eq!(lot(&h), "");
+    assert!(h.state().ui.print.variables.is_empty());
+    assert_eq!(h.state().ui.print.records, "");
+
+    // Back on the first label, what was typed there is still in the form.
+    h.state_mut().activate(&ids[0]);
+    h.run();
+    assert_eq!(lot(&h), "L-42");
+    assert_eq!(h.state().ui.print.records, "3");
+}
+
+/// Issue #274: the system clipboard keeps the copied text, so each paste of it moves on.
+#[test]
+fn pasting_again_does_not_cover_the_last_paste() {
+    let mut h = harness(LabelyApp::new(None, options()));
+    h.run();
+    new_doc(&mut h, "Shelf");
+    add_rect(&mut h);
+    h.state_mut().run("selection.set", json!({"ids": [1]}));
+    h.event(egui::Event::Copy);
+    h.run();
+    let text = h.state().ui.clipboard.clone().expect("copied").text;
+    for _ in 0..3 {
+        h.event(egui::Event::Paste(text.clone()));
+        h.run();
+    }
+    let doc = h.state().session.doc(None).unwrap();
+    let at: Vec<_> = doc.elements().map(|e| (e.x_mm, e.y_mm)).collect();
+    assert_eq!(at, [(1.0, 1.0), (2.0, 2.0), (3.0, 3.0), (4.0, 4.0)]);
+}
+
+/// Issue #274: a never-saved label without elements can still hold work.
+#[test]
+fn an_emptied_or_data_only_label_is_worth_saving() {
+    let dir = tempfile::tempdir().unwrap();
+    let recovery = dir.path().join("recovery");
+    let mut h = harness(LabelyApp::new(None, recovery_options(&recovery)));
+    h.run();
+    new_doc(&mut h, "Untouched");
+    let mut worth = Vec::new();
+    for (name, id, params) in [
+        ("Data", "data.attach_csv", json!({"text": "name\nA\n"})),
+        ("Serial", "data.set_serial", json!({})),
+        (
+            "Variable",
+            "variable.set",
+            json!({"name": "lot", "value": "7"}),
+        ),
+    ] {
+        new_doc(&mut h, name);
+        let env = h.state_mut().run(id, params);
+        assert!(env.ok, "{:?}", env.error);
+        worth.push(h.state().session.active_doc_id().unwrap().to_owned());
+    }
+    new_doc(&mut h, "Emptied");
+    add_rect(&mut h);
+    assert!(h.state_mut().run("element.delete", json!({"ids": [1]})).ok);
+    worth.push(h.state().session.active_doc_id().unwrap().to_owned());
+    let app = h.state();
+    let needs: Vec<_> = app
+        .session
+        .doc_ids()
+        .filter(|id| app.needs_save(id))
+        .collect();
+    assert_eq!(needs, worth);
+    autosave_due(&mut h);
+    assert_eq!(recovery_copies(&recovery).len(), worth.len());
+    drop(h);
+
+    // Brought back after a crash there is nothing to undo, but the copies stay.
+    let mut h = harness(LabelyApp::new(None, recovery_options(&recovery)));
+    h.run();
+    h.get_by_label("Restore").click();
+    h.run();
+    autosave_due(&mut h);
+    assert_eq!(recovery_copies(&recovery).len(), worth.len());
+}
+
+/// Issue #274: without a session directory of its own, the studio leaves the restored copies
+/// where they are and keeps them up to date there.
+#[test]
+fn restored_copies_stay_when_they_cannot_be_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    let (recovery, alpha_file) = (dir.path().join("recovery"), dir.path().join("alpha.labely"));
+    drop(crashed_session(&recovery, &alpha_file));
+    let copies = recovery_copies(&recovery);
+    let old_dir = copies[0].parent().unwrap().to_owned();
+
+    let restore = || {
+        let mut h = harness(LabelyApp::new(None, recovery_options(&recovery)));
+        // A file in its place: the session directory cannot be made.
+        std::fs::write(h.state().recovery.dir(), "").unwrap();
+        h.run();
+        h.get_by_label("Restore").click();
+        h.run();
+        h
+    };
+    let mut h = restore();
+    assert_eq!(h.state().session.doc_ids().count(), 2);
+    assert_eq!(recovery_copies(&recovery), copies);
+    let other = LabelyApp::new(None, recovery_options(&recovery));
+    assert!(other.recovery.found().is_empty(), "they are in use");
+    drop(other);
+
+    // An edit reaches the copy; saving removes it.
+    let before = std::fs::read(&copies[1]).unwrap();
+    add_rect(&mut h);
+    autosave_due(&mut h);
+    assert_ne!(std::fs::read(&copies[1]).unwrap(), before);
+    let alpha = h.state().session.doc_ids().next().unwrap().to_owned();
+    assert!(h.state_mut().run("doc.save", json!({"doc_id": alpha})).ok);
+    h.run();
+    h.state_mut().recovery.flush();
+    assert_eq!(recovery_copies(&recovery), copies[1..]);
+
+    // After another crash it is offered again, and a clean quit tidies up.
+    drop(h);
+    let mut h = restore();
+    assert_eq!(h.state().session.doc(None).unwrap().elements().count(), 2);
+    assert!(close_window(&mut h));
+    h.get_by_label("Don’t save").click();
+    h.run();
+    assert!(h.state().ui.quit.as_ref().is_some_and(|q| q.confirmed));
+    assert!(!old_dir.exists());
+}
+
+/// Issue #274: the connection file goes with the confirmed quit, not only when the app is
+/// dropped: a quit from the system on macOS ends the process without that.
+#[test]
+fn a_confirmed_quit_removes_the_connection_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = dir.path().join("mcp-connection.json");
+    let mut h = harness(LabelyApp::new(
+        None,
+        StudioOptions {
+            mcp: true,
+            mcp_port: 0,
+            connection_file: Some(conn.clone()),
+            ..options()
+        },
+    ));
+    let ctx = h.ctx.clone();
+    h.state_mut().start_mcp(&ctx);
+    assert!(conn.is_file());
+    h.run();
+    system_quit(&mut h);
+    assert!(h.state().ui.quit.as_ref().is_some_and(|q| q.confirmed));
+    assert!(!conn.exists());
+}
+
+/// Issue #274: the operator screen has no printers panel, so the pill opens the page.
+#[test]
+fn the_printer_pill_works_on_the_operator_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = LabelyApp::new(None, options());
+    assert!(app.open_for_printing(&asked_template(dir.path(), false)));
+    let mut h = harness(app);
+    h.run();
+    h.get_by_label("No printer connected").click();
+    h.run();
+    assert!(h.state().ui.home);
+    assert_eq!(h.state().ui.home_page, labely_studio::home::Page::Printers);
+    assert!(h.state().locked());
+}
+
+/// Issue #274: a merge that reaches the table's edge cannot grow over it.
+#[test]
+fn merge_buttons_stop_at_the_edge_of_the_table() {
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 50, "height_mm": 30}));
+    labely_studio::menu::invoke(&mut app, "element.add_table");
+    let mut h = harness(app);
+    h.run();
+    let table = |h: &Harness<'_, LabelyApp>| {
+        let doc = h.state().session.doc(None).unwrap();
+        match &doc.elements().next().unwrap().kind {
+            labely_core::ElementKind::Table(t) => t.clone(),
+            k => panic!("{k:?}"),
+        }
+    };
+    let (rows, cols) = (table(&h).row_heights.len(), table(&h).column_widths.len());
+    for (label, n) in [("Merge right", cols), ("Merge down", rows)] {
+        for _ in 1..n {
+            assert!(!h.get_by_label(label).accesskit_node().is_disabled());
+            tap(&mut h, label);
+            h.run();
+        }
+        assert!(h.get_by_label(label).accesskit_node().is_disabled());
+    }
+    let merge = table(&h).merges[0];
+    assert_eq!((merge.rows, merge.cols), (rows, cols));
+}
+
+/// Issue #274: element ids repeat between labels; the QR helper's picked type does not.
+#[test]
+fn the_qr_helper_keeps_its_type_per_label() {
+    use egui::accesskit::Role;
+    let mut app = LabelyApp::new(None, options());
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        app.run("doc.new", json!({"width_mm": 50, "height_mm": 30}));
+        let code = json!({"x_mm": 1, "y_mm": 1, "width_mm": 20, "height_mm": 20, "data": "hello"});
+        let created = app.run("element.add_code2d", code).created;
+        app.select(&created);
+        ids.push(app.session.active_doc_id().unwrap().to_owned());
+    }
+    let mut h = harness(app);
+    h.run();
+    let shows = |h: &Harness<'_, LabelyApp>, kind: &str| {
+        h.query_all_by_role_and_label(Role::ComboBox, kind)
+            .next()
+            .is_some()
+    };
+    h.get_all_by_role_and_label(Role::ComboBox, "Text")
+        .next()
+        .unwrap()
+        .click_accesskit();
+    h.run();
+    h.get_by_label("Wi-Fi").click_accesskit();
+    h.run();
+    assert!(shows(&h, "Wi-Fi"));
+    h.state_mut().activate(&ids[0]);
+    h.run();
+    assert!(shows(&h, "Text") && !shows(&h, "Wi-Fi"));
+}
+
+/// Issue #274: a roll read for one label is not applied to the one that came to the front
+/// during the read, unless it was asked for there too.
+#[test]
+fn detected_paper_is_not_applied_to_another_label() {
+    use labely_studio::devices::AfterConnect;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = LabelyApp::new(
+        None,
+        StudioOptions {
+            paper_file: Some(dir.path().join("papers.json")),
+            ..options()
+        },
+    );
+    let address = "sim:niimbot.b21_pro";
+    assert!(app.run("device.connect", json!({"address": address})).ok);
+    let env = app.run("paper.detect", json!({}));
+    let barcode = env.result.unwrap()["barcode"].as_str().unwrap().to_owned();
+    let link = json!({"barcode": barcode, "id": "std:25x25-round"});
+    assert!(app.run("paper.link", link).ok);
+    app.prefs.auto_apply_paper = true;
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        app.run("doc.new", json!({"width_mm": 40, "height_mm": 30}));
+        ids.push(app.session.active_doc_id().unwrap().to_owned());
+    }
+    let widths = |app: &LabelyApp| {
+        ids.iter()
+            .map(|id| app.session.doc(Some(id)).unwrap().label.width_mm)
+            .collect::<Vec<_>>()
+    };
+
+    // Results are applied in `wait_devices`, after the switch.
+    app.activate(&ids[0]);
+    labely_studio::paper::detect_and_apply(&mut app, None);
+    app.activate(&ids[1]);
+    wait_devices(&mut app);
+    assert_eq!(widths(&app), [40.0, 40.0]);
+    assert_eq!(app.ui.detected.as_ref().unwrap()["matches_label"], false);
+
+    app.activate(&ids[0]);
+    assert!(app.run("device.disconnect", json!({"address": address})).ok);
+    let then = AfterConnect {
+        detect: true,
+        ..AfterConnect::default()
+    };
+    labely_studio::menu::connect(&mut app, address, then);
+    app.activate(&ids[1]);
+    wait_devices(&mut app);
+    assert_eq!(widths(&app), [40.0, 40.0]);
+
+    // Asked for again on the second label while the first read runs.
+    app.activate(&ids[0]);
+    labely_studio::paper::detect_and_apply(&mut app, None);
+    app.activate(&ids[1]);
+    labely_studio::paper::detect_and_apply(&mut app, None);
+    wait_devices(&mut app);
+    assert_eq!(widths(&app), [40.0, 25.0]);
+}
+
+/// Issue #274: Print on a printer that is already being connected prints once it is there.
+#[test]
+fn print_joins_a_connect_in_flight() {
+    let dir = tempfile::tempdir().unwrap();
+    let address = format!("fake:{}", dir.path().join("out").display());
+    let hub = GatedHub::new(&[]);
+    let mut app = hub.app(StudioOptions {
+        history_dir: Some(dir.path().join("history")),
+        ..options()
+    });
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 20}));
+    app.ui.print.address = address.clone();
+    app.ui.dialog = Some(labely_studio::app::Dialog::Print);
+    labely_studio::menu::connect(&mut app, &address, Default::default());
+    let mut h = harness(app);
+    h.run_steps(3);
+    assert!(h.state().devices.connecting().is_some());
+    assert!(!h.state().devices.connecting_to_print());
+    h.get_by_label("Print 1 label").click();
+    h.run_steps(2);
+    assert!(h.state().devices.connecting_to_print());
+    hub.set_open(true);
+    frames_until_idle(&mut h);
+    assert!(h.state().ui.dialog.is_none());
+    let jobs = h.state().session.jobs().list();
+    assert_eq!(jobs.len(), 1);
+    h.state().session.jobs().wait(&jobs[0].id, None).unwrap();
 }
