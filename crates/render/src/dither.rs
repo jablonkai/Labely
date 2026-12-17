@@ -27,16 +27,18 @@ pub fn dither(
     method: Dither,
     threshold: u8,
 ) -> Vec<bool> {
-    dither_masked(gray, None, width, height, method, threshold)
+    dither_masked(gray, None, width, height, (0, 0), method, threshold)
 }
 
 /// Like [`dither`], but only pixels with `mask[i] == true` take part (others stay white and
-/// receive no diffused error).
+/// receive no diffused error). `origin` is where the first pixel lies on the page, which the
+/// Bayer pattern is aligned to.
 pub(crate) fn dither_masked(
     gray: &[u8],
     mask: Option<&[bool]>,
     width: usize,
     height: usize,
+    origin: (usize, usize),
     method: Dither,
     threshold: u8,
 ) -> Vec<bool> {
@@ -56,7 +58,9 @@ pub(crate) fn dither_masked(
                     let i = y * width + x;
                     if on(i) {
                         // Cell thresholds 2, 6, …, 254 shifted by the gray point.
-                        let cell = i32::from(BAYER8[y % 8][x % 8]) * 4 + 2 + (t - 128);
+                        let cell = i32::from(BAYER8[(origin.1 + y) % 8][(origin.0 + x) % 8]) * 4
+                            + 2
+                            + (t - 128);
                         out[i] = i32::from(gray[i]) < cell;
                     }
                 }
@@ -227,7 +231,15 @@ mod tests {
     #[test]
     fn mask_excludes_pixels() {
         let mask = [true, false, true, false];
-        let out = dither_masked(&[0; 4], Some(&mask), 4, 1, Dither::FloydSteinberg, 128);
+        let out = dither_masked(
+            &[0; 4],
+            Some(&mask),
+            4,
+            1,
+            (0, 0),
+            Dither::FloydSteinberg,
+            128,
+        );
         assert_eq!(out, [true, false, true, false]);
     }
 

@@ -24,6 +24,7 @@ cosmic-text.workspace = true
 rxing = { workspace = true, features = ["encoders", "decoders", "multi_barcode_readers", "full_barcode_format_support", "encoding_rs"] }
 image.workspace = true
 base64.workspace = true
+sha2.workspace = true
 # 1-bit PNG output (same version image already pulls in).
 png.workspace = true
 

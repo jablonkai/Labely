@@ -3072,6 +3072,7 @@ dependencies = [
  "resvg",
  "rxing",
  "serde_json",
+ "sha2",
  "tiny-skia 0.12.0",
 ]
 
