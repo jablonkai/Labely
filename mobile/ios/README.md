@@ -25,6 +25,7 @@ cargo xtask xcframework --debug    # faster, larger
 (cd mobile/ios/LabelyFFI && swift test)   # engine smoke tests on the macOS slice
 (cd mobile/ios/LabelyFFI && xcodebuild build -quiet -scheme LabelyFFI \
   -destination 'generic/platform=iOS Simulator')   # compile the bindings for iOS
+(cd mobile/ios && swiftlint lint --strict)   # SwiftLint 0.65.1, as in CI; rules in .swiftlint.yml
 (cd mobile/ios/LabelyKit && swift test)   # app and editor state on the engine and sim: printer
 (cd mobile/ios/Labely && xcodebuild build -quiet -scheme Labely \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO)   # the app

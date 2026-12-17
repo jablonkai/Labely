@@ -1,0 +1,50 @@
+# Rules that find bugs, not style (#291). Each rule here must be worth a failed build: new rules are
+# opt-in, and formatting and naming stay out. Run `swiftlint lint --strict` in this folder.
+# Silence a false positive at its place, with the reason:
+#   // swiftlint:disable:next unsafe_concurrency - `lock` guards `paths`
+included:
+  - Labely/Labely
+  - LabelyKit/Sources # LabelyFFI is generated; a force unwrap in a test only fails that test.
+
+only_rules:
+  # Crashes
+  - force_cast
+  - force_try
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  # Retain cycles and lifecycle
+  - block_based_kvo
+  - class_delegate_protocol
+  - discarded_notification_center_observer
+  - notification_center_detachment
+  - overridden_super_call
+  - prohibited_super_call
+  - private_swiftui_state
+  - self_in_property_initialization
+  - unowned_variable_capture
+  - weak_delegate
+  # Swallowed errors and concurrency
+  - unhandled_throwing_task
+  - custom_rules
+  # Logic slips
+  - duplicate_conditions
+  - duplicated_key_in_dictionary_literal
+  - identical_operands
+  - nsobject_prefer_isequal
+  - unused_setter_value
+  # Suppressions stay narrow and true
+  - blanket_disable_command
+  - invalid_swiftlint_command
+  - superfluous_disable_command
+
+custom_rules:
+  empty_catch:
+    name: Empty Catch
+    regex: 'catch\b[^{}\n]*\{\s*\}'
+    excluded_match_kinds: [comment, string]
+    message: This swallows an error. Handle it, or say in a comment in the block why it does not matter.
+  unsafe_concurrency:
+    name: Unsafe Concurrency
+    regex: '@unchecked\s+Sendable|nonisolated\(unsafe\)|@preconcurrency|\bassumeIsolated\b'
+    excluded_match_kinds: [comment, string]
+    message: This turns the compiler's data-race check off. Prefer an actor or a Mutex, or say what guards it.

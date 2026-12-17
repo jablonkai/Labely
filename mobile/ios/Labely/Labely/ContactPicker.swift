@@ -25,6 +25,7 @@ enum ContactPicker {
 
     /// UIKit calls the picker's delegate on the main thread.
     @MainActor
+    // swiftlint:disable:next unsafe_concurrency - UIKit calls it on the main thread
     private final class Delegate: NSObject, @preconcurrency CNContactPickerDelegate {
         let onPick: @MainActor ([ContactCard]) -> Void
 

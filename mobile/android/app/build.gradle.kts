@@ -118,6 +118,38 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
+
+    // Warnings that point at a bug, not at style, fail `lintRelease` like the default errors do
+    // (#291). detekt has no stable release for this Kotlin version. Suppress a false positive at
+    // its place, with the reason.
+    lint {
+        error +=
+            setOf(
+                // Leaks and lifecycle
+                "HandlerLeak", "ImplicitSamInstance", "Recycle", "StaticFieldLeak", "UnclosedTrace",
+                "Wakelock", "WakelockTimeout", "WifiManagerPotentialLeak",
+                // Results and errors that get lost
+                "AssertionSideEffect", "CheckResult", "CommitPrefEdits", "DefaultUncaughtExceptionDelegation",
+                "MutatingSharedPrefs", "NoOp",
+                // Logic slips
+                "BrokenIterator", "BuildListAdds", "DefaultLocale", "ShiftFlags", "SimpleDateFormat",
+                // Files and intents of other apps
+                "IntentReset", "MissingExplicitUriGrant", "UnsafeIntentLaunch",
+                "UnsanitizedFilenameFromContentProvider",
+                // Compose: effects, state and pointer input
+                "ContextCastToActivity", "LocalContextConfigurationRead", "LocalContextGetResourceValueCall",
+                "LocalContextResourcesRead", "MultipleAwaitPointerEventScopes", "MutableCollectionMutableState",
+                "OpaqueUnitKey", "ReturnFromAwaitPointerEventScope", "SuspiciousCompositionLocalModifierRead",
+                "SuspiciousModifierThen",
+            )
+    }
+}
+
+// An unchecked cast fails later and elsewhere, so it does not compile (#291).
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-Xwarning-level=UNCHECKED_CAST:error")
+    }
 }
 
 /** Builds the engine for the host, so Robolectric tests run the real engine through JNA (ADR-0028). */
