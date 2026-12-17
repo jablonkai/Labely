@@ -574,7 +574,9 @@ public final class AppState {
             printerStatus = DeviceStatus.from(try await engine.call("device.status", ["address": JSON(p.address)]))
         } catch let e as CommandFailure where e.code == "device_unavailable" || e.code == "not_found" {
             if dropPrinter() { await loadTemplates() }
-        } catch {}
+        } catch {
+            // The next refresh asks again.
+        }
     }
 
     @discardableResult
@@ -630,6 +632,7 @@ public final class AppState {
         do {
             try await body()
         } catch is CancellationError {
+            // Cancelled on purpose: nothing to tell the user.
         } catch {
             message = .failure(errorText(error, address: address ?? printer?.address))
         }

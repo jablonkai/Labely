@@ -51,6 +51,7 @@ final class PrintAwake {
         guard task == .invalid else { return }
         task = UIApplication.shared.beginBackgroundTask(withName: "print") { [weak self] in
             // Out of time: iOS suspends the app unless the printer keeps it awake.
+            // swiftlint:disable:next unsafe_concurrency - UIKit calls the handler on the main thread
             MainActor.assumeIsolated { self?.end() }
         }
     }

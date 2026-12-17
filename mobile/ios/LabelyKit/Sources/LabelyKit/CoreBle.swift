@@ -9,6 +9,7 @@ import LabelyFFI
 /// All CoreBluetooth state lives on `queue`, which is also the central's delegate queue. Rust
 /// threads reach it with `queue.sync`, and wait for callbacks with semaphores, never on `queue`.
 /// Only the Bluetooth state is also kept outside it, for the main thread.
+// swiftlint:disable:next unsafe_concurrency - its state lives on `queue`
 public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unchecked Sendable {
     let queue = DispatchQueue(label: "labely-ble")
     private var central: CBCentralManager?
@@ -140,6 +141,7 @@ public final class CoreBle: NSObject, NativeBle, CBCentralManagerDelegate, @unch
 }
 
 /// The central's state, readable from any thread without waiting for the Bluetooth queue.
+// swiftlint:disable:next unsafe_concurrency - `changed` guards `state`
 final class BluetoothState: @unchecked Sendable {
     private let changed = NSCondition()
     private var state = CBManagerState.unknown
@@ -167,6 +169,7 @@ final class BluetoothState: @unchecked Sendable {
 
 /// The link of each peripheral. CoreBluetooth names only the peripheral in its callbacks, so
 /// this keeps those of an earlier link away from a later one. All of it runs on the links' queue.
+// swiftlint:disable:next unsafe_concurrency - used only on the links' queue
 final class BleLinks: @unchecked Sendable {
     private var links: [UUID: CoreBleLink] = [:]
 
@@ -234,6 +237,7 @@ extension BleNotifySink: BleLinkSink {}
 
 /// One connected printer. One operation runs at a time (`ops`): it is started on `queue`, and
 /// the caller blocks until its delegate callback arrives, with a timeout.
+// swiftlint:disable:next unsafe_concurrency - its state lives on `queue`
 final class CoreBleLink: NativeBleLink, @unchecked Sendable {
     enum Op: String { case connect, services, characteristics, notify, ready }
 
@@ -395,6 +399,7 @@ final class CoreBleLink: NativeBleLink, @unchecked Sendable {
 
 /// `BlePeripheralPort` over CoreBluetooth: it only forwards calls and delegate callbacks, so
 /// `CoreBleLink` holds every decision. All of it runs on the central's queue.
+// swiftlint:disable:next unsafe_concurrency - used only on the central's queue
 final class CorePeripheralPort: NSObject, BlePeripheralPort, CBPeripheralDelegate, @unchecked Sendable {
     private let central: CBCentralManager
     private let peripheral: CBPeripheral
