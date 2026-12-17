@@ -1,6 +1,7 @@
 //! Labely studio: the egui desktop app. The lib target is driven by egui_kittest tests; the
 //! bin target (`labely-studio`) opens a window.
 
+pub mod agent_folders;
 pub mod app;
 pub mod canvas;
 pub mod data;

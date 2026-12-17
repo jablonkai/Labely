@@ -766,7 +766,11 @@ settings-address = Adres
 settings-address-hint = Dostępny tylko z tego komputera.
 settings-copy = Kopiuj
 settings-roots = Dozwolone foldery
-settings-roots-hint = Agenci mogą odczytywać i zapisywać pliki tylko tutaj.
+settings-roots-hint = Agenci mogą odczytywać i zapisywać pliki tylko tutaj, ale nigdy ukrytych plików ani własnych danych Labely.
+settings-roots-add = Dodaj folder…
+settings-roots-remove = Usuń { $path }
+settings-roots-none = Brak dozwolonych folderów: agenci nie mogą odczytywać ani zapisywać plików.
+settings-roots-fixed = Ustawiono przez `--agent-root` na czas tej sesji.
 settings-about-more = Labely – informacje
 settings-grid = Siatka
 

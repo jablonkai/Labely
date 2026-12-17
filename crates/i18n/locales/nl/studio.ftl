@@ -735,7 +735,11 @@ settings-address = Adres
 settings-address-hint = Alleen bereikbaar vanaf deze computer.
 settings-copy = Kopiëren
 settings-roots = Toegestane mappen
-settings-roots-hint = Agents kunnen alleen hier bestanden lezen en schrijven.
+settings-roots-hint = Agents kunnen alleen hier bestanden lezen en schrijven, maar nooit verborgen bestanden of Labely’s eigen gegevens.
+settings-roots-add = Map toevoegen…
+settings-roots-remove = { $path } verwijderen
+settings-roots-none = Er is geen map toegestaan: agents kunnen geen bestanden lezen of schrijven.
+settings-roots-fixed = Ingesteld met `--agent-root` voor deze sessie.
 settings-about-more = Over Labely
 settings-grid = Raster
 

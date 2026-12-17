@@ -60,12 +60,15 @@ MCP client config:
 ```
 
 - **Headless flags.** `--root DIR` (repeatable) is the directory the agent may read and write;
-  the default is the current directory. `--allow-print` lets the agent print. `--headless`
+  the default is the current directory. Hidden files and directories below it and Labely's
+  app-data directory are refused. `--allow-print` lets the agent print. `--headless`
   never bridges, and `--connect` only bridges. `--connection FILE` points at a different
   studio connection file.
 - **Studio.** The studio serves MCP on `127.0.0.1:7878/mcp`. It requires the bearer token from
-  `<app-data>/mcp-connection.json` and refuses non-local `Origin` and `Host` headers. Agents
-  can print only while "Allow agents to print" is ticked. `POST /print` on the same port has the
+  `<app-data>/mcp-connection.json` and refuses non-local `Origin` and `Host` headers. Agents can
+  print only while "Allow agents to print" is ticked, and read and write files only in the
+  folders listed in Settings → Agents (default: `Documents/Labely`; `--agent-root DIR` replaces
+  them for one run), with the same refusals as headless. `POST /print` on the same port has the
   same token, `Origin` and `Host` checks and print switch (ADR-0051).
 
 Read next:

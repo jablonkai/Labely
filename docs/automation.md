@@ -54,7 +54,7 @@ server" is on. It prints only while **Allow agents to print** is ticked.
 TOKEN=$(jq -r .token "<app-data>/mcp-connection.json")
 curl -s http://127.0.0.1:7878/print \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"template": "/Users/me/labels/shipping.labely",
+  -d '{"template": "/Users/me/Documents/Labely/shipping.labely",
        "data": {"rows": [{"name": "Ada", "city": "London"}]},
        "address": "ble:<id>", "copies": 2}'
 ```
@@ -66,7 +66,7 @@ this computer.
 
 | Field | Meaning |
 |---|---|
-| `template` | Path of the document to print. Must be below the studio's agent roots (`--agent-root`, default: home). Without it the document open in the studio is printed, as a queued job: see below. |
+| `template` | Path of the document to print. Must be below a folder agents may use (Settings → Agents, or `--agent-root`; default: `Documents/Labely`), and not hidden. Without it the document open in the studio is printed, as a queued job: see below. |
 | `data` | The records, one label each: `{"rows": [{column: value}]}`, `{"path": file}` (CSV or spreadsheet below the roots; `sheet`, `header`, `delimiter` as in `data.attach_*`) or `{"text": csv}`. Needs `template`. |
 | everything else | The `print.submit` params: `address`, `copies`, `records`, `count`, `copies_column`, `density`, `variables`, `cut`, `wait`, … See [agents/tools.md](agents/tools.md). |
 

@@ -8,8 +8,8 @@
 | `command_run` | `{id, params}` | Runs any command. |
 | `command_batch` | `command.batch` | Several steps, atomic by default, with `$N` references. |
 | `document_new` | `doc.new` | |
-| `document_open` | `doc.open {path, dpi?}` | The path must be under the allowed roots. A NiimBlue JSON export (ADR-0043) or a ZPL label (ADR-0044) is imported. |
-| `document_save` | `doc.save {path?}` | The path must be under the allowed roots. |
+| `document_open` | `doc.open {path, dpi?}` | The path must be in an [allowed folder](usage.md#files). A NiimBlue JSON export (ADR-0043) or a ZPL label (ADR-0044) is imported. |
+| `document_save` | `doc.save {path?}` | The path must be in an [allowed folder](usage.md#files). |
 | `document_get` | `doc.get` | The full document JSON. |
 | `render_preview` | `render.preview` | Returns a PNG `image` block. `png_base64` is removed from the JSON. |
 | `check` | `doc.check` | |

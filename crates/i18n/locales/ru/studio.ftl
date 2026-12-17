@@ -756,7 +756,11 @@ settings-address = Адрес
 settings-address-hint = Доступен только с этого компьютера.
 settings-copy = Копировать
 settings-roots = Разрешённые папки
-settings-roots-hint = Агенты могут читать и записывать файлы только здесь.
+settings-roots-hint = Агенты могут читать и записывать файлы только здесь, но не скрытые файлы и не собственные данные Labely.
+settings-roots-add = Добавить папку…
+settings-roots-remove = Убрать { $path }
+settings-roots-none = Нет разрешённых папок: агенты не могут читать и записывать файлы.
+settings-roots-fixed = Задано параметром `--agent-root` для этого запуска.
 settings-about-more = О программе Labely
 settings-grid = Сетка
 

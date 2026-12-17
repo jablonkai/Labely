@@ -16,6 +16,8 @@ use labely_mcp::http::HttpServer;
 use labely_mcp::{Executor, LabelyMcp};
 use serde_json::Value;
 
+use crate::agent_folders::AgentFolders;
+
 /// How long an agent call may wait for the UI thread. A detached command waits only for its
 /// start, so a print may take longer.
 pub const DEADLINE: Duration = Duration::from_secs(30);
@@ -107,8 +109,10 @@ impl McpCall {
 /// under the agent policy, and the live state of "Allow agents to print".
 #[derive(Debug)]
 pub struct PrintJobs {
-    /// A session without documents, with the agent's file roots; each job gets a sibling.
+    /// A session without documents; each job gets a sibling.
     pub seed: Session,
+    /// The folders agents may use now.
+    pub folders: AgentFolders,
     /// Mirrors `UiState::allow_agent_print`; the app stores it every frame.
     pub allow_print: Arc<AtomicBool>,
 }
@@ -154,7 +158,7 @@ impl Executor for StudioExecutor {
 
     fn job_session(&self) -> Option<Session> {
         let jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut policy = jobs.seed.policy().clone();
+        let mut policy = jobs.folders.policy();
         policy.allow_print = jobs.allow_print.load(Ordering::Relaxed);
         Some(jobs.seed.sibling(policy))
     }
@@ -245,6 +249,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::app::StudioOptions;
+    use crate::prefs::Prefs;
 
     /// Issue #261: the deadline covers the wait for the UI thread, not the print.
     #[test]
@@ -265,6 +271,7 @@ mod tests {
             ctx: egui::Context::default(),
             jobs: Mutex::new(PrintJobs {
                 seed: session.sibling(Policy::default()),
+                folders: AgentFolders::new(&StudioOptions::default(), &Prefs::default()),
                 allow_print: Arc::default(),
             }),
             deadline: Duration::from_millis(1000),

@@ -20,6 +20,8 @@ fn options() -> StudioOptions {
         prefs_file: Some(fresh_prefs()),
         // Nor its recovery copies; a directory of its own per test.
         recovery_dir: Some(fresh_recovery()),
+        // Nor a folder in the real Documents.
+        agent_default_folder: Some(std::env::temp_dir().join("labely-studio-test-agents")),
         ..StudioOptions::default()
     }
 }
@@ -560,6 +562,89 @@ fn agent_edits_the_open_document_live() {
         h.query_by_label_contains("From the agent").is_some(),
         "layers list shows it"
     );
+}
+
+/// Issue #265: agents get one folder by default, the user adds and removes folders in the
+/// settings, and Labely's own files and hidden ones stay closed.
+#[test]
+fn agent_folders_are_narrow_and_the_users_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().canonicalize().unwrap();
+    let default = home.join("Documents").join("Labely");
+    let more = home.join("more");
+    std::fs::create_dir_all(more.join(".ssh")).unwrap();
+    std::fs::write(more.join(".ssh/id_rsa"), "name\nsecret\n").unwrap();
+    std::fs::write(home.join("list.csv"), "name\nAda\n").unwrap();
+    let prefs = more.join("studio.json");
+    let picker = std::sync::Arc::new(ScriptedPicker::default());
+    let opts = || StudioOptions {
+        agent_default_folder: Some(default.clone()),
+        prefs_file: Some(prefs.clone()),
+        file_picker: Some(picker.clone()),
+        ..options()
+    };
+    let save = |app: &mut LabelyApp, path: &std::path::Path| {
+        let env = app.run_as_agent("doc.save", json!({ "path": path }));
+        env.error.map(|e| e.code.as_str().to_owned())
+    };
+    let forbidden = Some("forbidden".to_owned());
+
+    let mut app = LabelyApp::new(None, opts());
+    assert!(!default.exists(), "not created before an agent needs it");
+    app.run_as_agent("doc.new", json!({"width_mm": 30, "height_mm": 15}));
+    assert_eq!(save(&mut app, &default.join("a.labely")), None);
+    assert_eq!(save(&mut app, &home.join("a.labely")), forbidden);
+    assert_eq!(save(&mut app, &more.join("a.labely")), forbidden);
+    let csv = json!({ "path": home.join("list.csv") });
+    assert!(!app.run_as_agent("data.attach_csv", csv.clone()).ok);
+    assert!(
+        app.run("data.attach_csv", csv).ok,
+        "the user is not limited"
+    );
+
+    // Settings: add a folder, then remove the default one. `POST /print` jobs hold a clone.
+    let jobs = app.agent_folders.clone();
+    let mut h = harness(app);
+    h.run();
+    h.state_mut().ui.home = true;
+    h.run();
+    h.get_by_label("Settings").click();
+    h.run();
+    picker.answer(Some(&more));
+    tap(&mut h, "Add folder…");
+    h.run();
+    let name = default.display().to_string();
+    let path = h.get_by_label(&name).rect();
+    let remove = h.get_by_label(&format!("Remove {name}")).rect();
+    assert!(path.width() > 20.0 && path.right() <= remove.left());
+    tap(&mut h, &format!("Remove {name}"));
+    h.run();
+    let app = h.state_mut();
+    assert_eq!(app.agent_folders.list(), std::slice::from_ref(&more));
+    assert_eq!(jobs.list(), std::slice::from_ref(&more));
+    assert_eq!(save(app, &more.join("b.labely")), None);
+    assert_eq!(save(app, &default.join("b.labely")), forbidden);
+    assert_eq!(
+        save(app, &prefs),
+        forbidden,
+        "the preferences hold the list"
+    );
+    let key = json!({ "path": more.join(".ssh/id_rsa") });
+    assert!(!app.run_as_agent("data.attach_csv", key).ok);
+    drop(h);
+
+    // Kept for the next run; `--agent-root` replaces them for one.
+    let app = LabelyApp::new(None, opts());
+    assert_eq!(app.agent_folders.list(), [more]);
+    let mut app = LabelyApp::new(
+        None,
+        StudioOptions {
+            agent_roots: vec![home.clone()],
+            ..opts()
+        },
+    );
+    app.remove_agent_folder(&home);
+    assert_eq!(app.agent_folders.list(), [home]);
 }
 
 #[test]
@@ -1606,6 +1691,14 @@ impl labely_studio::files::FilePicker for ScriptedPicker {
             .unwrap()
             .pop_front()
             .expect("a save dialog nobody scripted")
+    }
+
+    fn folder(&self) -> Option<std::path::PathBuf> {
+        self.answers
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("a folder dialog nobody scripted")
     }
 }
 

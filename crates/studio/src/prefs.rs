@@ -133,6 +133,9 @@ pub struct Prefs {
     /// Apply a recognised RFID paper to the label without asking (ADR-0041).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub auto_apply_paper: bool,
+    /// Folders agents may read and write; `None` is the default folder (ADR-0012).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_folders: Option<Vec<PathBuf>>,
 }
 
 impl Prefs {
