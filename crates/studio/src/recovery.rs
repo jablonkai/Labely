@@ -389,7 +389,8 @@ impl Recovery {
         // Twice: a studio starting at the same moment may have taken the fresh directory
         // for an abandoned one and removed it before the lock was held.
         for _ in 0..2 {
-            let made = std::fs::create_dir_all(&self.dir).and_then(|()| {
+            let data = self.root.parent().unwrap_or(&self.root);
+            let made = labely_core::data_dir::create(data, &self.dir).and_then(|()| {
                 File::options()
                     .read(true)
                     .write(true)

@@ -25,6 +25,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::command::{CommandError, ErrorCode};
+use crate::data_dir;
 use crate::document::Document;
 use crate::file;
 use crate::services::{DeviceError, DeviceHub, JobControl, PrintRequest};
@@ -716,7 +717,8 @@ fn trim_finished(st: &mut State) {
 
 /// Append a finished job to the history. The caller holds the history lock.
 fn record(dir: &Path, info: &JobInfo, doc: &Document) -> Result<(), CommandError> {
-    std::fs::create_dir_all(dir).map_err(|e| io_error("create", dir, &e))?;
+    // The history is a subdirectory of the data directory.
+    data_dir::create(dir.parent().unwrap_or(dir), dir).map_err(|e| io_error("create", dir, &e))?;
     let base = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let id = (1..)
         .map(|n| {

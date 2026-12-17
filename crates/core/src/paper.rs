@@ -137,7 +137,7 @@ impl UserPapers {
     /// Write `path` through a temporary file and a rename.
     pub fn save(&self, path: &Path) -> Result<(), CommandError> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| io_error("create", dir, &e))?;
+            crate::data_dir::create(dir, dir).map_err(|e| io_error("create", dir, &e))?;
         }
         let mut tmp = path.as_os_str().to_owned();
         tmp.push(".tmp");
