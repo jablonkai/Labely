@@ -1,5 +1,6 @@
 package org.labely.app
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,7 +10,10 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.nio.file.Files
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -18,10 +22,15 @@ import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.async
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.labely.app.editor.MAX_DATA_BYTES
+import org.labely.app.editor.readShared
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -33,6 +42,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class IncomingTest {
+    @get:Rule
+    val outside = TemporaryFolder()
+
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val app get() = (context as LabelyApplication).state
 
@@ -51,6 +63,11 @@ class IncomingTest {
         assertEquals(Incoming.Image(uri), Incoming.of(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)))
         assertNull(Incoming.of(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)))
         assertNull(Incoming.of(Intent(Intent.ACTION_SEND).setType("image/png")))
+        // Only a content URI proves that the sender may read the picture (#284).
+        val file = Uri.parse("file:///sdcard/Download/photo.png")
+        assertNull(Incoming.of(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, file)))
+        assertNull(Incoming.of(Intent(Intent.ACTION_SEND).setType("image/png").apply { clipData = ClipData.newRawUri(null, file) }))
+        assertEquals(Incoming.Document(file), Incoming.of(Intent(Intent.ACTION_VIEW, file)))
         assertNull(Incoming.of(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/a.labely"))))
         assertNull(Incoming.of(Intent(Intent.ACTION_MAIN)))
         assertNull(Incoming.of(null))
@@ -127,6 +144,37 @@ class IncomingTest {
             assertNull(app.editor)
         }
         assertEquals(before, files())
+    }
+
+    /** A `file://` URI is read with the app's own access, so it must not reach its private data (#284). */
+    @Test
+    fun aFileUriOpensOnlyARegularFileOutsideTheAppData() {
+        fun read(file: File) = ByteArrayOutputStream().also { readShared(context, Uri.fromFile(file), it) }.toString()
+        fun refused(file: File) {
+            val e = assertThrows(file.path, IllegalStateException::class.java) { read(file) }
+            assertEquals(context.getString(R.string.file_unreadable), e.message)
+        }
+
+        val good = outside.newFile("label.labely").apply { writeText("label") }
+        assertEquals("label", read(good))
+
+        val private = File(context.filesDir, "secret.labely").apply { writeText("secret") }
+        refused(private)
+        refused(File(outside.root.canonicalFile, private.canonicalFile.relativeTo(outside.root.canonicalFile).path))
+        refused(Files.createSymbolicLink(File(outside.root, "link.labely").toPath(), private.toPath()).toFile())
+        refused(Files.createSymbolicLink(File(outside.root, "data").toPath(), context.dataDir.toPath()).toFile().resolve("files/secret.labely"))
+        refused(outside.newFolder("folder.labely"))
+        refused(File(outside.root, "gone.labely"))
+    }
+
+    /** Opening a FIFO waits for a writer and cannot be interrupted, so the read runs on a thread of its own (#284). */
+    @Test
+    fun aFifoIsRefused() {
+        val fifo = File(outside.root, "fifo.labely")
+        val made = runCatching { ProcessBuilder("mkfifo", fifo.path).start().waitFor(10, TimeUnit.SECONDS) }.getOrDefault(false)
+        assumeTrue("mkfifo", made && fifo.exists())
+        val read = CompletableFuture.supplyAsync { runCatching { readShared(context, Uri.fromFile(fifo), ByteArrayOutputStream()) } }
+        assertTrue(read.get(10, TimeUnit.SECONDS).exceptionOrNull() is IllegalStateException)
     }
 
     @Test

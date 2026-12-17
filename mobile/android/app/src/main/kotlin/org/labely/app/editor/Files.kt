@@ -16,6 +16,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.file.Files
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -118,14 +119,43 @@ private fun upright(decoded: Bitmap, degrees: Float): PickedImage {
 }
 
 /**
- * Copy the file at [uri] into [out] through the content resolver: a file another app handed
- * over (#225) or the user picked. It is untrusted, so the copy stops past [MAX_DATA_BYTES]. A
- * file that is gone, not shared with the app or fails to read, an empty one and a too large
- * one each fail with a message in the user's language.
+ * Open [uri], which another app may have chosen. A `file://` one is read with this app's own
+ * access, so only a regular file outside the app's private data opens (null otherwise): not a
+ * FIFO, which would block, nor the app's own labels and settings.
+ */
+private fun openShared(context: Context, uri: Uri): InputStream? {
+    if (uri.scheme != "file") return context.contentResolver.openInputStream(uri)
+    val file = File(uri.path ?: return null).canonicalFile
+    if (!file.isFile || isInside(file, context.dataDir)) return null
+    return file.inputStream()
+}
+
+/**
+ * Whether the canonical [file] is below [dir]. Folders are compared by identity, not by path:
+ * Android mounts the app data at several paths (`/data/data`, `/data/user/0`).
+ */
+private fun isInside(file: File, dir: File): Boolean {
+    val root = dir.canonicalFile
+    return generateSequence(file.parentFile) { it.parentFile }.any { parent ->
+        parent == root || try {
+            Files.isSameFile(parent.toPath(), root.toPath())
+        } catch (e: IOException) {
+            false // a parent the app may not look at is not its own folder
+        } catch (e: SecurityException) {
+            false
+        }
+    }
+}
+
+/**
+ * Copy the file at [uri] into [out]: a file another app handed over (#225) or the user
+ * picked. It is untrusted, so [openShared] opens it and the copy stops past [MAX_DATA_BYTES].
+ * A file that is gone, refused, not shared with the app or fails to read, and a too large one
+ * each fail with a message in the user's language.
  */
 fun readShared(context: Context, uri: Uri, out: OutputStream) {
     val whole = try {
-        context.contentResolver.openInputStream(uri)?.use { copyCapped(it, out, MAX_DATA_BYTES) }
+        openShared(context, uri)?.use { copyCapped(it, out, MAX_DATA_BYTES) }
     } catch (e: IOException) {
         null
     } catch (e: SecurityException) {

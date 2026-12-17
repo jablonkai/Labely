@@ -40,7 +40,7 @@ sealed interface Incoming {
                     if (intent.type?.startsWith("image/") != true) return null
                     val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                         ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
-                    uri?.let(::Image)
+                    uri?.takeIf { it.scheme == "content" }?.let(::Image)
                 }
                 else -> null
             }
