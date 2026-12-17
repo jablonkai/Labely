@@ -85,8 +85,9 @@ studio's session, as an agent does. Every job would open a tab in front of the u
   `bad_params`), and the 200 carries the `job_id`. `GET /print/{job_id}` (`job.get`, behind the
   same guard) gives its state. A job with a template runs off the UI thread with no deadline
   and waits by default. The studio drops a call whose deadline has passed without running it,
-  so a 503 on this path means the job was not queued, except for a call run at the very
-  deadline; a caller that must be sure lists the jobs (`job.list` over MCP) before it retries.
+  so a 503 on this path means the job was not queued. Update (#261): the deadline now covers
+  only the wait for the UI thread; `print.submit` and `device.connect` then run off it without
+  one. The path still queues without waiting, so its answer stays the same.
 - **Guard.** The `/mcp` guard covers `/print`: loopback bind, the bearer token compared in
   constant time, a non-local `Origin` refused. In addition: only `POST`; the content type must
   be `application/json` (what a page can post without a preflight is refused); the print
