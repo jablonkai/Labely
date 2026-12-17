@@ -141,6 +141,11 @@ impl Decoder {
         }
     }
 
+    /// Drop everything buffered, including a partial frame.
+    pub fn clear(&mut self) {
+        self.buf.clear();
+    }
+
     /// Number of buffered, not yet decoded bytes.
     pub fn buffered(&self) -> usize {
         self.buf.len()
@@ -156,7 +161,13 @@ impl Decoder {
             self.buf.drain(..drop);
             return None;
         };
-        self.buf.drain(..start);
+        // No command is 0x55, so the last two bytes of a run of 0x55 are the header. Taking
+        // the first two would read the command as a length and wait for bytes that never come.
+        let run = self.buf[start..]
+            .iter()
+            .take_while(|b| **b == HEAD[0])
+            .count();
+        self.buf.drain(..start + run - HEAD.len());
         if self.buf.len() < 4 {
             return None;
         }
@@ -176,14 +187,12 @@ impl Decoder {
         if self.buf.len() < total {
             return None;
         }
-        let frame: Vec<u8> = self.buf.drain(..total).collect();
-        if frame[total - 2..] != TAIL {
-            // Not a real frame boundary: resync one byte after this header.
-            let mut rest = frame[2..].to_vec();
-            rest.extend_from_slice(&self.buf);
-            self.buf = rest;
+        if self.buf[total - 2..total] != TAIL {
+            // Not a real frame boundary: resync one byte further on.
+            self.buf.drain(..1);
             return Some(Err(PacketError::BadTail(cmd)));
         }
+        let frame: Vec<u8> = self.buf.drain(..total).collect();
         let packet = Packet {
             cmd,
             payload: frame[head..head + len].to_vec(),
@@ -290,9 +299,53 @@ mod tests {
         assert_eq!(d.next_packet().unwrap().unwrap().cmd, 0x33);
     }
 
+    #[test]
+    fn stray_header_bytes_do_not_hide_the_next_frame() {
+        let good = Packet::small(0x31, &[0x01]);
+        for stray in 1..=4 {
+            let mut bytes = vec![0x55; stray];
+            bytes.extend_from_slice(&good.encode());
+            let mut whole = Decoder::new();
+            whole.push(&bytes);
+            assert_eq!(whole.next_packet(), Some(Ok(good.clone())), "{stray}");
+            let mut split = Decoder::new();
+            let mut got = Vec::new();
+            for b in &bytes {
+                split.push(&[*b]);
+                got.extend(split.drain_packets());
+            }
+            assert_eq!(got, std::slice::from_ref(&good), "{stray}");
+        }
+    }
+
+    #[test]
+    fn bad_tail_keeps_the_frame_inside_the_false_one() {
+        let good = Packet::small(0x31, &[0x01]);
+        // A false header whose length reaches into the real frame.
+        let mut bytes = vec![0x55, 0x55, 0x13, 0x04];
+        bytes.extend_from_slice(&good.encode());
+        let mut d = Decoder::new();
+        d.push(&bytes);
+        assert_eq!(d.next_packet(), Some(Err(PacketError::BadTail(0x13))));
+        assert_eq!(d.next_packet(), Some(Ok(good)));
+    }
+
+    #[test]
+    fn clear_drops_a_partial_frame() {
+        let good = Packet::small(0x31, &[0x01]);
+        let mut d = Decoder::new();
+        d.push(&[0x55, 0x55, 0xD9, 0x14, 0x00]);
+        assert_eq!(d.next_packet(), None);
+        d.clear();
+        assert_eq!(d.buffered(), 0);
+        d.push(&good.encode());
+        assert_eq!(d.next_packet(), Some(Ok(good)));
+    }
+
     proptest! {
         #[test]
         fn roundtrip(cmd in any::<u8>(), payload in proptest::collection::vec(any::<u8>(), 0..=255)) {
+            prop_assume!(cmd != HEAD[0]);
             let p = Packet::new(cmd, payload).unwrap();
             let mut d = Decoder::for_requests();
             d.push(&p.encode());

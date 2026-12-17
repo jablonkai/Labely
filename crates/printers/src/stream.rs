@@ -16,7 +16,7 @@ use labely_protocol::{RasterView, escpos, marklife, phomemo, tspl, zpl};
 use labely_transport::{Transport, TransportError};
 use tracing::debug;
 
-use crate::driver::{Driver, Identity, prepare_for_head, union};
+use crate::driver::{Driver, Identity, drain_input, prepare_for_head, union};
 use crate::registry::Model;
 
 /// How long a printer gets to answer a status request. Many do not answer at all.
@@ -115,7 +115,7 @@ impl StreamDriver {
     }
 
     fn drain_input(&mut self) {
-        while let Ok(Some(_)) = self.transport.recv(Duration::ZERO) {}
+        drain_input(&mut *self.transport, Duration::ZERO);
     }
 
     /// Send `request` and collect the reply until `done` accepts it or the time is up.
@@ -372,5 +372,22 @@ impl Driver for StreamDriver {
 
     fn close(&mut self) {
         self.transport.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::Ordering;
+
+    use super::*;
+    use crate::driver::tests::Flood;
+    use crate::registry::Registry;
+
+    #[test]
+    fn drain_stops_on_a_link_that_never_goes_quiet() {
+        let (flood, reads) = Flood::new(1024, Duration::ZERO);
+        let model = Registry::builtin().by_id("generic.zpl_203").unwrap();
+        StreamDriver::new(Box::new(flood), model.clone(), Language::Zpl).drain_input();
+        assert!(reads.load(Ordering::Relaxed) < Flood::READS);
     }
 }

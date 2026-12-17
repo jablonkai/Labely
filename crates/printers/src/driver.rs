@@ -1,10 +1,13 @@
 //! Driver trait and shared raster preparation.
 
+use std::time::{Duration, Instant};
+
 use labely_core::document::MediaType;
 use labely_core::services::{
     DeviceError, DeviceSettings, DeviceStatus, JobControl, PrintReport, PrintRequest,
 };
 use labely_core::{Bitmap1, Gray4};
+use labely_transport::Transport;
 
 use crate::registry::Model;
 
@@ -18,6 +21,23 @@ pub struct Identity {
     pub firmware: Option<String>,
     pub hardware: Option<String>,
     pub serial: Option<String>,
+}
+
+/// Limits of [`drain_input`]: a link that never goes quiet must not hold up a request.
+const DRAIN_TIME: Duration = Duration::from_millis(250);
+const DRAIN_BYTES: usize = 64 * 1024;
+
+/// Discard received bytes until nothing arrives for `quiet`, or a limit is reached.
+pub(crate) fn drain_input(transport: &mut dyn Transport, quiet: Duration) {
+    let deadline = Instant::now() + DRAIN_TIME;
+    let mut drained = 0;
+    while drained < DRAIN_BYTES && Instant::now() < deadline {
+        match transport.recv(quiet) {
+            Ok(Some(bytes)) => drained += bytes.len(),
+            Ok(None) | Err(_) => return,
+        }
+    }
+    tracing::debug!(drained, "input does not go quiet");
 }
 
 /// A printer driver bound to one connection.
@@ -114,7 +134,12 @@ pub(crate) fn union(a: &Bitmap1, b: &Bitmap1) -> Bitmap1 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use labely_transport::{TransportError, TransportInfo, TransportKind};
+
     use super::*;
     use crate::registry::{PrintDirection, Registry};
 
@@ -230,5 +255,63 @@ mod tests {
         let m = Registry::builtin().by_id("niimbot.b21_pro").unwrap();
         let p = prepare_for_head(&Bitmap1::new(355, 5), m);
         assert_eq!(p.width(), 360);
+    }
+
+    /// A link that has bytes for each of its first [`Flood::READS`] reads.
+    pub(crate) struct Flood {
+        info: TransportInfo,
+        chunk: usize,
+        pace: Duration,
+        reads: Arc<AtomicUsize>,
+    }
+
+    impl Flood {
+        pub(crate) const READS: usize = 2000;
+
+        /// The link, with its read counter.
+        pub(crate) fn new(chunk: usize, pace: Duration) -> (Self, Arc<AtomicUsize>) {
+            let reads = Arc::new(AtomicUsize::new(0));
+            let info = TransportInfo {
+                kind: TransportKind::Memory,
+                address: "flood".into(),
+                name: "flood".into(),
+            };
+            let flood = Self {
+                info,
+                chunk,
+                pace,
+                reads: reads.clone(),
+            };
+            (flood, reads)
+        }
+    }
+
+    impl Transport for Flood {
+        fn send(&mut self, _: &[u8]) -> Result<(), TransportError> {
+            Ok(())
+        }
+        fn recv(&mut self, _: Duration) -> Result<Option<Vec<u8>>, TransportError> {
+            std::thread::sleep(self.pace);
+            let read = self.reads.fetch_add(1, Ordering::Relaxed);
+            Ok((read < Self::READS).then(|| vec![0; self.chunk]))
+        }
+        fn mtu(&self) -> usize {
+            128
+        }
+        fn info(&self) -> &TransportInfo {
+            &self.info
+        }
+        fn close(&mut self) {}
+    }
+
+    #[test]
+    fn drain_is_bounded_by_bytes_and_by_time() {
+        let (mut fast, reads) = Flood::new(1024, Duration::ZERO);
+        drain_input(&mut fast, Duration::ZERO);
+        assert!(reads.load(Ordering::Relaxed) <= DRAIN_BYTES / 1024);
+        // One byte at a time never reaches the byte limit.
+        let (mut slow, reads) = Flood::new(1, Duration::from_millis(1));
+        drain_input(&mut slow, Duration::ZERO);
+        assert!(reads.load(Ordering::Relaxed) < Flood::READS);
     }
 }

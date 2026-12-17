@@ -42,6 +42,7 @@ Each packet, in either direction:
 - **16-bit length variant:** the grayscale row command 0x8D uses a 2-byte big-endian length, and its checksum covers both length bytes. **OSS-only** [E: O:nbl packet.ts:178-230; commands.ts:255-258]. The vendor has a 4-argument `cPrinterV6::packageCommand(…,int,int)` overload that may be the long form (unverified). Labely frames 0x8D this way and decodes it only on the printer side (ADR-0036).
 - **Firmware variant:** firmware commands (0x91, 0x92, 0x9B, 0x9C, 0x90, 0x9A, 0x9D, 0x9E) carry a 2-byte chunk number before the length and a 4-byte big-endian CRC32 instead of the XOR byte. **OSS-only** [E: O:nbl packet.ts:281-396]. Labely should not implement firmware upgrade.
 - Receive side: one transport read can hold several packets, and one packet can span several reads. Split the stream on header, length and tail [E: O:nbl packet_parser.ts:35-117] [E: O:npa printer.py `_recv`].
+- Stray `0x55` bytes (Labely behaviour): no known command is `0x55`, so in a run of `0x55` bytes the last two are the header.
 - Multi-byte integers are big-endian everywhere. **Confirmed** [E: V:jc `packageOneColorData` @0x1bebc8 stores the row number high byte first] [E: O:nbl utils.ts `u16ToBytes`].
 
 ### Request/response pairing
