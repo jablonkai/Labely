@@ -571,27 +571,29 @@ impl DeviceHub for Hub {
                 });
             }
         }
-        #[cfg(feature = "serial")]
-        {
-            if let Ok(ports) = labely_transport::serial::list() {
-                for d in ports {
-                    out.push(DeviceInfo {
-                        address: d.info.uri(),
-                        name: d.info.name,
-                        connected: false,
-                        model: None,
-                        firmware: None,
-                        hardware: None,
-                        serial: None,
-                    });
-                }
-            }
-        }
+        out.extend(self.usb_ports());
         let conns = locked(&self.conns)?;
         for d in &mut out {
             d.connected = conns.contains_key(&d.address);
         }
         Ok(out)
+    }
+
+    #[cfg(feature = "serial")]
+    fn usb_ports(&self) -> Vec<DeviceInfo> {
+        labely_transport::serial::list()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|d| DeviceInfo {
+                address: d.info.uri(),
+                name: d.info.name,
+                connected: false,
+                model: None,
+                firmware: None,
+                hardware: None,
+                serial: None,
+            })
+            .collect()
     }
 
     fn connected(&self) -> Vec<DeviceInfo> {

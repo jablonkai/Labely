@@ -290,6 +290,16 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
             prefs.edit { putBoolean("allow_agent_print", allow) }
         }
 
+    /**
+     * Addresses the last assistant scan found (`listPrinters`). An assistant may connect to
+     * these and to the printers the app knows, to no other address (#246).
+     */
+    internal var agentFound: Set<String> = emptySet()
+
+    /** Whether an assistant may name [address] as its printer. */
+    fun agentMayUse(address: String): Boolean =
+        address == printer?.address || known.any { it.address == address } || address in agentFound || (debug && address == SIM_ADDRESS)
+
     /** One-line message for the snackbar. */
     var message by mutableStateOf<String?>(null)
 
@@ -887,18 +897,30 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
 
     /**
      * Connect to [address] unless it is already the connected printer, and make it the app's
-     * printer. Throws [CommandFailure]; used by the UI and by AppFunctions.
+     * printer. Throws [CommandFailure]; used by the UI and by AppFunctions, which pass
+     * [remember] false: the saved printers are the user's list (#246).
      */
-    suspend fun connectNow(address: String, name: String = ""): Device {
-        printer?.let { if (it.address == address) return it }
-        printer?.let { disconnectQuietly(it.address) }
+    suspend fun connectNow(address: String, name: String = "", remember: Boolean = true): Device {
+        printer?.let {
+            if (it.address == address) {
+                // An assistant may have connected it without saving it.
+                if (remember && known.none { k -> k.address == address }) rememberPrinter(address, name.ifEmpty { it.name })
+                return it
+            }
+            disconnectQuietly(it.address)
+        }
         val dev = Device.from(engine.call("device.connect", "address" to address))
         printer = dev
         dev.model?.let(::sawModel)
-        known = (listOf(KnownPrinter(address, name.ifEmpty { dev.name })) + known.filter { it.address != address }).take(MAX_KNOWN)
-        saveKnown()
+        if (remember) rememberPrinter(address, name.ifEmpty { dev.name })
         refreshStatus()
         return dev
+    }
+
+    /** Put the printer first in the saved list. */
+    private fun rememberPrinter(address: String, name: String) {
+        known = (listOf(KnownPrinter(address, name)) + known.filter { it.address != address }).take(MAX_KNOWN)
+        saveKnown()
     }
 
     fun disconnect() = scope.launch {

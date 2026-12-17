@@ -47,6 +47,11 @@ At the start of the slice the versions were checked again (2026-11-17):
   user turns on "Allow assistants to print" in Settings (Android 16 and later). The setting is
   stored in `SharedPreferences` and is off by default, like the studio's "Allow agents to
   print". The KDoc also asks the assistant to confirm with the user before printing.
+- **Printer choice.** Update (#246): a `printerId` must be the connected printer, a saved one, or
+  one the last `listPrinters` scan found; any other address is refused as not found, with no
+  connection attempt. Assistant calls do not add to or reorder the saved printers.
+  `getPrinterStatus` is denied while another printer is connected, so it never drops the user's
+  printer; `printLabel`, which needs the print consent, may switch printers.
 - **Errors.** Engine error codes map to AppFunction exceptions: `bad_params` to invalid
   argument, `not_found` to element not found, `forbidden` to denied, and a missing Bluetooth
   permission to permission required. Other errors become an app error whose message says what

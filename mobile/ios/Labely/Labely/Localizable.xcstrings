@@ -8977,6 +8977,134 @@
         }
       }
     },
+    "intent_err_other_printer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ ist verbunden. Wechseln Sie den Drucker in Labely."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is connected. Switch printers in Labely."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” está conectada. Cambia de impresora en Labely."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » est connectée. Changez d’imprimante dans Labely."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A(z) „%@” van csatlakoztatva. Válts nyomtatót a Labelyben."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” è connessa. Cambia stampante in Labely."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is verbonden. Wissel van printer in Labely."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Połączona jest drukarka „%@”. Zmień drukarkę w Labely."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” está conectada. Troque de impressora no Labely."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключён принтер «%@». Смените принтер в Labely."
+          }
+        }
+      }
+    },
+    "intent_err_unknown_printer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labely kennt den Drucker „%@“ nicht. Verbinden Sie ihn zuerst in Labely."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labely does not know the printer “%@”. Connect it in Labely first."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labely no conoce la impresora “%@”. Conéctala primero en Labely."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labely ne connaît pas l’imprimante « %@ ». Connectez-la d’abord dans Labely."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Labely nem ismeri a(z) „%@” nyomtatót. Előbb csatlakozz hozzá a Labelyben."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labely non conosce la stampante “%@”. Connettila prima in Labely."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labely kent de printer “%@” niet. Verbind hem eerst in Labely."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labely nie zna drukarki „%@”. Najpierw połącz ją w Labely."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Labely não conhece a impressora “%@”. Conecte-a primeiro no Labely."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labely не знает принтер «%@». Сначала подключите его в Labely."
+          }
+        }
+      }
+    },
     "intent_err_no_template": {
       "localizations": {
         "de": {

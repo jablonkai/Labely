@@ -18,7 +18,8 @@
    consider the warnings. Rule ids are listed in [tools.md](tools.md#doccheck-rules).
 6. **Print.** Call `print {address, copies?, density?}`. If the printer is not connected yet,
    run `command_run {id: "device.connect", params: {address}}` first. Printing returns
-   `forbidden` until the user allows it. For long jobs pass `wait: false` and follow the
+   `forbidden` until the user allows it, and so does connecting to a `tcp:` address or to a
+   `usb:` port that `device.scan` does not list. For long jobs pass `wait: false` and follow the
    returned `job_id` with `job.get` or `job.wait`.
 
 Units are millimetres, angles are degrees, and font sizes are points. The origin is the top-left
@@ -47,7 +48,7 @@ Error codes are stable:
 | `device_unavailable` | The printer is off, out of range or not connected. |
 | `device_error` | The printer reported a problem. Follow the `hint`. |
 | `cancelled` | The call was cancelled. In the studio this happens when the UI did not take the call within 30 s; a print it started may take longer. A cancelled print job also reports it. |
-| `forbidden` | Blocked by policy: a path outside the allowed roots, or printing while it is off. |
+| `forbidden` | Blocked by policy: a path outside the allowed roots, or printing, or connecting to an address of your own, while agent printing is off. |
 | `internal` | A bug in Labely. The state is unchanged. |
 
 Some errors also have a `reason`: a stable snake_case cause within the code. Match on it, never

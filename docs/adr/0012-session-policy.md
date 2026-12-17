@@ -24,6 +24,12 @@ and new file-taking commands could slip past it.
   does not exist yet, every existing part is canonicalised, and writing through a symlink whose
   target does not exist is refused. `check_path` returns the resolved path, which is the one to
   read or write; results and documents keep the path as it was given.
+- **Connecting.** Update (#246): `device.connect` is the only command that opens a connection, and
+  it asks `Policy::check_connect` first. While printing is off it accepts only printers that
+  Labely finds itself (`ble:`, `sim:`, a `usb:` port that is plugged in) and addresses that are
+  already connected. `tcp:`, any other `usb:` path and unknown schemes are `forbidden` before
+  anything is opened, so an agent cannot scan the network or open device files. With printing
+  allowed, every address works. `fake:<dir>` follows the file roots in both cases.
 - **Bounded reads.** Update (#267): file commands read through a size limit (a document file:
   256 MiB, which `doc.save` also refuses to exceed) and refuse anything that is not a regular
   file, such as a named pipe, which could block or never end.

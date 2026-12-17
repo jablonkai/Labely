@@ -194,6 +194,10 @@ Printer addresses:
 - `fake:<dir>[?model=<id>&delay_ms=<n>]`: writes PNGs to `<dir>/job-NNNN/`; `delay_ms` makes
   each page take that long, to watch the queue.
 
+While agent printing is off, `device.connect` accepts `ble:`, `sim:`, the `usb:` ports that
+`device.scan` lists, `fake:` directories below the file roots, and any address the user has
+already connected. Every other address returns `forbidden`.
+
 ## Bindings
 
 `{{name}}` in a text, barcode or 2D-code string is filled at render and print time. It resolves
