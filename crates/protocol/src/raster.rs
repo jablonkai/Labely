@@ -37,7 +37,8 @@ impl<'a> RasterView<'a> {
         if stride < min_stride {
             return Err(RasterError::StrideTooSmall { width, stride });
         }
-        let need = stride * height as usize;
+        // No slice is `usize::MAX` long, so a saturated size is always too big.
+        let need = stride.saturating_mul(height as usize);
         if data.len() < need {
             return Err(RasterError::BufferTooSmall {
                 have: data.len(),
@@ -175,7 +176,7 @@ impl<'a> GrayView<'a> {
         if !width.is_multiple_of(2) {
             return Err(RasterError::OddWidth(width));
         }
-        let need = width as usize * height as usize;
+        let need = (width as usize).saturating_mul(height as usize);
         if data.len() < need {
             return Err(RasterError::BufferTooSmall {
                 have: data.len(),
@@ -234,6 +235,24 @@ mod tests {
     fn rejects_short_buffer() {
         assert!(matches!(
             RasterView::new(16, 2, 2, &[0; 3]),
+            Err(RasterError::BufferTooSmall { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_sizes_that_overflow() {
+        // The wrapped product would be 0.
+        let stride = usize::MAX / 2 + 1;
+        assert_eq!(
+            RasterView::new(16, 2, stride, &[0; 3]).unwrap_err(),
+            RasterError::BufferTooSmall {
+                have: 3,
+                need: usize::MAX
+            }
+        );
+        // Wraps to 0 where `usize` is 32 bits.
+        assert!(matches!(
+            GrayView::new(1 << 16, 1 << 16, &[0; 3]),
             Err(RasterError::BufferTooSmall { .. })
         ));
     }
