@@ -51,6 +51,11 @@ fn waited_print_reports_job() {
     let j = ok(&mut kit.session, "job.get", json!({"id": "job-2"}));
     assert_eq!(state(&j), "failed");
     assert_eq!(j["error"]["code"], "device_error");
+    // What a caller may send again without printing a label twice.
+    let jobs = kit.session.jobs();
+    assert!(jobs.page_started("job-1").unwrap());
+    assert!(!jobs.page_started("job-2").unwrap());
+    assert!(jobs.page_started("job-3").is_err());
 }
 
 #[test]

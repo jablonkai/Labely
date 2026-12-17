@@ -30,10 +30,11 @@ studio's session, as an agent does. Every job would open a tab in front of the u
 - **Polling.** No watcher dependency. Subfolders are not looked into, so `done`, `failed` and
   `processing` are not watched. Hidden and temporary names (`.x`, `~$x`, `x~`), other
   extensions (`.part`, `.tmp`), links and folders are left alone.
-- **A file is taken when it has settled.** It is not empty, and its size and modification
-  time are the same on two polls in a row and at least `--settle-ms` old (or seen unchanged
-  for that long, for a writer whose clock is ahead). `--once` has one look, so it goes by the
-  modification time alone and leaves a younger file where it is. The claim is a rename into
+- **A file is taken when it has settled.** It is not empty, and the watcher has seen its size
+  and modification time unchanged for `--settle-ms`, by its own monotonic clock. The age of
+  the modification time is not used: on a share whose clock is behind, a file still being
+  written looks old. `--once` has one look, so it goes by the modification time alone and
+  leaves a younger file where it is. The claim is a rename into
   `DIR/processing`; on Windows it fails while a writer holds the file, and the file is tried
   again on the next poll. The safe way to deliver a file is a temporary name and a rename.
 - **Printed at most once.** The file is in `processing` before `print.submit` runs, and goes
@@ -48,12 +49,20 @@ studio's session, as an agent does. Every job would open a tab in front of the u
   the process ends, so a crash leaves a lock file that blocks nobody.
 - **Errors.** A failed file gets `<name>.error.txt` beside it in `failed` with the command,
   the error code, the message and the hint; the watcher goes on. One exception: the printer is
-  unavailable and the job printed no page. The file then goes back to the folder and waits;
-  the watcher reconnects on each poll and says once that the printer is down. A wrong
-  template, folder or printer address stops the watcher at start, before any file is touched.
-  A file that cannot be moved into `processing` is "busy" only when it is gone or, on
-  Windows, held by a writer (sharing violation); any other error is reported once per file,
-  the file stays, and a `--once` run exits 1.
+  unavailable and the driver had not begun to send a page (`JobControl::start_page`). The file
+  then goes back to the folder, under a free name if a new file has taken its own, and waits.
+  After a page was begun the file always goes to `failed`, with a note that it may be partly
+  printed: a dropped link, a stall or a write time-out (a connected TCP printer that stops
+  reading) does not say what came out. The link is then closed, so that the next file does not
+  continue a broken page.
+- **Reconnecting.** The watcher connects before each file and, while the printer is
+  unavailable or answers with an error (`device_unavailable`, `device_error`: off, booting),
+  tries again on each poll and says once that the printer is down. Any other error ends it. A
+  wrong template, folder or printer address, or a printer whose model is not known, stops the
+  watcher at start, before any file is touched.
+- **Claim errors.** A file that cannot be moved into `processing` is "busy" only when it is
+  gone or, on Windows, held by a writer (sharing violation); any other error is reported once
+  per file, the file stays, and a `--once` run exits 1.
 - **`--once`** prints what is ready and exits, with exit code 1 if a file failed. It is the
   form for cron and for the tests. Without it the watcher runs until Ctrl-C (SIGTERM too on
   Unix), which lets the current file finish; a second signal exits at once (130).
@@ -105,8 +114,9 @@ studio's session, as an agent does. Every job would open a tab in front of the u
   own access rules and is not part of this.
 - `POST /print` jobs with a template do not appear in the studio's agent log, only in the
   print queue and history.
-- A label that was in the printer when the link dropped may be printed again when its file is
-  retried: the retry rule goes by the pages the driver counted as done.
+- A file whose link dropped during its first page is not retried, also when nothing came out:
+  a person has to look. A printer that keeps stalling moves one file after another to
+  `failed`.
 - The lock file `.labely-watch.lock` stays in the watched folder. On a share whose file
   system has no locks the second watcher is not kept out; *unverified* which shares those are.
 - A stalled writer (no write for longer than `--settle-ms`, file not locked) is not told from

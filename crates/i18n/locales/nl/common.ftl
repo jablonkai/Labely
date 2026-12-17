@@ -21,6 +21,7 @@ cli-watch-printer-back = de printer is terug
 cli-watch-requeued = { $file } is niet afgedrukt; wacht op de printer
 cli-watch-interrupted = { $file } is achtergebleven na een onderbroken run; verplaatst naar { $to }
 cli-watch-interrupted-note = Het bewaken werd onderbroken terwijl dit bestand werd afgedrukt. Het is mogelijk gedeeltelijk afgedrukt en is daarom niet opnieuw afgedrukt.
+cli-watch-partial-note = De printer had al gegevens van dit bestand ontvangen. Het is mogelijk gedeeltelijk afgedrukt en is daarom niet opnieuw afgedrukt.
 cli-watch-move-failed = kan { $file } niet verplaatsen naar { $to }: { $error }
 cli-watch-stopping = stopt na het huidige bestand (nogmaals Ctrl-C stopt meteen)
 cli-watch-summary = afgedrukt: { $printed }, mislukt: { $failed }, wachtend: { $waiting }

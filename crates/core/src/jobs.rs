@@ -248,6 +248,14 @@ impl PrintQueue {
         find(&st, id).map(live)
     }
 
+    /// Whether the printer may have printed some of job `id`: its driver began to send a
+    /// page. Only a failed job for which this is false can be repeated without printing a
+    /// label twice.
+    pub fn page_started(&self, id: &str) -> Result<bool, CommandError> {
+        let st = lock(&self.shared.state);
+        find(&st, id).map(|job| job.control.page_started())
+    }
+
     pub fn is_paused(&self) -> bool {
         lock(&self.shared.state).paused
     }

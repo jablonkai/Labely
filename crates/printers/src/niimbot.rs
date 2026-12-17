@@ -731,6 +731,7 @@ impl Driver for NiimbotDriver {
         self.in_job = true;
         let printed = (|| {
             self.run(&mut run, &plan.start(), control, total)?;
+            control.start_page();
             self.run(&mut run, &first, control, total)?;
             drop(first);
             // The other pages one at a time, each asked for when the one before it is

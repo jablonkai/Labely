@@ -349,8 +349,10 @@ fn a_link_that_drops_during_a_job_is_reported_as_disconnected() {
     // SetLabelType, SetDensity, PrintStart, the one-way PrintStatus and SetPageSize.
     sim.set_drop_after(Some(5));
     let started = std::time::Instant::now();
-    let err = drv.print(&small_job(), &JobControl::new()).unwrap_err();
+    let control = JobControl::new();
+    let err = drv.print(&small_job(), &control).unwrap_err();
     assert_eq!(err, DeviceError::Disconnected);
+    assert!(control.page_started());
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
     let log = sim.log();
     assert!(log.pages.is_empty());
@@ -360,6 +362,40 @@ fn a_link_that_drops_during_a_job_is_reported_as_disconnected() {
         "nothing arrives after the drop"
     );
     assert_eq!(drv.status().unwrap_err(), DeviceError::Disconnected);
+}
+
+// Only a job that never came to its first page can be sent again (ADR-0051).
+#[test]
+fn a_link_that_drops_before_the_first_page_has_started_none() {
+    let (sim, mut drv) = connect_sim(SimConfig::b21_pro());
+    // SetLabelType and SetDensity.
+    sim.set_drop_after(Some(2));
+    let control = JobControl::new();
+    let err = drv.print(&small_job(), &control).unwrap_err();
+    assert_eq!(err, DeviceError::Disconnected);
+    assert!(!control.page_started());
+}
+
+#[test]
+fn a_stream_printer_found_disconnected_has_started_no_page() {
+    let label = Bitmap1::new(64, 8);
+    for model in Registry::builtin().models() {
+        let Some((sim, mut drv)) = try_connect_stream(&model.id) else {
+            continue;
+        };
+        let control = JobControl::new();
+        drv.print(&stream_job(&label, 1, 3), &control).unwrap();
+        assert!(control.page_started(), "{}", model.id);
+
+        // The L11 has no status request that would find this out.
+        let sent = sim.bytes().len();
+        drv.close();
+        let control = JobControl::new();
+        let err = drv.print(&stream_job(&label, 1, 3), &control).unwrap_err();
+        assert_eq!(err, DeviceError::Disconnected, "{}", model.id);
+        assert!(!control.page_started(), "{}", model.id);
+        assert_eq!(sim.bytes().len(), sent, "{}", model.id);
+    }
 }
 
 /// Issue #270: the RFID part of a status is optional, a dropped link is not.

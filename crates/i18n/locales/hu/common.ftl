@@ -21,6 +21,7 @@ cli-watch-printer-back = a nyomtató újra elérhető
 cli-watch-requeued = { $file } nem lett kinyomtatva; a nyomtatóra vár
 cli-watch-interrupted = { $file } egy megszakadt futásból maradt; áthelyezve ide: { $to }
 cli-watch-interrupted-note = A figyelés megszakadt, miközben ez a fájl nyomtatódott. Lehet, hogy részben már ki lett nyomtatva, ezért nem lett újra kinyomtatva.
+cli-watch-partial-note = A nyomtató már kapott adatot ebből a fájlból. Lehet, hogy részben már ki lett nyomtatva, ezért nem lett újra kinyomtatva.
 cli-watch-move-failed = { $file } nem helyezhető át ide: { $to }: { $error }
 cli-watch-stopping = leállás az aktuális fájl után (újabb Ctrl-C azonnal kilép)
 cli-watch-summary = kinyomtatva: { $printed }, sikertelen: { $failed }, várakozik: { $waiting }

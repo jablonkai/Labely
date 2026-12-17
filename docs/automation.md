@@ -18,12 +18,18 @@ fails does not stop the watcher.
 
 - **Deliver files whole.** Write to a temporary name (`orders.csv.part`, `.orders.csv`) and
   rename it when it is complete. A file under its final name is taken when it is not empty
-  and has not changed for `--settle-ms` (default 2000).
+  and the watcher has seen it unchanged for `--settle-ms` (default 2000). `--once` has one
+  look and goes by the modification time, so there the clocks must agree.
 - **No reprints.** A file is moved to `inbox/processing` before it prints and is never taken
   twice. A name already in `done` or `failed` gets a number (`orders-2.csv`). After a crash,
   what is left in `processing` goes to `failed`: it may be partly printed.
-- **Printer away.** When the printer is off, files wait in the folder and print when it is
-  back. The printer must be reachable when the watcher starts.
+- **Printer away.** When the printer is off or reports an error while it starts up, files wait
+  in the folder and print when it is back. A file that was taken but not sent goes back too,
+  under a new name (`orders-2.csv`) if its own is in use again. The printer must be reachable
+  when the watcher starts, and its model known (`?model=<id>` in the address).
+- **Printing broke off.** When the printer drops out, or stops taking data, after a page was
+  begun, the file goes to `failed` and is not retried. Its `.error.txt` says that it may be
+  partly printed: check the labels before you drop it in again.
 - **Options.** The print options of `labely print`: `--copies`, `--copies-column`,
   `--density`, `--cut`, `--var name=value`, and so on. `--interval-ms` sets how often the
   folder is looked at.

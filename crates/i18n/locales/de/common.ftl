@@ -21,6 +21,7 @@ cli-watch-printer-back = der Drucker ist wieder da
 cli-watch-requeued = { $file } wurde nicht gedruckt; wartet auf den Drucker
 cli-watch-interrupted = { $file } stammt aus einem unterbrochenen Lauf; verschoben nach { $to }
 cli-watch-interrupted-note = Die Überwachung wurde unterbrochen, während diese Datei gedruckt wurde. Sie ist möglicherweise teilweise gedruckt und wurde deshalb nicht erneut gedruckt.
+cli-watch-partial-note = Der Drucker hatte bereits Daten dieser Datei. Sie ist möglicherweise teilweise gedruckt und wurde deshalb nicht erneut gedruckt.
 cli-watch-move-failed = { $file } kann nicht nach { $to } verschoben werden: { $error }
 cli-watch-stopping = wird nach der aktuellen Datei beendet (erneut Strg-C beendet sofort)
 cli-watch-summary = gedruckt: { $printed }, fehlgeschlagen: { $failed }, wartend: { $waiting }
