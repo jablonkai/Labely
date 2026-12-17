@@ -35,6 +35,9 @@ editor. Without accounts it guards nothing, and it would read as a security feat
   delete do not. The phones show no canvas, inspector, undo, redo or document menu. The typed
   values are job parameters as in ADR-0048: the document is not dirty, the phones' save after
   every edit does not run, and the file is unchanged. Agents over MCP can still edit it.
+  The label stays locked behind the studio's home tab (`LabelyApp::locked`): the menus act on a
+  label only while the editor is in front (`LabelyApp::can_edit_active`), a dropped or opened
+  PDF is refused, and a detected roll (ADR-0041) or the paper library does not change it.
 - **The way out asks.** "Edit template…" opens a confirmation that says it guards against
   accidental changes and is not a lock; then the full editor shows the same document and the
   typed values are dropped.
@@ -54,8 +57,11 @@ editor. Without accounts it guards nothing, and it would read as a security feat
 - No command schema changed, so `API_VERSION` stays 3 and the schema hash is unchanged.
 - `design/labely-mobile.figcraft` has no operator screen; the phones reuse the editor's top bar
   and the print sheet's styles.
-- Tests: studio `print_mode_fills_in_and_prints_without_editing` and
-  `operator_screen_leaves_for_the_editor_after_asking` (`crates/studio/tests/ui.rs`), Android
+- Tests: studio `print_mode_fills_in_and_prints_without_editing`,
+  `operator_screen_leaves_for_the_editor_after_asking`,
+  `home_tab_menus_leave_the_hidden_document_alone`,
+  `a_label_opened_for_printing_takes_no_files_or_pastes` and
+  `detected_paper_leaves_a_label_opened_for_printing_alone` (`crates/studio/tests/ui.rs`), Android
   `EditorStateTest.openForPrintingPrintsWithoutEditing`, LabelyKit
   `FeatureTests.openForPrintingPrintsWithoutEditing`. The studio's argument parsing has no
   test; the test opens with `StudioOptions.print_mode`, which `--print-mode` sets.

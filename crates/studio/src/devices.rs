@@ -334,10 +334,11 @@ fn detected(app: &LabelyApp, env: &Envelope) -> Option<Value> {
 
 /// Set `ui.detected` from a status read. With `apply`, a recognised paper that differs from
 /// the label is applied when the user turned "Use the detected paper automatically" on
-/// (ADR-0041); the edit is one undo step.
+/// (ADR-0041); the edit is one undo step. A label opened for printing is left
+/// alone (ADR-0058). One behind the home tab is not: the printers page there connects too.
 fn set_detected(app: &mut LabelyApp, env: &Envelope, apply: bool) {
     app.ui.detected = detected(app, env);
-    if !(apply && app.prefs.auto_apply_paper) {
+    if !(apply && app.prefs.auto_apply_paper) || app.locked() {
         return;
     }
     let Some(d) = app.ui.detected.clone() else {
