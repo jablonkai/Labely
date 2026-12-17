@@ -2,7 +2,7 @@
 //! [`labely_transport::callback`] (ADR-0006, ADR-0025).
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use labely_transport::callback::{NativeBleHost, NativeLink, NotifySink};
@@ -90,6 +90,34 @@ pub trait NativeBleLink: Send + Sync {
     fn disconnect(&self);
 }
 
+/// Life of one link. Only a drop while `LIVE` is a lost link, and it is reported once: not
+/// after the engine closed the link and not for a connect that failed.
+#[derive(Debug, Default)]
+struct LinkState(AtomicU8);
+
+impl LinkState {
+    const OPENING: u8 = 0;
+    const LIVE: u8 = 1;
+    const ENDED: u8 = 2;
+
+    /// The shell connected the link. `false` when it has dropped already.
+    fn connected(&self) -> bool {
+        self.0
+            .compare_exchange(
+                Self::OPENING,
+                Self::LIVE,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok()
+    }
+
+    /// The link dropped or is being closed. `true` when it was live until now.
+    fn end(&self) -> bool {
+        self.0.swap(Self::ENDED, Ordering::AcqRel) == Self::LIVE
+    }
+}
+
 /// Where the shell delivers notifications of a connected link.
 #[derive(Debug, uniffi::Object)]
 pub struct BleNotifySink {
@@ -98,9 +126,7 @@ pub struct BleNotifySink {
     address: String,
     /// The hub's id of the connection, so the event cannot hit a later one.
     conn_id: u64,
-    /// Set while the link is connected: cleared when it is closed or reported lost, so it is
-    /// reported at most once, and not at all after `device.disconnect` or a failed connect.
-    live: Arc<AtomicBool>,
+    state: Arc<LinkState>,
     events: EventTx,
 }
 
@@ -113,14 +139,15 @@ impl BleNotifySink {
 
     /// The link dropped.
     pub fn disconnected(&self) {
-        self.sink.disconnected();
-        if self.live.swap(false, Ordering::AcqRel) {
+        // Before the sink: a command that sees the drop closes the link, which would hide it.
+        if self.state.end() {
             // A send error only means the engine is gone.
             let _ = self.events.send(Event::Lost {
                 address: self.address.clone(),
                 conn_id: self.conn_id,
             });
         }
+        self.sink.disconnected();
     }
 }
 
@@ -138,7 +165,7 @@ impl Host {
 
 struct Link {
     link: Arc<dyn NativeBleLink>,
-    live: Arc<AtomicBool>,
+    state: Arc<LinkState>,
 }
 
 impl NativeLink for Link {
@@ -151,7 +178,7 @@ impl NativeLink for Link {
     }
 
     fn close(&self) {
-        self.live.store(false, Ordering::Release);
+        self.state.end();
         self.link.disconnect();
     }
 }
@@ -186,18 +213,21 @@ impl NativeBleHost for Host {
         conn_id: u64,
         sink: NotifySink,
     ) -> Result<(Arc<dyn NativeLink>, String), TransportError> {
-        let live = Arc::new(AtomicBool::new(false));
+        let state = Arc::new(LinkState::default());
         let sink = Arc::new(BleNotifySink {
             sink,
             address: hub_address.to_owned(),
             conn_id,
-            live: Arc::clone(&live),
+            state: Arc::clone(&state),
             events: self.events.clone(),
         });
         let link = self.ble.connect(address.to_owned(), sink)?;
-        // A link that dropped before this fails the handshake, so connect reports it.
-        live.store(true, Ordering::Release);
+        // Not every driver talks to the printer on connect and would notice the drop.
+        if !state.connected() {
+            link.disconnect();
+            return Err(TransportError::Disconnected);
+        }
         let name = link.name();
-        Ok((Arc::new(Link { link, live }), name))
+        Ok((Arc::new(Link { link, state }), name))
     }
 }

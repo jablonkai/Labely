@@ -328,6 +328,7 @@ history-pages = { $count ->
    *[other] { $count } pages
 }
 status-queued = Queued for printing.
+status-print-stale = Not printed: the label was edited, closed or no longer in front when the printer connected. Check it and print again.
 status-job-done = Printed: { $name }
 
 ## Label paper and printer settings

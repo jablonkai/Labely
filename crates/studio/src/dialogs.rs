@@ -1608,8 +1608,8 @@ fn save_offsets(app: &mut LabelyApp, form: &PrintForm) {
 }
 
 /// Queue the print job; true when it was queued. A printer that is not connected yet is
-/// connected first, off the UI thread: the job is queued when that is through and the dialog
-/// is still open, and the dialog closes then.
+/// connected first, off the UI thread: the job is queued when that is through, the dialog is
+/// still open and the document is the same, and the dialog closes then.
 fn submit(
     app: &mut LabelyApp,
     form: &PrintForm,
@@ -1618,24 +1618,41 @@ fn submit(
     if form.address.trim().is_empty() {
         return false;
     }
+    let (Some(doc_id), Some(doc)) = (
+        app.session.active_doc_id().map(str::to_owned),
+        app.session.doc_arc(None),
+    ) else {
+        return false;
+    };
     if !connected.iter().any(|d| d.address == form.address) {
         let then = crate::devices::AfterConnect {
-            print: Some(form.clone()),
+            print: Some(crate::devices::PendingPrint {
+                doc_id,
+                doc,
+                form: form.clone(),
+            }),
             ..Default::default()
         };
         crate::menu::connect(app, &form.address, then);
         return false;
     }
-    submit_connected(app, form)
+    submit_connected(app, &doc_id, form)
 }
 
-/// Queue the print job on the form's printer, which is connected; true when it was queued.
-pub(crate) fn submit_connected(app: &mut LabelyApp, form: &PrintForm) -> bool {
-    let mut p = json!({"address": form.address, "copies": form.copies, "wait": false});
+/// Queue the print job of `doc_id` on the form's printer, which is connected; true when it
+/// was queued.
+pub(crate) fn submit_connected(app: &mut LabelyApp, doc_id: &str, form: &PrintForm) -> bool {
+    let mut p = json!({
+        "doc_id": doc_id,
+        "address": form.address,
+        "copies": form.copies,
+        "wait": false,
+    });
     if form.density > 0 {
         p["density"] = json!(form.density);
     }
-    if app.session.doc(None).is_some_and(|d| d.data.is_some()) {
+    let doc = app.session.doc(Some(doc_id));
+    if doc.is_some_and(|d| d.data.is_some()) {
         // Keep in step with `job_pick`, which the dialog counts the labels from.
         if !form.records.trim().is_empty() {
             p["records"] = json!(form.records.trim());
@@ -1646,7 +1663,7 @@ pub(crate) fn submit_connected(app: &mut LabelyApp, form: &PrintForm) -> bool {
     } else if form.count > 1 {
         p["count"] = json!(form.count);
     }
-    if let Some(doc) = app.session.doc(None) {
+    if let Some(doc) = doc {
         let variables = form.job_variables(doc);
         if !variables.is_empty() {
             p["variables"] = json!(variables);

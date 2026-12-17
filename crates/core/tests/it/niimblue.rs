@@ -183,6 +183,21 @@ fn broken_niimblue_file_is_bad_params() {
     );
 }
 
+#[test]
+fn oversized_label_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("x.json");
+    std::fs::write(
+        &path,
+        r#"{"label": {"size": {"width": 90000, "height": 96}}, "canvas": {"objects": []}}"#,
+    )
+    .unwrap();
+    let mut s = labely_testkit::test_session();
+    let e = err(&mut s, "doc.open", json!({"path": path.to_str().unwrap()}));
+    assert_eq!(e.code, ErrorCode::BadParams);
+    assert!(e.message.contains("implausibly large"), "{}", e.message);
+}
+
 /// The cable label fixture with `label` fields replaced, written to a temp file and opened.
 fn open_cable(label: Value) -> (labely_core::Session, Vec<String>) {
     let text = std::fs::read_to_string(fixture("cable_40x12_tail.json")).unwrap();

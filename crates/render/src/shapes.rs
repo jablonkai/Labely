@@ -129,6 +129,9 @@ fn stroke(pm: &mut Pixmap, path: &Path, w: f32, dash: Option<(Vec<f32>, LineCap)
 
 /// Rectangle with concave (quarter-circle) corners of radius `r`.
 fn ticket_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
     let r = r.min(w / 2.0).min(h / 2.0);
     let k = 0.552_284_8 * r;
     let (x1, y1) = (x + w, y + h);
@@ -148,6 +151,9 @@ fn ticket_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
 
 /// Closed scalloped outline: bumps of about `pitch` dots bulging outwards from the rectangle.
 fn scallop_path(x: f32, y: f32, w: f32, h: f32, pitch: f32) -> Option<Path> {
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
     let corners = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
     let mut pb = PathBuilder::new();
     pb.move_to(x, y);
@@ -158,7 +164,8 @@ fn scallop_path(x: f32, y: f32, w: f32, h: f32, pitch: f32) -> Option<Path> {
         let n = (len / pitch).round().max(1.0) as usize;
         // Outward normal of a clockwise rectangle edge.
         let (nx, ny) = ((by - ay) / len, -(bx - ax) / len);
-        let bump = len / n as f32 * 0.6;
+        // A bump reaches half of this outwards; a lone wide one stays in the space kept for it.
+        let bump = (len / n as f32 * 0.6).min(pitch * 0.7);
         for j in 0..n {
             let t0 = j as f32 / n as f32;
             let t1 = (j + 1) as f32 / n as f32;
@@ -233,7 +240,11 @@ pub(crate) fn draw_border(
             }
         }
         BorderStyle::Corners => {
-            let len = (w.min(h) * 0.2).max(s * 3.0);
+            // Not past the opposite corner.
+            let len = (w.min(h) * 0.2).max(s * 3.0).min(w.min(h) - s);
+            if len <= 0.0 {
+                return;
+            }
             let i = s / 2.0;
             let mut pb = PathBuilder::new();
             for (cx, cy, dx, dy) in [
@@ -258,7 +269,8 @@ pub(crate) fn draw_border(
             }
         }
         BorderStyle::Scallop => {
-            let pitch = (3.0 * dots_per_mm).max(s * 4.0);
+            // Smaller bumps in a small frame, so that the bumps on both sides have room.
+            let pitch = (3.0 * dots_per_mm).max(s * 4.0).min(w.min(h) - s);
             let i = s / 2.0 + pitch * 0.35;
             if let Some(path) = scallop_path(i, i, w - 2.0 * i, h - 2.0 * i, pitch) {
                 stroke(pm, &path, s, None, ts);

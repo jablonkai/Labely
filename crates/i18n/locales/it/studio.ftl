@@ -330,6 +330,7 @@ history-pages = { $count ->
    *[other] { $count } pagine
 }
 status-queued = In coda per la stampa.
+status-print-stale = Non stampata: l’etichetta è stata modificata, chiusa o non era più in primo piano quando la stampante si è connessa. Controllala e stampa di nuovo.
 status-job-done = Stampato: { $name }
 
 ## Label paper and printer settings

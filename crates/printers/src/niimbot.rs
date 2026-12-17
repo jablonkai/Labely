@@ -679,6 +679,7 @@ impl Driver for NiimbotDriver {
                     used: u32::from(r.used),
                     media: media_from_code(r.label_type),
                 }),
+                Err(DeviceError::Disconnected) => return Err(DeviceError::Disconnected),
                 Err(_) => None,
             }
         } else {
@@ -730,6 +731,7 @@ impl Driver for NiimbotDriver {
         self.in_job = true;
         let printed = (|| {
             self.run(&mut run, &plan.start(), control, total)?;
+            control.start_page();
             self.run(&mut run, &first, control, total)?;
             drop(first);
             // The other pages one at a time, each asked for when the one before it is

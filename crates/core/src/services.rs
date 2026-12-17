@@ -569,6 +569,7 @@ pub struct JobControl {
     cancel: AtomicBool,
     done: AtomicU32,
     total: AtomicU32,
+    page_started: AtomicBool,
     on_progress: OnceLock<ProgressHook>,
 }
 
@@ -578,6 +579,7 @@ impl std::fmt::Debug for JobControl {
             .field("cancel", &self.cancel)
             .field("done", &self.done)
             .field("total", &self.total)
+            .field("page_started", &self.page_started)
             .finish_non_exhaustive()
     }
 }
@@ -614,6 +616,18 @@ impl JobControl {
         }
     }
 
+    /// Report that a page is about to be sent (called by drivers, before its first byte).
+    /// Whatever happens next, a label may come out.
+    pub fn start_page(&self) {
+        self.page_started.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the driver began to send a page. A failed job that never did printed nothing
+    /// and can be sent again.
+    pub fn page_started(&self) -> bool {
+        self.page_started.load(Ordering::SeqCst)
+    }
+
     /// `(pages_done, pages_total)` reported so far.
     pub fn progress(&self) -> (u32, u32) {
         (
@@ -636,7 +650,8 @@ pub trait DeviceHub: Send + Sync {
     /// Forget connection `conn_id` at `address` because its link dropped. Unlike
     /// [`Self::disconnect`] it never fails and does not wait for a running print. `conn_id`
     /// is what the hub gave the link when it was opened; a newer connection at `address` is
-    /// left alone, and the result is then `false`: the address is still connected.
+    /// left alone, and the result is then `false`: the address is still connected. It is also
+    /// `false` while `conn_id` is still being opened; [`Self::connect`] then fails.
     fn evict(&self, address: &str, conn_id: u64) -> bool {
         let _ = conn_id;
         !self.connected().iter().any(|d| d.address == address)

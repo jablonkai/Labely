@@ -21,6 +21,7 @@ cli-watch-printer-back = a impressora voltou
 cli-watch-requeued = { $file } não foi impresso; aguarda a impressora
 cli-watch-interrupted = { $file } ficou de uma execução interrompida; movido para { $to }
 cli-watch-interrupted-note = O monitoramento foi interrompido durante a impressão deste arquivo. Ele pode ter sido impresso em parte, por isso não foi impresso de novo.
+cli-watch-partial-note = A impressora já tinha recebido dados deste arquivo. Ele pode ter sido impresso em parte, por isso não foi impresso de novo.
 cli-watch-move-failed = não é possível mover { $file } para { $to }: { $error }
 cli-watch-stopping = parando após o arquivo atual (Ctrl-C de novo sai agora)
 cli-watch-summary = impressos: { $printed }, com falha: { $failed }, aguardando: { $waiting }

@@ -286,3 +286,21 @@ fn job_variables_count_as_used_behind_modifiers() {
         e.warnings
     );
 }
+
+/// An image's asset key can be bound too, also to a date or a job's own variable.
+#[test]
+fn image_asset_bindings_are_found() {
+    use labely_core::document::ElementKind;
+    let s = session_with_doc();
+    let mut doc = s.doc(None).unwrap().clone();
+    let id = doc.alloc_id();
+    let e: labely_core::Element = serde_json::from_value(json!({
+        "id": id, "x_mm": 0, "y_mm": 0, "width_mm": 5, "height_mm": 5,
+        "type": "image", "asset": "{{logo}}-{{now:%Y}}",
+    }))
+    .unwrap();
+    assert!(matches!(e.kind, ElementKind::Image(_)));
+    doc.pages[0].elements.push(e);
+    assert_eq!(labely_core::commands::bound_names(&doc), ["logo", "now:%Y"]);
+    assert!(binding_values(&doc, None, 0).contains_key("now:%Y"));
+}

@@ -21,6 +21,7 @@ cli-watch-printer-back = the printer is back
 cli-watch-requeued = { $file } was not printed; it waits for the printer
 cli-watch-interrupted = { $file } was left by an interrupted run; moved to { $to }
 cli-watch-interrupted-note = The watcher was interrupted while this file was printing. It may be partly printed, so it was not printed again.
+cli-watch-partial-note = The printer already had data of this file. It may be partly printed, so it was not printed again.
 cli-watch-move-failed = cannot move { $file } to { $to }: { $error }
 cli-watch-stopping = stopping after the current file (Ctrl-C again quits now)
 cli-watch-summary = printed: { $printed }, failed: { $failed }, waiting: { $waiting }
