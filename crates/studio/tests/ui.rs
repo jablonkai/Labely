@@ -78,6 +78,20 @@ fn wait_devices(app: &mut LabelyApp) {
     );
 }
 
+/// As [`settle_devices`], for exports, PDF pages and pasted images.
+fn settle_work(h: &mut Harness<'static, LabelyApp>) {
+    h.step();
+    wait_work(h.state_mut());
+    h.step();
+}
+
+fn wait_work(app: &mut LabelyApp) {
+    assert!(
+        labely_studio::work::wait(app, std::time::Duration::from_secs(20)),
+        "the work did not finish"
+    );
+}
+
 fn element_count(h: &Harness<'_, LabelyApp>) -> usize {
     h.state()
         .session
@@ -1244,9 +1258,11 @@ fn paper_library_and_printer_settings() {
     h.get_all_by_label("Print").next().unwrap().click();
     h.run();
     h.get_by_label("Printer settings and calibration…").click();
+    settle_devices(&mut h);
     h.run();
     assert!(h.query_by_label("Printer settings").is_some());
     h.get_by_label("Calibrate").click();
+    settle_devices(&mut h);
     h.run();
     assert!(out.join("calibrate-0001.json").is_file());
     assert_eq!(
@@ -2523,6 +2539,7 @@ fn export_dialog_writes_one_png_per_record() {
     h.run();
     // The title and the button share the name; the button comes last.
     h.get_all_by_label("Export").last().unwrap().click();
+    settle_work(&mut h);
     h.run();
     assert!(h.state().ui.dialog.is_none(), "{:?}", h.state().ui.status);
     for n in ["tag-001.png", "tag-002.png"] {
@@ -2598,6 +2615,7 @@ fn export_dialog_lays_a_pdf_out_on_a_sheet() {
         .type_text(&root.join("sheet.pdf").display().to_string());
     h.run();
     h.get_all_by_label("Export").last().unwrap().click();
+    settle_work(&mut h);
     h.run();
     assert!(h.state().ui.dialog.is_none(), "{:?}", h.state().ui.status);
     let pdf = std::fs::read(root.join("sheet.pdf")).unwrap();
@@ -3092,6 +3110,79 @@ impl labely_core::DeviceHub for GatedHub {
     ) -> Result<labely_core::services::PrintReport, labely_core::services::DeviceError> {
         self.inner.print(address, job, control)
     }
+    fn settings(
+        &self,
+        address: &str,
+    ) -> Result<labely_core::services::DeviceSettings, labely_core::services::DeviceError> {
+        self.pass();
+        self.inner.settings(address)
+    }
+    fn set_settings(
+        &self,
+        address: &str,
+        patch: &labely_core::services::DeviceSettings,
+    ) -> Result<labely_core::services::DeviceSettings, labely_core::services::DeviceError> {
+        self.pass();
+        self.inner.set_settings(address, patch)
+    }
+    fn calibrate(
+        &self,
+        address: &str,
+        media: labely_core::document::MediaType,
+    ) -> Result<(), labely_core::services::DeviceError> {
+        self.pass();
+        self.inner.calibrate(address, media)
+    }
+}
+
+/// The studio's renderer, which holds PNG files and PDF pages back at the hub's gate.
+struct GatedRenderer {
+    inner: std::sync::Arc<dyn labely_core::Renderer>,
+    gate: std::sync::Arc<GatedHub>,
+}
+
+impl labely_core::Renderer for GatedRenderer {
+    fn render(
+        &self,
+        doc: &labely_core::Document,
+        opts: &labely_core::services::RenderOptions,
+    ) -> Result<labely_core::services::RenderOutput, labely_core::services::RenderError> {
+        self.inner.render(doc, opts)
+    }
+    fn decode_codes(
+        &self,
+        bitmap: &labely_core::raster::Bitmap1,
+    ) -> Vec<labely_core::services::DecodedCode> {
+        self.inner.decode_codes(bitmap)
+    }
+    fn to_png(
+        &self,
+        bitmap: &labely_core::raster::Bitmap1,
+    ) -> Result<Vec<u8>, labely_core::services::RenderError> {
+        self.gate.pass();
+        self.inner.to_png(bitmap)
+    }
+    fn rasterise_pdf(
+        &self,
+        bytes: &[u8],
+        req: &labely_core::services::PdfRequest,
+    ) -> Result<labely_core::services::PdfRaster, labely_core::services::PdfError> {
+        self.gate.pass();
+        self.inner.rasterise_pdf(bytes, req)
+    }
+}
+
+/// An app whose exports and PDF pages wait for `gate`.
+fn gated_work_app(gate: &std::sync::Arc<GatedHub>) -> LabelyApp {
+    let services = labely_core::Services {
+        renderer: std::sync::Arc::new(GatedRenderer {
+            inner: labely_printers::desktop_services().renderer,
+            gate: gate.clone(),
+        }),
+        devices: gate.clone(),
+    };
+    gate.open_later();
+    LabelyApp::with_session(None, labely_core::Session::new(services), options())
 }
 
 /// Step frames, as the window does, until the printer I/O in flight has come back.
@@ -4077,11 +4168,15 @@ fn pdf_import_dialog_picks_a_page_and_a_crop() {
 
     labely_studio::menu::invoke(&mut app, "element.add_pdf_page");
     let mut h = harness(app);
+    settle_work(&mut h);
+    settle_work(&mut h);
     h.run();
     assert!(h.query_by_label("Import PDF page").is_some());
     assert!(h.query_by_label("Page 1 of 2").is_some());
     assert!(h.query_by_label("Selection: 30 × 15 mm").is_some());
     h.get_by_label("›").click();
+    settle_work(&mut h);
+    settle_work(&mut h);
     h.run();
     assert!(h.query_by_label("Page 2 of 2").is_some());
 
@@ -4101,6 +4196,7 @@ fn pdf_import_dialog_picks_a_page_and_a_crop() {
     }
     h.run();
     h.get_by_label("Import").click();
+    settle_work(&mut h);
     h.run();
     assert!(h.state().ui.dialog.is_none(), "{:?}", h.state().ui.status);
 
@@ -4112,6 +4208,11 @@ fn pdf_import_dialog_picks_a_page_and_a_crop() {
     assert!((image.width_mm - 15.0).abs() < 0.05 && (image.height_mm - 15.0).abs() < 0.05);
     assert!((image.x_mm - 12.5).abs() < 0.05 && (image.y_mm - 7.5).abs() < 0.05);
     assert_eq!(app.selection(), [image.id]);
+    assert_eq!(
+        app.session.undo_label(None),
+        Some("element.add_pdf_page"),
+        "one undo step, named as ever"
+    );
 }
 
 /// File → Open on a PDF goes to the import dialog while a label is open; a broken file is
@@ -4131,6 +4232,7 @@ fn opening_a_pdf_offers_the_import() {
     );
     app.run("doc.new", json!({"width_mm": 40, "height_mm": 30}));
     labely_studio::menu::invoke(&mut app, "doc.open");
+    wait_work(&mut app);
     assert!(app.ui.dialog.is_none());
     assert!(app.ui.status.as_ref().is_some_and(|s| s.error));
 
@@ -4140,6 +4242,7 @@ fn opening_a_pdf_offers_the_import() {
     );
     assert!(app.run("export.pdf", json!({"path": file})).ok);
     labely_studio::menu::invoke(&mut app, "doc.open");
+    wait_work(&mut app);
     assert!(matches!(
         app.ui.dialog,
         Some(labely_studio::app::Dialog::PdfImport(_))
@@ -4550,7 +4653,9 @@ fn pasted_clipboard_image_becomes_an_image_element() {
     h.run();
     let image = egui::ColorImage::new([3, 3], vec![egui::Color32::RED; 9]);
     h.event(egui::Event::PasteImage(std::sync::Arc::new(image)));
+    settle_work(&mut h);
     h.run();
+    assert_eq!(h.state().selection().len(), 1, "the image is selected");
     let doc = h.state().session.doc(None).unwrap();
     let e = doc.elements().next().expect("image pasted").clone();
     let labely_core::ElementKind::Image(img) = &e.kind else {
@@ -5176,4 +5281,266 @@ fn print_joins_a_connect_in_flight() {
     let jobs = h.state().session.jobs().list();
     assert_eq!(jobs.len(), 1);
     h.state().session.jobs().wait(&jobs[0].id, None).unwrap();
+}
+
+/// An open export dialog for the active label, writing to `path`.
+fn export_to(app: &mut LabelyApp, path: &std::path::Path) {
+    use labely_studio::app::Dialog;
+    labely_studio::menu::invoke(app, "export.png");
+    let Some(Dialog::Export(f)) = &mut app.ui.dialog else {
+        panic!("no export dialog");
+    };
+    f.path = path.display().to_string();
+    f.all = true;
+}
+
+fn click_export(h: &mut Harness<'static, LabelyApp>) {
+    h.get_all_by_label("Export").last().unwrap().click();
+    h.run_steps(3);
+}
+
+/// Issue #277: an export runs beside the UI from the label as it was, once at a time, also
+/// when its dialog and its label are closed meanwhile; the quit waits for it.
+#[test]
+fn an_export_runs_off_the_ui_thread_and_holds_the_quit() {
+    use labely_studio::app::Dialog;
+    use labely_studio::work::Kind;
+    let dir = tempfile::tempdir().unwrap();
+    let gate = GatedHub::new(&[]);
+    let mut app = gated_work_app(&gate);
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 15}));
+    app.run("data.attach_csv", json!({"text": "name\nA\nB\n"}));
+    let doc_id = app.session.active_doc_id().unwrap().to_owned();
+    export_to(&mut app, &dir.path().join("tag.png"));
+    let mut h = harness(app);
+    h.run();
+    click_export(&mut h);
+    assert!(!gate.is_open() && h.state().work.running(Kind::Export));
+    assert!(h.query_all_by_label("Exporting…").next().is_some());
+    let job = |h: &Harness<'_, LabelyApp>| match &h.state().ui.dialog {
+        Some(Dialog::Export(f)) => f.job,
+        other => panic!("the dialog closed: {other:?}"),
+    };
+    // A second click does nothing.
+    let first = job(&h);
+    click_export(&mut h);
+    assert!(first.is_some() && job(&h) == first);
+
+    h.get_by_label("Close").click();
+    h.run_steps(3);
+    assert_eq!(h.state().ui.dialog, None);
+    h.state_mut().close_doc(&doc_id);
+
+    h.state_mut().request_quit();
+    h.run_steps(3);
+    assert_eq!(h.state().ui.dialog, Some(Dialog::QuitExport));
+    h.get_by_label("Cancel").click();
+    h.run_steps(3);
+    assert_eq!((&h.state().ui.quit, &h.state().ui.dialog), (&None, &None));
+
+    h.state_mut().request_quit();
+    h.run_steps(3);
+    gate.set_open(true);
+    settle_work(&mut h);
+    h.run();
+    assert!(h.state().ui.quit.as_ref().is_some_and(|q| q.confirmed));
+    for n in ["tag-001.png", "tag-002.png"] {
+        assert!(dir.path().join(n).is_file(), "{n} written");
+    }
+    let drawn = gate.calls.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(drawn, 2, "each file once");
+}
+
+/// Issue #277: a failed export leaves its form, and calls off a quit that waited for it.
+#[test]
+fn a_failed_export_is_reported_also_during_a_quit() {
+    use labely_studio::app::Dialog;
+    let dir = tempfile::tempdir().unwrap();
+    let gate = GatedHub::new(&[]);
+    let mut app = gated_work_app(&gate);
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 15}));
+    export_to(&mut app, &dir.path().join("missing").join("tag.png"));
+    gate.set_open(true);
+    let mut h = harness(app);
+    h.run();
+    h.get_all_by_label("Export").last().unwrap().click();
+    settle_work(&mut h);
+    let failed = |h: &Harness<'_, LabelyApp>| h.state().ui.status.as_ref().is_some_and(|s| s.error);
+    assert!(failed(&h));
+    assert!(matches!(h.state().ui.dialog, Some(Dialog::Export(_))));
+
+    h.state_mut().ui.status = None;
+    gate.set_open(false);
+    h.run();
+    click_export(&mut h);
+    h.state_mut().request_quit();
+    h.run_steps(3);
+    assert_eq!(h.state().ui.dialog, Some(Dialog::QuitExport));
+    gate.set_open(true);
+    settle_work(&mut h);
+    assert!(failed(&h));
+    assert_eq!((&h.state().ui.quit, &h.state().ui.dialog), (&None, &None));
+}
+
+/// Issue #277: a pasted image goes to the label it was pasted on, not to the one in front
+/// when it is encoded.
+#[test]
+fn a_pasted_image_stays_with_its_label() {
+    let mut app = LabelyApp::new(None, options());
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        app.run("doc.new", json!({"width_mm": 40, "height_mm": 30}));
+        ids.push(app.session.active_doc_id().unwrap().to_owned());
+    }
+    let image = std::sync::Arc::new(egui::ColorImage::new([3, 3], vec![egui::Color32::RED; 9]));
+    app.activate(&ids[0]);
+    labely_studio::menu::paste_image(&mut app, image);
+    app.activate(&ids[1]);
+    wait_work(&mut app);
+    let count = |id: &String| app.session.doc(Some(id)).unwrap().elements().count();
+    assert_eq!((count(&ids[0]), count(&ids[1])), (1, 0));
+    assert!(app.selection().is_empty());
+    assert_eq!(
+        app.session.undo_label(Some(&ids[0])),
+        Some("element.add_image")
+    );
+}
+
+/// Issue #277: a page import runs beside the UI. Cancelled, it adds nothing; when the label
+/// changed under the dialog, the page is fitted to the label as it is then.
+#[cfg(feature = "pdf")]
+#[test]
+fn a_pdf_import_fits_the_label_as_it_is_or_adds_nothing() {
+    use labely_studio::app::Dialog;
+    use labely_studio::work::Kind;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("page.pdf");
+    let gate = GatedHub::new(&[]);
+    let mut app = gated_work_app(&gate);
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 15}));
+    assert!(app.run("export.pdf", json!({"path": file})).ok);
+    app.run("doc.new", json!({"width_mm": 20, "height_mm": 10}));
+    gate.set_open(true);
+    let mut h = harness(app);
+    h.run();
+    let start = |h: &mut Harness<'static, LabelyApp>| {
+        gate.set_open(true);
+        labely_studio::menu::open_document(h.state_mut(), &file);
+        settle_work(h);
+        settle_work(h);
+        h.run();
+        gate.set_open(false);
+        h.get_by_label("Import").click();
+        h.run_steps(3);
+        assert!(h.state().work.running(Kind::PdfImport));
+    };
+    start(&mut h);
+    h.get_all_by_label("Cancel").last().unwrap().click();
+    h.run_steps(3);
+    assert_eq!(h.state().ui.dialog, None);
+    gate.set_open(true);
+    settle_work(&mut h);
+    assert_eq!(element_count(&h), 0);
+
+    start(&mut h);
+    assert!(matches!(h.state().ui.dialog, Some(Dialog::PdfImport(_))));
+    let label = json!({"width_mm": 40, "height_mm": 30});
+    assert!(h.state_mut().run("doc.set_label", label).ok);
+    gate.set_open(true);
+    settle_work(&mut h);
+    h.run();
+    assert_eq!(h.state().ui.dialog, None);
+    let doc = h.state().session.doc(None).unwrap();
+    assert_eq!(doc.label.width_mm, 40.0);
+    let image = doc.elements().next().expect("the page");
+    assert!((image.width_mm - 30.0).abs() < 0.05, "{}", image.width_mm);
+}
+
+/// Issue #277: the settings dialog reads, changes and calibrates beside the UI. A change that
+/// is refused goes back, and a calibration still minds the print queue.
+#[test]
+fn printer_settings_run_off_the_ui_thread() {
+    use labely_studio::app::Dialog;
+    use labely_studio::devices::{self, Task};
+    let address = "sim:niimbot.b21_pro".to_owned();
+    let hub = GatedHub::new(&[]);
+    hub.open_later();
+    let mut app = hub.app(options());
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 20}));
+    hub.set_open(true);
+    assert!(app.run("device.connect", json!({"address": address})).ok);
+    hub.set_open(false);
+    labely_studio::paper::open_device(&mut app, None);
+    let mut h = harness(app);
+    h.run_steps(3);
+    assert!(h.state().devices.reading_settings(&address));
+    assert!(h.query_by_label("Power beep").is_none());
+    let shown = |h: &Harness<'_, LabelyApp>| match &h.state().ui.dialog {
+        Some(Dialog::Device(v)) => v.settings,
+        other => panic!("no settings dialog: {other:?}"),
+    };
+    hub.set_open(true);
+    settle_devices(&mut h);
+    h.run();
+    let read = shown(&h);
+    let beep = read.sound_power.expect("the simulator has the setting");
+
+    hub.set_open(false);
+    h.get_by_label("Power beep").click();
+    h.run_steps(3);
+    assert!(h.state().devices.adjusting(&address));
+    assert_eq!(shown(&h).sound_power, Some(!beep));
+    hub.set_open(true);
+    settle_devices(&mut h);
+    assert_eq!(shown(&h).sound_power, Some(!beep));
+
+    let app = h.state_mut();
+    let refused = Task::SetSettings {
+        address: address.clone(),
+        change: json!({"address": address, "auto_off_level": 9}),
+        before: read,
+    };
+    devices::start(app, refused);
+    wait_devices(app);
+    assert!(app.ui.status.as_ref().is_some_and(|s| s.error));
+    assert_eq!(shown(&h), read);
+
+    // The calibration sees the studio's own print queue.
+    let app = h.state_mut();
+    app.session.jobs().set_paused(true);
+    let job = json!({"address": address, "wait": false});
+    assert!(app.run("print.submit", job).ok);
+    app.ui.status = None;
+    let media = "gap".to_owned();
+    let calibrate = Task::Calibrate {
+        address: address.clone(),
+        media,
+    };
+    devices::start(app, calibrate);
+    wait_devices(app);
+    let text = app.ui.status.as_ref().map(|s| s.text.clone()).unwrap();
+    assert!(text.contains("print jobs are queued"), "{text}");
+
+    labely_studio::menu::disconnect(app, &address);
+    assert!(app.devices.disconnecting(&address));
+    wait_devices(app);
+    assert!(app.session.services().devices.connected().is_empty());
+}
+
+/// Issue #277: nothing keeps a closed label in memory once the last one is closed.
+#[test]
+fn closing_the_last_label_frees_its_document() {
+    let mut app = LabelyApp::new(None, options());
+    app.run("doc.new", json!({"width_mm": 30, "height_mm": 20}));
+    app.ui.show_preview = true;
+    app.run_check();
+    let id = app.session.active_doc_id().unwrap().to_owned();
+    let mut h = harness(app);
+    h.run();
+    h.state_mut().ui.show_preview = false;
+    h.run();
+    let doc = std::sync::Arc::downgrade(&h.state().session.doc_arc(None).unwrap());
+    h.state_mut().close_doc(&id);
+    h.run();
+    assert!(doc.upgrade().is_none());
 }

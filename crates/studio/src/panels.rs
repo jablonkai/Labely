@@ -1,9 +1,11 @@
 //! Panel contents used by the inspector, the left rail and the dialogs: properties (generated
 //! from the command schemas), serials, check results, printers and the print-raster preview.
 
+use std::sync::OnceLock;
+
 use egui::{Context, RichText, Ui};
 use labely_core::document::{SerialKind, SerialRestart};
-use labely_core::{Element, ElementId, Registry};
+use labely_core::{Element, ElementId, ElementKind, Registry};
 use labely_i18n::Arg;
 use serde_json::{Map, Value, json};
 
@@ -12,19 +14,40 @@ use crate::devices::AfterConnect;
 use crate::prefs::Units;
 use crate::{menu, theme};
 
-/// Element type → the command that creates it (its params schema describes the props).
-fn add_command(kind: &str) -> &'static str {
+/// The schema of an element's properties: that of the parameters of the command that creates
+/// it. Generated once per kind, because the inspector reads it every frame.
+fn props_schema(kind: &ElementKind) -> Option<&'static Map<String, Value>> {
+    static SCHEMAS: [OnceLock<Value>; 10] = [const { OnceLock::new() }; 10];
+    let (i, command) = match kind {
+        ElementKind::Text(_) => (0, "element.add_text"),
+        ElementKind::Barcode(_) => (1, "element.add_barcode"),
+        ElementKind::Code2d(_) => (2, "element.add_code2d"),
+        ElementKind::Image(_) => (3, "element.add_image"),
+        ElementKind::Rect(_) => (4, "element.add_rect"),
+        ElementKind::Ellipse(_) => (5, "element.add_ellipse"),
+        ElementKind::Line(_) => (6, "element.add_line"),
+        ElementKind::Table(_) => (7, "element.add_table"),
+        ElementKind::Icon(_) => (8, "element.add_icon"),
+        ElementKind::Border(_) => (9, "element.add_border"),
+    };
+    SCHEMAS[i]
+        .get_or_init(|| {
+            Registry::builtin()
+                .get(command)
+                .map(|c| c.params_schema())
+                .unwrap_or_default()
+        })
+        .get("properties")?
+        .as_object()
+}
+
+/// The text of a text element, or the data of a barcode or 2D code.
+pub(crate) fn content(kind: &ElementKind) -> Option<&str> {
     match kind {
-        "text" => "element.add_text",
-        "barcode" => "element.add_barcode",
-        "code2d" => "element.add_code2d",
-        "image" => "element.add_image",
-        "rect" => "element.add_rect",
-        "ellipse" => "element.add_ellipse",
-        "table" => "element.add_table",
-        "icon" => "element.add_icon",
-        "border" => "element.add_border",
-        _ => "element.add_line",
+        ElementKind::Text(t) => Some(&t.text),
+        ElementKind::Barcode(b) => Some(&b.data),
+        ElementKind::Code2d(c) => Some(&c.data),
+        _ => None,
     }
 }
 
@@ -34,19 +57,14 @@ pub(crate) fn element_title(app: &LabelyApp, e: &Element) -> String {
     if let Some(n) = e.name.as_deref().filter(|n| !n.is_empty()) {
         return n.to_owned();
     }
-    let v = serde_json::to_value(&e.kind).unwrap_or_default();
-    let snippet = v
-        .get("text")
-        .or_else(|| v.get("data"))
-        .and_then(Value::as_str)
-        .map(|s| {
-            s.lines()
-                .next()
-                .unwrap_or("")
-                .chars()
-                .take(24)
-                .collect::<String>()
-        });
+    let snippet = content(&e.kind).map(|s| {
+        s.lines()
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take(24)
+            .collect::<String>()
+    });
     match snippet {
         Some(s) if !s.is_empty() => format!("{base}: {s}"),
         _ => format!("{base} #{}", e.id.0),
@@ -306,15 +324,6 @@ pub fn properties(app: &mut LabelyApp, ui: &mut Ui, label_tab: bool) {
 }
 
 fn element_properties(app: &mut LabelyApp, ui: &mut Ui, e: &Element) {
-    let kind = e.kind.type_name();
-    let schema = Registry::builtin()
-        .get(add_command(kind))
-        .map(|c| c.params_schema())
-        .unwrap_or_default();
-    let props_schema = schema
-        .get("properties")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
     let whole = serde_json::to_value(e).unwrap_or_default();
     let mut edits: Vec<(String, Value)> = Vec::new();
     let mut text_id = None;
@@ -353,7 +362,7 @@ fn element_properties(app: &mut LabelyApp, ui: &mut Ui, e: &Element) {
     {
         {
             egui::Grid::new("content").num_columns(2).show(ui, |ui| {
-                let Some(obj) = props_schema.as_object() else {
+                let Some(obj) = props_schema(&e.kind) else {
                     return;
                 };
                 for (key, s) in obj {
@@ -1095,14 +1104,10 @@ pub(crate) fn printers_panel(app: &mut LabelyApp, ui: &mut Ui) {
                 // Buttons first from the right, so a long address is cut instead of
                 // pushing them out of the panel.
                 crate::theme::trailing(ui, |ui| {
-                    if ui.small_button(app.i18n.t("action-disconnect")).clicked()
-                        && app
-                            .run_reporting("device.disconnect", json!({"address": d.address}))
-                            .ok
-                        && app.ui.detected.as_ref().and_then(|x| x["address"].as_str())
-                            == Some(d.address.as_str())
-                    {
-                        app.ui.detected = None;
+                    let idle = !app.devices.disconnecting(&d.address);
+                    let off = egui::Button::new(app.i18n.t("action-disconnect")).small();
+                    if ui.add_enabled(idle, off).clicked() {
+                        menu::disconnect(app, &d.address);
                     }
                     if ui
                         .small_button(app.i18n.t("action-printer-settings"))

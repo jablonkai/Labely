@@ -1,8 +1,9 @@
-//! Printer I/O off the UI thread: scan, connect, status and paper detection.
+//! Printer I/O off the UI thread: scan, connect and disconnect, status, paper detection,
+//! settings and calibration.
 //!
 //! These talk to the printer over BLE or serial and can take seconds (a scan) or a whole
 //! transport timeout (a printer out of range). Each [`Task`] runs the same `device.*` command
-//! as before, on a worker thread with a session of its own that shares the app's services;
+//! as before, on a worker thread with a [`Session::detached`] copy of the app's session;
 //! [`poll`] picks the result up in the frame loop, as `jobs::watch` does for the print queue.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -17,6 +18,7 @@ use serde_json::{Value, json};
 
 use crate::app::{Dialog, LabelyApp};
 use crate::dialogs::PrintForm;
+use crate::paper::Settings;
 
 /// How long "Search for printers" scans, milliseconds.
 const SCAN_MS: u64 = 3000;
@@ -50,9 +52,14 @@ pub enum Task {
     /// `device.scan` into `ui.scanned`.
     Scan,
     /// `device.connect`, then `device.status`; a failure shows the troubleshooting tips.
-    Connect { address: String, then: AfterConnect },
+    Connect {
+        address: String,
+        then: AfterConnect,
+    },
     /// `device.status` into `ui.device_status`. Quiet.
-    Status { address: String },
+    Status {
+        address: String,
+    },
     /// Read the loaded paper of `address` (default: the single connected printer) into
     /// `ui.detected`. Quiet: a printer without RFID is not an error, unless `tell` asks for
     /// a status line then.
@@ -63,6 +70,25 @@ pub enum Task {
         /// when the read was asked for.
         apply: bool,
         tell: bool,
+    },
+    /// `device.settings` into the settings dialog of `address`.
+    Settings {
+        address: String,
+    },
+    /// `device.set_settings` with the parameters `change`; a refused change puts `before`
+    /// back into the settings dialog.
+    SetSettings {
+        address: String,
+        change: Value,
+        before: Settings,
+    },
+    /// `device.calibrate` for a paper type.
+    Calibrate {
+        address: String,
+        media: String,
+    },
+    Disconnect {
+        address: String,
     },
 }
 
@@ -140,13 +166,41 @@ impl DeviceWork {
             .any(|r| matches!(&r.task, Task::Connect { then, .. } if then.print.is_some()))
     }
 
+    /// The settings of `address` are being read.
+    pub fn reading_settings(&self, address: &str) -> bool {
+        self.running
+            .iter()
+            .any(|r| matches!(&r.task, Task::Settings { address: a } if a == address))
+    }
+
+    /// A settings change or a calibration of `address` is in flight.
+    pub fn adjusting(&self, address: &str) -> bool {
+        self.running.iter().any(|r| {
+            matches!(
+                &r.task,
+                Task::SetSettings { address: a, .. } | Task::Calibrate { address: a, .. }
+                    if a == address
+            )
+        })
+    }
+
+    /// `address` is being disconnected.
+    pub fn disconnecting(&self, address: &str) -> bool {
+        self.running
+            .iter()
+            .any(|r| matches!(&r.task, Task::Disconnect { address: a } if a == address))
+    }
+
     /// Join `task`, asked for with `doc_id` in front, to the same I/O when that is already in
     /// flight: a second click must not start it again, but what should follow it counts.
     fn join(&mut self, task: &Task, doc_id: Option<&str>) -> bool {
         let same = |r: &&mut Running| match (&r.task, task) {
             (Task::Scan, Task::Scan) => true,
             (Task::Connect { address: a, .. }, Task::Connect { address: b, .. })
-            | (Task::Status { address: a }, Task::Status { address: b }) => a == b,
+            | (Task::Status { address: a }, Task::Status { address: b })
+            | (Task::Settings { address: a }, Task::Settings { address: b })
+            | (Task::Calibrate { address: a, .. }, Task::Calibrate { address: b, .. })
+            | (Task::Disconnect { address: a }, Task::Disconnect { address: b }) => a == b,
             (
                 Task::Detect {
                     address: a,
@@ -209,6 +263,24 @@ fn work(session: &mut Session, task: &Task) -> (Envelope, Option<Envelope>) {
             }
             (session.execute("device.status", p), None)
         }
+        Task::Settings { address } => (
+            session.execute("device.settings", json!({ "address": address })),
+            None,
+        ),
+        Task::SetSettings { change, .. } => {
+            (session.execute("device.set_settings", change.clone()), None)
+        }
+        Task::Calibrate { address, media } => (
+            session.execute(
+                "device.calibrate",
+                json!({ "address": address, "media": media }),
+            ),
+            None,
+        ),
+        Task::Disconnect { address } => (
+            session.execute("device.disconnect", json!({ "address": address })),
+            None,
+        ),
     }
 }
 
@@ -221,10 +293,9 @@ pub fn start(app: &mut LabelyApp, task: Task) {
     }
     app.devices.next_id += 1;
     let id = app.devices.next_id;
-    // The worker's own session: same services (so the same hub and connections) and the
-    // same policy, no documents.
-    let mut session =
-        Session::with_policy(app.session.services().clone(), app.session.policy().clone());
+    // The same hub and connections, policy and print queue: a calibration is refused while
+    // jobs are printing.
+    let mut session = app.session.detached();
     let tx = app.devices.tx.clone();
     let wake = Arc::clone(&app.devices.wake);
     let job = task.clone();
@@ -271,7 +342,7 @@ pub fn wait(app: &mut LabelyApp, timeout: Duration) -> bool {
 }
 
 /// Put a command failure in the status line, as `LabelyApp::run_reporting` does.
-fn report(app: &mut LabelyApp, env: &Envelope) {
+pub(crate) fn report(app: &mut LabelyApp, env: &Envelope) {
     if let Some(e) = &env.error {
         let text = format!("{}: {}", app.i18n.error_title(e.code.as_str()), e.message);
         app.set_status(text, true);
@@ -332,6 +403,56 @@ fn finish(app: &mut LabelyApp, done: Done) {
                 app.set_status(app.i18n.t("status-no-rfid"), false);
             }
         }
+        Task::Settings { address } => {
+            report(app, &done.env);
+            show_settings(app, &address, Settings::of(&done.env));
+        }
+        Task::SetSettings {
+            address, before, ..
+        } => {
+            report(app, &done.env);
+            if done.env.ok {
+                app.set_status(app.i18n.t("status-settings-saved"), false);
+            }
+            let now = if done.env.ok {
+                Settings::of(&done.env)
+            } else {
+                before
+            };
+            show_settings(app, &address, now);
+        }
+        Task::Calibrate { .. } => {
+            report(app, &done.env);
+            if done.env.ok {
+                app.set_status(app.i18n.t("status-calibrated"), false);
+            }
+        }
+        Task::Disconnect { address } => {
+            report(app, &done.env);
+            if !done.env.ok {
+                return;
+            }
+            if app
+                .ui
+                .detected
+                .as_ref()
+                .is_some_and(|d| d["address"] == address)
+            {
+                app.ui.detected = None;
+            }
+            if app.ui.printer.as_ref() == Some(&address) {
+                app.ui.printer = None;
+            }
+        }
+    }
+}
+
+/// Show `settings` in the settings dialog, if it is open for `address`.
+fn show_settings(app: &mut LabelyApp, address: &str, settings: Settings) {
+    if let Some(Dialog::Device(v)) = &mut app.ui.dialog
+        && v.address == address
+    {
+        v.settings = settings;
     }
 }
 
@@ -427,12 +548,19 @@ pub fn busy_text(app: &LabelyApp) -> Option<String> {
     if w.scanning() {
         return Some(app.i18n.t("status-scanning"));
     }
-    w.busy().then(|| app.i18n.t("status-reading-printer"))
+    w.running.first().map(|r| match &r.task {
+        Task::Calibrate { .. } => app.i18n.t("status-calibrating"),
+        Task::SetSettings { .. } => app.i18n.t("status-saving-settings"),
+        Task::Disconnect { address } => app
+            .i18n
+            .t_args("status-disconnecting", &[("address", Arg::Str(address))]),
+        _ => app.i18n.t("status-reading-printer"),
+    })
 }
 
-/// A spinner and [`busy_text`] while printer I/O is in flight; nothing otherwise.
-pub fn busy_mark(app: &LabelyApp, ui: &mut Ui) {
-    if let Some(text) = busy_text(app) {
+/// A spinner and `text`; nothing without a text.
+pub fn busy_mark(ui: &mut Ui, text: Option<String>) {
+    if let Some(text) = text {
         ui.add(egui::Spinner::new().size(12.0));
         ui.label(
             RichText::new(text)

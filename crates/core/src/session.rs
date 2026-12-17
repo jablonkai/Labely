@@ -172,7 +172,7 @@ impl Session {
     /// A copy for one command that must not hold up this session (see [`execute_shared`]):
     /// the same documents (shared, not copied), services, policy, directories and print
     /// queue, with no undo history and an empty journal. Changes made on the copy do not
-    /// come back.
+    /// come back, unless [`Session::adopt_edit`] takes them over.
     pub fn detached(&self) -> Self {
         let mut state = self.state.clone();
         for open in state.docs.values_mut() {
@@ -341,13 +341,39 @@ impl Session {
         self.state.add_doc(open)
     }
 
+    /// Take over the edit that `edited`, a [`Session::detached`] copy of this session, made to
+    /// document `doc_id` since: its content, undo steps and journal entries, as if the command
+    /// had run here. For a frontend that runs a slow edit off its UI thread.
+    ///
+    /// False, with nothing changed, when the document is closed or is no longer `base`, the
+    /// one the copy was made with: the edit does not know about what changed meanwhile.
+    pub fn adopt_edit(&mut self, doc_id: &str, base: &Arc<Document>, edited: Session) -> bool {
+        let (mut state, journal) = (edited.state, edited.journal);
+        let (Some(open), Some(new)) = (self.state.docs.get_mut(doc_id), state.docs.remove(doc_id))
+        else {
+            return false;
+        };
+        if !Arc::ptr_eq(&open.doc, base) {
+            return false;
+        }
+        for step in new.undo.iter() {
+            open.push_undo(step.clone());
+            open.redo = Arc::default();
+        }
+        open.doc = new.doc;
+        self.state.coalesce = state.coalesce;
+        self.journal.extend(journal);
+        true
+    }
+
     fn open(&self, doc_id: Option<&str>) -> Option<&OpenDoc> {
         let id = doc_id.or(self.state.active.as_deref())?;
         self.state.docs.get(id)
     }
 
     /// Execute command `id`. The only way to change session state, apart from
-    /// [`Session::adopt_unsaved`].
+    /// [`Session::adopt_unsaved`] and [`Session::adopt_edit`], which takes over what a command
+    /// did on a copy.
     ///
     /// Envelope-level params, removed before the command sees them: `terse: bool` (drop
     /// `result`) and `coalesce: "<key>"` (merge consecutive same-key edits into one undo step).
@@ -768,5 +794,47 @@ mod tests {
         }
         run(&mut s, "history.redo", serde_json::json!({}));
         assert_eq!(s.doc(None).map(|d| d.elements().count()), Some(3));
+    }
+
+    /// Issue #277: an edit made on a copy comes back with its undo step and journal entry,
+    /// and only onto the document the copy was made with.
+    #[test]
+    fn an_edit_made_on_a_copy_is_taken_over_once() {
+        let mut s = Session::new(Services {
+            renderer: Arc::new(NoServices),
+            devices: Arc::new(NoServices),
+        });
+        let text = |s: &mut Session, x: u32| {
+            let p = serde_json::json!(
+                {"text": "a", "x_mm": x, "y_mm": 1, "width_mm": 9, "height_mm": 5}
+            );
+            assert!(s.execute("element.add_text", p).ok);
+        };
+        let new = serde_json::json!({"width_mm": 50, "height_mm": 30});
+        assert!(s.execute("doc.new", new).ok);
+        text(&mut s, 1);
+        assert!(s.execute("history.undo", Value::Null).ok);
+        let base = s.doc_arc(None).unwrap();
+        let journal = s.journal.len();
+        let (mut a, mut b) = (s.detached(), s.detached());
+        text(&mut a, 2);
+        text(&mut b, 3);
+
+        assert!(s.adopt_edit("doc1", &base, a));
+        assert_eq!(s.doc(None).unwrap().elements().count(), 1);
+        assert_eq!(s.journal.len(), journal + 1);
+        assert_eq!(s.undo_label(None), Some("element.add_text"));
+        assert!(!s.can_redo(None));
+
+        // The label changed since the second copy was made.
+        assert!(!s.adopt_edit("doc1", &base, b));
+        assert_eq!(s.doc(None).unwrap().elements().next().unwrap().x_mm, 2.0);
+        assert!(s.execute("history.undo", Value::Null).ok);
+        assert_eq!(s.doc(None).unwrap().elements().count(), 0);
+
+        let (base, mut c) = (s.doc_arc(None).unwrap(), s.detached());
+        text(&mut c, 4);
+        assert!(s.execute("doc.close", Value::Null).ok);
+        assert!(!s.adopt_edit("doc1", &base, c));
     }
 }

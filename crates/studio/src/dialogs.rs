@@ -9,6 +9,7 @@ use labely_i18n::Arg;
 use serde_json::json;
 
 use crate::app::{Dialog, LabelyApp};
+use crate::work::{self, Kind};
 use crate::{icons, theme};
 
 /// `doc.new` form.
@@ -151,6 +152,8 @@ pub struct ExportForm {
     pub path: String,
     /// PDF: the labels multi-up on sheets.
     pub sheet: SheetForm,
+    /// The export this dialog started, in `LabelyApp::work`.
+    pub job: Option<u64>,
 }
 
 /// The sheet options of the export dialog: the `sheet` of `export.pdf` (ADR-0052). They last
@@ -247,6 +250,7 @@ impl ExportForm {
             all: false,
             path,
             sheet: SheetForm::default(),
+            job: None,
         }
     }
 
@@ -277,13 +281,13 @@ impl ExportForm {
 
 /// Show the open dialog, if any.
 pub fn show(app: &mut LabelyApp, ctx: &Context) {
-    let Some(dialog) = app.ui.dialog.clone() else {
+    // A copy: what a dialog shows may ask which one is open ([`print_form_shown`]).
+    let Some(mut next) = app.ui.dialog.clone() else {
         return;
     };
     let mut close = false;
-    let mut next = dialog.clone();
     // One id per dialog kind, so each sizes itself instead of inheriting another's size.
-    let kind = std::mem::discriminant(&dialog);
+    let kind = std::mem::discriminant(&next);
     Modal::new(egui::Id::unique(("labely-dialog", kind))).show(ctx, |ui| {
         ui.set_min_width(320.0);
         close = match &mut next {
@@ -300,6 +304,7 @@ pub fn show(app: &mut LabelyApp, ctx: &Context) {
             Dialog::ConfirmClose(doc_id) => confirm_close(app, ui, doc_id),
             Dialog::ConfirmEdit => confirm_edit(app, ui),
             Dialog::ConfirmQuit => confirm_quit(app, ui),
+            Dialog::QuitExport => quit_export(app, ui),
             Dialog::Recover => recover(app, ui),
         };
     });
@@ -647,9 +652,14 @@ fn new_doc(app: &mut LabelyApp, ui: &mut Ui, f: &mut NewDocForm) -> bool {
     close
 }
 
-/// Export to PNG or PDF (design screen 12).
+/// Export to PNG or PDF (design screen 12). The files are written off the UI thread, from
+/// the label as it was when Export was pressed. The dialog stays open until that is done, so
+/// a failure leaves the form; closed meanwhile, the export goes on and the status line tells
+/// how it ended.
 fn export(app: &mut LabelyApp, ui: &mut Ui, f: &mut ExportForm) -> bool {
     ui.set_width(500.0);
+    let running = app.work.running(Kind::Export);
+    let mine = running && f.job.is_some();
     let title = app.i18n.t("export-title");
     let mut close = dialog_header(app, ui, &title);
     let records = app
@@ -657,6 +667,62 @@ fn export(app: &mut LabelyApp, ui: &mut Ui, f: &mut ExportForm) -> bool {
         .doc(None)
         .and_then(|d| d.data.as_ref().map(|d| d.rows.len()))
         .unwrap_or(0);
+    ui.add_enabled_ui(!mine, |ui| export_fields(app, ui, f, records));
+    ui.add_space(10.0);
+    ui.separator();
+    ui.horizontal(|ui| {
+        // Share as a link or a QR code instead of a file (ADR-0057).
+        for (icon, key, qr) in [("link", "share-link", false), ("qr", "share-qr", true)] {
+            if icons::text_button(ui, icon, &app.i18n.t(key), None, theme::pal().text, None)
+                .clicked()
+                && let Some(d) = crate::share::open_share(app, qr)
+            {
+                app.ui.dialog_next = Some(d);
+                close = true;
+            }
+        }
+        theme::trailing(ui, |ui| {
+            let go = ui
+                .add_enabled_ui(!running, |ui| {
+                    icons::text_button(
+                        ui,
+                        "download",
+                        &app.i18n.t("export-action"),
+                        Some(theme::pal().primary),
+                        Color32::WHITE,
+                        None,
+                    )
+                })
+                .inner;
+            if go.clicked() {
+                if f.path.trim().is_empty() {
+                    browse_export(app, f);
+                }
+                if !f.path.trim().is_empty() {
+                    start_export(app, f, records);
+                }
+            }
+            let cancel = if mine {
+                "action-close"
+            } else {
+                "action-cancel"
+            };
+            if ui
+                .add(egui::Button::new(app.i18n.t(cancel)).min_size(vec2(0.0, 32.0)))
+                .clicked()
+            {
+                close = true;
+            }
+            if running {
+                ui.add(egui::Spinner::new().size(14.0));
+            }
+        });
+    });
+    close
+}
+
+/// What to export and where to.
+fn export_fields(app: &mut LabelyApp, ui: &mut Ui, f: &mut ExportForm, records: usize) {
     let bold = |t: String| RichText::new(t).font(theme::bold(12.5));
     let full = |ui: &mut Ui, items: &[(String, Option<&str>)], sel: usize| {
         ui.scope(|ui| {
@@ -729,45 +795,6 @@ fn export(app: &mut LabelyApp, ui: &mut Ui, f: &mut ExportForm) -> bool {
             .color(theme::pal().muted),
         );
     }
-    ui.add_space(10.0);
-    ui.separator();
-    ui.horizontal(|ui| {
-        // Share as a link or a QR code instead of a file (ADR-0057).
-        for (icon, key, qr) in [("link", "share-link", false), ("qr", "share-qr", true)] {
-            if icons::text_button(ui, icon, &app.i18n.t(key), None, theme::pal().text, None)
-                .clicked()
-                && let Some(d) = crate::share::open_share(app, qr)
-            {
-                app.ui.dialog_next = Some(d);
-                close = true;
-            }
-        }
-        theme::trailing(ui, |ui| {
-            let go = icons::text_button(
-                ui,
-                "download",
-                &app.i18n.t("export-action"),
-                Some(theme::pal().primary),
-                Color32::WHITE,
-                None,
-            );
-            if go.clicked() {
-                if f.path.trim().is_empty() {
-                    browse_export(app, f);
-                }
-                if !f.path.trim().is_empty() && run_export(app, f, records) {
-                    close = true;
-                }
-            }
-            if ui
-                .add(egui::Button::new(app.i18n.t("action-cancel")).min_size(vec2(0.0, 32.0)))
-                .clicked()
-            {
-                close = true;
-            }
-        });
-    });
-    close
 }
 
 /// The sheet options of a PDF export: page, grid, margins, gaps and the first cell. Core
@@ -913,9 +940,9 @@ fn browse_export(app: &mut LabelyApp, f: &mut ExportForm) {
     }
 }
 
-/// Run the export commands; true when all succeeded.
-fn run_export(app: &mut LabelyApp, f: &ExportForm, records: usize) -> bool {
-    let ok = if f.pdf {
+/// Start the export commands of the form on a worker thread.
+fn start_export(app: &mut LabelyApp, f: &mut ExportForm, records: usize) {
+    let steps: Vec<(&'static str, serde_json::Value)> = if f.pdf {
         let mut p = json!({"path": f.target(None), "dpi": f.dpi});
         if records > 0 && !f.all {
             p["records"] = json!(app.ui.record.clamp(1, records).to_string());
@@ -923,20 +950,42 @@ fn run_export(app: &mut LabelyApp, f: &ExportForm, records: usize) -> bool {
         if let Some(sheet) = f.sheet.params() {
             p["sheet"] = sheet;
         }
-        app.run_reporting("export.pdf", p).ok
+        vec![("export.pdf", p)]
     } else if f.all && records > 1 {
-        (1..=records).all(|r| {
-            let p = json!({"path": f.target(Some(r)), "dpi": f.dpi, "record": r});
-            app.run_reporting("export.png", p).ok
-        })
+        (1..=records)
+            .map(|r| {
+                let p = json!({"path": f.target(Some(r)), "dpi": f.dpi, "record": r});
+                ("export.png", p)
+            })
+            .collect()
     } else {
         let p = json!({"path": f.target(None), "dpi": f.dpi, "record": app.ui.record.max(1)});
-        app.run_reporting("export.png", p).ok
+        vec![("export.png", p)]
     };
-    if ok {
-        app.set_status(app.i18n.t("status-exported"), false);
+    // The first failure ends it.
+    let write = move |mut session: labely_core::Session| {
+        steps
+            .into_iter()
+            .map(|(id, p)| session.execute(id, p))
+            .find(|env| !env.ok)
+    };
+    f.job = work::start(app, Kind::Export, write, exported);
+}
+
+/// The export `id` ended, with the envelope of the command that failed, if any.
+fn exported(app: &mut LabelyApp, id: u64, failed: Option<labely_core::Envelope>) {
+    if let Some(env) = failed {
+        crate::devices::report(app, &env);
+        // A quit that waited would take the message with it.
+        if app.ui.quit.take().is_some() {
+            app.ui.dialog = None;
+        }
+        return;
     }
-    ok
+    app.set_status(app.i18n.t("status-exported"), false);
+    if matches!(&app.ui.dialog, Some(Dialog::Export(f)) if f.job == Some(id)) {
+        app.ui.dialog = app.ui.dialog_next.take();
+    }
 }
 
 /// What the form asks `print.submit` to print: the parameters [`submit_connected`] sends.
@@ -1838,6 +1887,24 @@ fn confirm_quit(app: &mut LabelyApp, ui: &mut Ui) -> bool {
     done
 }
 
+/// The quit waits for an export, which is never cut off; "Cancel" keeps the studio open.
+fn quit_export(app: &mut LabelyApp, ui: &mut Ui) -> bool {
+    if !app.work.running(Kind::Export) {
+        return true;
+    }
+    ui.heading(app.i18n.t("status-exporting"));
+    ui.horizontal(|ui| {
+        ui.add(egui::Spinner::new().size(14.0));
+        ui.label(app.i18n.t("quit-export-text"));
+    });
+    ui.add_space(8.0);
+    let cancel = ui.button(app.i18n.t("action-cancel")).clicked();
+    if cancel {
+        app.ui.quit = None;
+    }
+    cancel
+}
+
 /// Restore the unsaved documents a crashed studio left, or delete the copies? (ADR-0046)
 fn recover(app: &mut LabelyApp, ui: &mut Ui) -> bool {
     if app.recovery.found().is_empty() {
@@ -1930,6 +1997,7 @@ mod tests {
             all: true,
             path: "/x/Tag.png".into(),
             sheet: super::SheetForm::default(),
+            job: None,
         };
         assert_eq!(f.target(None), "/x/Tag.png");
         // The record suffix rebuilds the file name, so it uses the platform separator.

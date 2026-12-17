@@ -384,6 +384,32 @@ class EditorStateTest {
 
     // ---- images ----
 
+    private fun picture(width: Int) =
+        ByteArrayOutputStream().also { ImageIO.write(BufferedImage(width, 10, BufferedImage.TYPE_INT_RGB), "png", it) }.toByteArray()
+
+    @Test
+    fun picturesAreLoadedOneByOneAndLeaveNoCopies() {
+        val ed = editor()
+        // Each one is on disk before the next is loaded.
+        val onDisk = ArrayList<Int>()
+        fun load(i: Int): suspend () -> PickedImage = {
+            onDisk += app.importsDir.walk().count { it.isFile }
+            PickedImage(picture(10 + i), "image/png", 10 + i, 10)
+        }
+        onMain { ed.attachImages(List(3, ::load)).join() }
+        assertEquals(listOf(0, 1, 2), onDisk)
+        assertEquals(3, ed.recordCount)
+        assertEquals(listOf("001-image-1.png", "002-image-2.png", "003-image-3.png"), ed.rows.map { it[1] })
+        assertNoImports()
+
+        // One that cannot be read: nothing is attached, the copies go and the reason is shown.
+        app.message = null
+        onMain { ed.attachImages(listOf(load(5), { error("unreadable picture") })).join() }
+        assertNotNull(app.message)
+        assertEquals(3, ed.recordCount)
+        assertNoImports()
+    }
+
     @Test
     fun anImageIsPlacedWithItsAspectRatio() {
         val ed = editor()
@@ -392,6 +418,9 @@ class EditorStateTest {
         val e = ed.selected!!
         assertEquals("image", e.type)
         assertEquals(Frame(1.0, 3.0, 48.0, 24.0), e.frame)
+        assertNoImports()
+        assertEquals(emptyList<FoundCode>(), onMain { ed.decode(png) })
+        assertNoImports()
         onMain { ed.setProps(e.id, "dither" to "threshold", "threshold" to 100, "invert" to true).join() }
         val changed = ed.selected!!
         assertEquals("threshold", changed.dither)
@@ -635,9 +664,10 @@ class EditorStateTest {
             ed.addText("Text").join()
         }
         val file = onMain { ed.export(ExportFormat.Pdf, 203, all = true) }.single()
-        val data = java.util.Base64.getEncoder().encodeToString(file.readBytes())
+        val pdf = onMain { ed.openPdf { it.write(file.readBytes()) } }
+        assertEquals(1, pdf.shown.page)
 
-        val page = onMain { ed.pdfPage(data, 2) }
+        val page = onMain { ed.pdfPage(pdf.file, 2) }
         assertEquals(2, page.pages)
         assertEquals(2, page.page)
         assertEquals(50.0, page.widthMm, 0.01)
@@ -646,7 +676,12 @@ class EditorStateTest {
 
         // The left half of page 2: 25 × 30 mm, centred on the 50 × 30 mm label.
         val before = ed.doc!!.elements.size
-        onMain { ed.addPdfPage(data, 2, PageCrop(0.0, 0.0, 0.5, 1.0)).join() }
+        onMain {
+            // The sheet closes at once; the copy goes when the import has read it.
+            pdf.reading = ed.addPdfPage(pdf.file, 2, PageCrop(0.0, 0.0, 0.5, 1.0))
+            pdf.discard(app.scope).join()
+        }
+        assertNoImports()
         val image = ed.selected!!
         assertEquals(before + 1, ed.doc!!.elements.size)
         assertEquals("image", image.type)
@@ -657,10 +692,25 @@ class EditorStateTest {
 
         // A file that is not a PDF is reported, and nothing is added.
         app.message = null
-        onMain { ed.addPdfPage(java.util.Base64.getEncoder().encodeToString("nope".toByteArray()), 1).join() }
+        onMain { app.report { ed.openPdf { it.write("nope".toByteArray()) } } }
         assertNotNull(app.message)
         assertEquals(before + 1, ed.doc!!.elements.size)
+        assertNoImports()
+
+        // Nor does a copy that breaks off leave anything.
+        onMain {
+            app.report {
+                ed.openPdf {
+                    it.write(1)
+                    error("gone")
+                }
+            }
+        }
+        assertNoImports()
     }
+
+    /** The copies of picked files are only needed while the engine reads them (#277). */
+    private fun assertNoImports() = assertEquals(emptyList<String>(), app.importsDir.list().orEmpty().toList())
 
     // ---- helpers ----
 

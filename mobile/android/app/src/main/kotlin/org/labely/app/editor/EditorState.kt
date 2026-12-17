@@ -8,10 +8,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
+import java.io.OutputStream
 import java.util.Base64
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -466,7 +469,7 @@ class EditorState(val app: AppState, val docId: String) {
 
     /** The barcodes and 2D codes in a picture (`code.decode`). */
     suspend fun decode(bytes: ByteArray): List<FoundCode> =
-        engine.call("code.decode", "data_base64" to Base64.getEncoder().encodeToString(bytes)).optJSONArray("codes").objects()
+        app.withImport({ it.write(bytes) }) { engine.call("code.decode", "path" to it.path) }.optJSONArray("codes").objects()
             .map { FoundCode(it.optString("kind"), it.optString("symbology"), it.optString("text")) }
 
     /** An element that prints the code found in a picture again. */
@@ -522,19 +525,34 @@ class EditorState(val app: AppState, val docId: String) {
      * Add a picture ([bytes] of type [mime], [widthPx] × [heightPx]) in a frame of its aspect
      * ratio inside the label.
      */
-    fun addImage(bytes: ByteArray, mime: String, widthPx: Int, heightPx: Int): Job {
-        val l = doc?.label
-        val f = if (l != null) imageFrame(l.widthMm, l.heightMm, widthPx, heightPx) else Frame(0.0, 0.0, 20.0, 20.0)
-        return exec(
-            "element.add_image",
-            json("x_mm" to f.xMm, "y_mm" to f.yMm, "width_mm" to f.widthMm, "height_mm" to f.heightMm, "data_base64" to Base64.getEncoder().encodeToString(bytes), "mime" to mime),
-            select = true,
-        )
+    fun addImage(bytes: ByteArray, mime: String, widthPx: Int, heightPx: Int): Job = app.scope.launch {
+        app.report {
+            app.withImport({ it.write(bytes) }) { file ->
+                val l = doc?.label
+                val f = if (l != null) imageFrame(l.widthMm, l.heightMm, widthPx, heightPx) else Frame(0.0, 0.0, 20.0, 20.0)
+                exec(
+                    "element.add_image",
+                    json("x_mm" to f.xMm, "y_mm" to f.yMm, "width_mm" to f.widthMm, "height_mm" to f.heightMm, "path" to file.path, "mime" to mime),
+                    select = true,
+                ).join()
+            }
+        }
     }
 
-    /** Page [page] (1-based) of the PDF [data] (base64): its size and a preview (`pdf.page`). */
-    suspend fun pdfPage(data: String, page: Int): PdfPage {
-        val r = engine.call("pdf.page", "data_base64" to data, "page" to page, "max_px" to PDF_PREVIEW_PX)
+    /** Copy the PDF that [copy] writes into app storage and read its first page, for [PdfSheet]. */
+    suspend fun openPdf(copy: (OutputStream) -> Unit): PdfImport {
+        val file = app.importFile(copy)
+        try {
+            return PdfImport(file, pdfPage(file, 1))
+        } catch (e: Throwable) {
+            withContext(NonCancellable + Dispatchers.IO) { file.delete() }
+            throw e
+        }
+    }
+
+    /** Page [page] (1-based) of the PDF [file] in the app's storage: its size and a preview (`pdf.page`). */
+    suspend fun pdfPage(file: File, page: Int): PdfPage {
+        val r = engine.call("pdf.page", "path" to file.path, "page" to page, "max_px" to PDF_PREVIEW_PX)
         val image = withContext(Dispatchers.Default) {
             val png = Base64.getDecoder().decode(r.getString("png_base64"))
             BitmapFactory.decodeByteArray(png, 0, png.size).asImageBitmap()
@@ -543,13 +561,13 @@ class EditorState(val app: AppState, val docId: String) {
     }
 
     /**
-     * Place page [page] of the PDF [data] (base64), or the [crop] part of it, as an image. The
+     * Place page [page] of the PDF [file] in the app's storage, or the [crop] part of it, as an image. The
      * engine rasterises it for the label's printer and fits it into the label.
      */
-    fun addPdfPage(data: String, page: Int, crop: PageCrop = PageCrop.Whole): Job = exec(
+    fun addPdfPage(file: File, page: Int, crop: PageCrop = PageCrop.Whole): Job = exec(
         "element.add_pdf_page",
         json(
-            "data_base64" to data,
+            "path" to file.path,
             "page" to page,
             "crop" to if (crop.whole) null else json("left" to crop.left, "top" to crop.top, "right" to crop.right, "bottom" to crop.bottom),
         ),
@@ -636,20 +654,25 @@ class EditorState(val app: AppState, val docId: String) {
 
     /**
      * One record per picture (`data.attach_images`): the pictures go through the engine's data
-     * dir, and an image element bound to the column is placed when the label has none.
+     * dir, and an image element bound to the column is placed when the label has none. Each is
+     * loaded, written and let go before the next, so a long list is never in memory at once.
      */
-    fun attachImages(pictures: List<Pair<String, ByteArray>>) = app.scope.launch {
+    fun attachImages(pictures: List<suspend () -> PickedImage>) = app.scope.launch {
         if (pictures.isEmpty()) return@launch
         app.report {
-            val files = pictures.mapIndexed { i, (name, _) -> File(app.importsDir, "%03d-%s".format(i + 1, exportBaseName(name))) }
+            // A folder of its own: the file names are the ones the records show.
+            val folder = File(app.importsDir, UUID.randomUUID().toString())
             try {
-                withContext(Dispatchers.IO) {
-                    app.importsDir.mkdirs()
-                    files.forEachIndexed { i, f -> f.writeBytes(pictures[i].second) }
+                val files = pictures.mapIndexed { i, load ->
+                    val image = load()
+                    withContext(Dispatchers.IO) {
+                        folder.mkdirs()
+                        File(folder, "%03d-image-%d.%s".format(i + 1, i + 1, if (image.mime == "image/png") "png" else "jpg")).apply { writeBytes(image.bytes) }
+                    }
                 }
                 engine.call("data.attach_images", "doc_id" to docId, "paths" to JSONArray(files.map { it.path }))
             } finally {
-                withContext(Dispatchers.IO) { files.forEach { it.delete() } }
+                withContext(NonCancellable + Dispatchers.IO) { folder.deleteRecursively() }
             }
             forgetPicked()
             record = 1

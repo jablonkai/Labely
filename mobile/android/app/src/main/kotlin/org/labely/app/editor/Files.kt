@@ -65,34 +65,23 @@ class PickedImage(val bytes: ByteArray, val mime: String, val width: Int, val he
  * Decode a picked picture upright, scale it so the longer side is at most [MAX_IMAGE_PX], and
  * encode it as PNG when it has transparency, else as JPEG (a photo stays small in the document).
  */
-suspend fun loadImage(context: Context, uri: Uri): PickedImage = withContext(Dispatchers.IO) {
-    val resolver = context.contentResolver
-    val unreadable = context.getString(R.string.image_unreadable)
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error(unreadable)
-    var sample = 1
-    while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_IMAGE_PX) sample *= 2
-    val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-        ?: error(unreadable)
-    val degrees = runCatching { resolver.openInputStream(uri)?.use(::exifDegrees) }.getOrNull() ?: 0f
-    upright(decoded, degrees)
-}
+suspend fun loadImage(context: Context, uri: Uri): PickedImage = decodeImage(context) { context.contentResolver.openInputStream(uri) }
 
-/**
- * A picture that is already in memory (one another app shared, #225), decoded and encoded as
- * [loadImage] does.
- */
-suspend fun decodeImage(context: Context, bytes: ByteArray): PickedImage = withContext(Dispatchers.Default) {
+/** A picture another app shared (#225), copied to [file], decoded and encoded as [loadImage] does. */
+suspend fun loadImage(context: Context, file: File): PickedImage = decodeImage(context) { file.inputStream() }
+
+/** Decode the picture that [open] reads from its start, a few times over. */
+private suspend fun decodeImage(context: Context, open: () -> InputStream?): PickedImage = withContext(Dispatchers.IO) {
     val unreadable = context.getString(R.string.image_unreadable)
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error(unreadable)
     var sample = 1
     while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_IMAGE_PX) sample *= 2
-    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    val decoded = open()?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
         ?: error(unreadable)
-    upright(decoded, runCatching { exifDegrees(bytes.inputStream()) }.getOrDefault(0f))
+    val degrees = runCatching { open()?.use(::exifDegrees) }.getOrNull() ?: 0f
+    upright(decoded, degrees)
 }
 
 /** The rotation the EXIF orientation of the picture in [input] asks for. */
@@ -168,14 +157,6 @@ fun readShared(context: Context, uri: Uri, out: OutputStream) {
         false -> error(context.getString(R.string.file_too_large))
         true -> Unit
     }
-}
-
-/** All of the file at [uri], read as [readShared] does; an empty file is an error too. */
-suspend fun readShared(context: Context, uri: Uri): ByteArray = withContext(Dispatchers.IO) {
-    val out = ByteArrayOutputStream()
-    readShared(context, uri, out)
-    if (out.size() == 0) error(context.getString(R.string.file_empty))
-    out.toByteArray()
 }
 
 /** Hand exported [files] (inside the app's `exports/` folder) to the system share sheet. */
