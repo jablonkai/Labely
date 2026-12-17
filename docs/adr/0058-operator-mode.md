@@ -17,12 +17,12 @@ editor. Without accounts it guards nothing, and it would read as a security feat
 
 ## Decision
 - **How the file is opened, not the file.** Operator mode is state of the frontend: the
-  studio keeps the opened-for-printing document ids in `UiState.operator`
+  studio keeps a flag per open document in `DocView.operator`
   (`LabelyApp::open_for_printing`, `LabelyApp::operating`), Android and iOS a flag on the
   open document (`EditorState.operator` on Android, `EditorState.forPrinting` in LabelyKit).
   No format change, no new command and no FFI method (ADR-0042).
 - **The operator screen is the print form.** The studio's print dialog body is
-  `dialogs::print_body`, shared by the dialog and `dialogs::operator`. Android's `PrintSheet`
+  `print::print_body`, shared by the dialog and `print::operator`. Android's `PrintSheet`
   content is `PrintForm(ed, operator)`, shared with `OperatorScreen`; iOS's `PrintSheet` takes
   `forPrinting` and `OperatorScreen` hosts it. It shows the fields of the asked variables, the
   preview drawn with what is typed, record paging and the records and copies-column choices
@@ -62,7 +62,7 @@ editor. Without accounts it guards nothing, and it would read as a security feat
   `operator_screen_leaves_for_the_editor_after_asking`,
   `home_tab_menus_leave_the_hidden_document_alone`,
   `a_label_opened_for_printing_takes_no_files_or_pastes` and
-  `detected_paper_leaves_a_label_opened_for_printing_alone` (`crates/studio/tests/ui.rs`), Android
+  `detected_paper_leaves_a_label_opened_for_printing_alone` (`crates/studio/tests/ui/operator.rs`), Android
   `EditorStateTest.openForPrintingPrintsWithoutEditing`, LabelyKit
   `FeatureTests.openForPrintingPrintsWithoutEditing`. The studio's argument parsing has no
   test; the test opens with `StudioOptions.print_mode`, which `--print-mode` sets.

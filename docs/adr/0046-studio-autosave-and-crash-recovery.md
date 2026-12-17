@@ -68,7 +68,7 @@ new agent surface for something only the studio does to its own data directory).
   shown; the document counts as copied until its next change.
 - On a file system without file locks the copies are written but no studio offers them.
 - `*.unreadable` files and their directory stay until the user deletes them.
-- Tests: five egui_kittest cases in `crates/studio/tests/ui.rs` on temporary directories, with
+- Tests: five egui_kittest cases in `crates/studio/tests/ui/recovery.rs` on temporary directories, with
   the time passed in. Not run in the packaged app: a real crash, a second running studio, and
   Windows and Linux file locks (the tests ran on macOS).
 - Update (#178): the Dock's Quit, a logout and a shutdown on macOS skipped the questions as

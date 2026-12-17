@@ -742,7 +742,7 @@ pub fn invoke(app: &mut LabelyApp, id: &str) {
                 return;
             };
             if app.run_reporting(id, json!({ "paths": paths })).ok {
-                app.ui.record = 1;
+                app.doc_view_mut().record = 1;
                 app.ui.show_data = true;
             }
         }
@@ -752,7 +752,7 @@ pub fn invoke(app: &mut LabelyApp, id: &str) {
             app.ui.show_check = true;
         }
         "render.preview" => app.ui.show_preview = !app.ui.show_preview,
-        "print.submit" => crate::dialogs::open_print(app),
+        "print.submit" => crate::print::open_print(app),
         "job.history" => crate::jobs::open_history(app),
         "paper.list" => crate::paper::open_library(app, None),
         "paper.detect" => {
@@ -1044,7 +1044,7 @@ pub fn attach_data(
     if !env.ok {
         return;
     }
-    app.ui.record = 1;
+    app.doc_view_mut().record = 1;
     app.ui.show_data = true;
     let result = env.result.clone().unwrap_or_default();
     app.ui.workbook = match (id, app.session.active_doc_id()) {
@@ -1143,7 +1143,7 @@ pub fn save_as(app: &mut LabelyApp) {
 
 /// Open the export dialog with the format of `id` picked.
 fn export(app: &mut LabelyApp, id: &str) {
-    let form = crate::dialogs::ExportForm::new(app, id == "export.pdf");
+    let form = crate::export::ExportForm::new(app, id == "export.pdf");
     app.ui.dialog = Some(Dialog::Export(form));
 }
 

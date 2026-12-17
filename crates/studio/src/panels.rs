@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use crate::app::LabelyApp;
 use crate::devices::AfterConnect;
 use crate::prefs::Units;
-use crate::{menu, theme};
+use crate::{menu, theme, widgets};
 
 /// The schema of an element's properties: that of the parameters of the command that creates
 /// it. Generated once per kind, because the inspector reads it every frame.
@@ -168,7 +168,7 @@ fn prop_editor(
                 let mut n = value.as_f64().unwrap_or(0.0);
                 let nullable = nullable(schema);
                 let drag = match units {
-                    Some(u) => length_drag(&mut n, u),
+                    Some(u) => widgets::length_drag(&mut n, u),
                     None => egui::DragValue::new(&mut n).speed(0.1).max_decimals(2),
                 };
                 let drag = if nullable {
@@ -272,23 +272,6 @@ fn dash_editor(app: &LabelyApp, ui: &mut Ui, value: &Value, stroke_mm: f64) -> O
         .labelled_by(lbl);
     ui.end_row();
     (pick != cur).then(|| pick.dash(stroke_mm))
-}
-
-/// A drag field for a length kept in mm, shown and typed in `units`.
-pub fn length_drag(mm: &mut f64, units: Units) -> egui::DragValue<'_> {
-    egui::DragValue::new(mm)
-        .speed(0.1)
-        .custom_formatter(move |v, _| {
-            let s = format!("{:.*}", units.decimals(), units.from_mm(v));
-            let s = s.trim_end_matches('0').trim_end_matches('.');
-            if s.is_empty() || s == "-" {
-                "0".to_owned()
-            } else {
-                s.to_owned()
-            }
-        })
-        .custom_parser(move |t| units.parse(t))
-        .suffix(format!(" {}", units.symbol()))
 }
 
 /// The unit for a property key: lengths end in `_mm`.
@@ -647,7 +630,7 @@ fn table_editor(
     t: &labely_core::document::TableProps,
 ) {
     let (rows, cols) = (t.row_heights.len(), t.column_widths.len());
-    let (mut cr, mut cc) = app.ui.table_cell;
+    let (mut cr, mut cc) = app.doc_view().table_cell;
     cr = cr.min(rows - 1);
     cc = cc.min(cols - 1);
     let mut edits: Vec<Value> = Vec::new();
@@ -739,7 +722,7 @@ fn table_editor(
             });
             cell_style_editor(app, ui, t, (cr, cc), &mut edits);
         });
-    app.ui.table_cell = (cr, cc);
+    app.doc_view_mut().table_cell = (cr, cc);
     for op in edits {
         // Typing and dragging a size coalesce into one undo step per cell, row or column.
         let coalesce = match op["op"].as_str() {

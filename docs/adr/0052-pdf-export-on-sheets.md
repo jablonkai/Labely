@@ -60,7 +60,7 @@ printer, not to the label. Rejected: cut marks and a calibration offset for the 
 - **Frontends.** *CLI:* `labely export … --sheet a4|letter|custom` with `--page-width`,
   `--page-height`, `--rows`, `--columns` (`--cols`), `--margin-top`, `--margin-left`,
   `--gap-x`, `--gap-y` and `--start`, in mm; they need `--sheet` and a `.pdf` output.
-  *Studio:* the export dialog shows "Sheet of labels" for PDF (`dialogs::SheetForm`), and
+  *Studio:* the export dialog shows "Sheet of labels" for PDF (`export::SheetForm`), and
   below the fields what core makes of them for this label ("Per sheet: 3 × 7") or core's
   refusal. *Android and iOS:* the same switch and rows in `ExportSheet`
   (`SheetOptions.params` in `EditorLogic.kt` and in LabelyKit's `Export.swift`), sent through

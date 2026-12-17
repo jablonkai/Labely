@@ -11,163 +11,10 @@ use labely_i18n::Arg;
 use serde_json::{Map, Value, json};
 
 use crate::app::LabelyApp;
-use crate::prefs::Units;
-use crate::{icons, menu, panels, theme};
+use crate::{icons, menu, theme, widgets};
 
 /// Edits collected while drawing; applied after the frame's widgets.
 pub type Edits = Vec<(String, Value)>;
-
-/// Bordered numeric field with a short prefix and a unit; returns the drag response.
-pub fn field(
-    ui: &mut Ui,
-    prefix: &str,
-    value: &mut f64,
-    units: Option<Units>,
-    suffix: &str,
-    width: f32,
-) -> egui::Response {
-    let inner = egui::Frame::new()
-        .fill(theme::pal().surface)
-        .stroke(Stroke::new(1.0, theme::pal().border))
-        .corner_radius(CornerRadius::same(theme::RADIUS))
-        .inner_margin(Margin::symmetric(10, 3))
-        .show(ui, |ui| {
-            ui.set_width(width - 22.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let lbl = ui
-                    .label(RichText::new(prefix).size(11.5).color(theme::pal().muted))
-                    .id;
-                let v = ui.visuals_mut();
-                for w in [
-                    &mut v.widgets.inactive,
-                    &mut v.widgets.hovered,
-                    &mut v.widgets.active,
-                ] {
-                    w.weak_bg_fill = Color32::TRANSPARENT;
-                    w.bg_fill = Color32::TRANSPARENT;
-                    w.bg_stroke = Stroke::NONE;
-                }
-                let drag = match units {
-                    Some(u) => panels::length_drag(value, u),
-                    None => egui::DragValue::new(value)
-                        .speed(0.1)
-                        .max_decimals(1)
-                        .suffix(suffix.to_owned()),
-                };
-                ui.add_sized([ui.available_width(), 24.0], drag)
-                    .labelled_by(lbl)
-            })
-            .inner
-        });
-    inner.inner
-}
-
-/// iOS-style switch; returns its response (changed when flipped).
-pub fn switch(ui: &mut Ui, on: &mut bool) -> egui::Response {
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(34.0, 18.0), Sense::click());
-    if resp.clicked() {
-        *on = !*on;
-        resp.mark_changed();
-    }
-    let value = *on;
-    resp.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), value, "")
-    });
-    let t = ui.ctx().animate_bool_responsive(resp.id, value);
-    let bg = if value {
-        theme::pal().primary
-    } else {
-        theme::pal().border
-    };
-    ui.painter().rect_filled(rect, CornerRadius::same(9), bg);
-    let x = egui::lerp(rect.left() + 9.0..=rect.right() - 9.0, t);
-    ui.painter()
-        .circle_filled(egui::pos2(x, rect.center().y), 7.0, Color32::WHITE);
-    resp
-}
-
-/// A label on the left and a switch on the right; true when flipped.
-pub fn switch_row(ui: &mut Ui, label: &str, on: &mut bool) -> bool {
-    ui.horizontal(|ui| {
-        let lbl = ui.label(RichText::new(label).color(theme::pal().text2)).id;
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            switch(ui, on).labelled_by(lbl).changed()
-        })
-        .inner
-    })
-    .inner
-}
-
-/// Segmented control; returns the picked index when it changes.
-pub fn segmented(ui: &mut Ui, items: &[(String, Option<&str>)], selected: usize) -> Option<usize> {
-    let mut picked = None;
-    egui::Frame::new()
-        .fill(theme::pal().bg)
-        .corner_radius(CornerRadius::same(theme::RADIUS))
-        .inner_margin(Margin::same(3))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                let n = items.len().max(1) as f32;
-                let w = ((ui.available_width() - 2.0 * (n - 1.0)) / n).max(28.0);
-                for (i, (text, icon)) in items.iter().enumerate() {
-                    let active = i == selected;
-                    let (rect, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
-                    let label = text.clone();
-                    resp.widget_info(|| {
-                        egui::WidgetInfo::selected(egui::Role::Button, true, active, &label)
-                    });
-                    if active {
-                        ui.painter()
-                            .rect_filled(rect, CornerRadius::same(6), theme::pal().surface);
-                    } else if resp.hovered() {
-                        ui.painter().rect_filled(
-                            rect,
-                            CornerRadius::same(6),
-                            theme::pal().border_soft,
-                        );
-                    }
-                    let fg = if active {
-                        theme::pal().text
-                    } else {
-                        theme::pal().muted
-                    };
-                    match icon {
-                        Some(name) => {
-                            icons::paint(
-                                ui.painter(),
-                                egui::Rect::from_center_size(rect.center(), vec2(16.0, 16.0)),
-                                name,
-                                fg,
-                                1.6,
-                            );
-                            resp.clone().on_hover_text(text);
-                        }
-                        None => {
-                            theme::fit_text(
-                                ui.painter(),
-                                rect.center(),
-                                egui::Align2::CENTER_CENTER,
-                                text,
-                                if active {
-                                    theme::bold(12.5)
-                                } else {
-                                    theme::regular(12.5)
-                                },
-                                fg,
-                                rect.width() - 8.0,
-                            );
-                        }
-                    }
-                    if resp.clicked() && !active {
-                        picked = Some(i);
-                    }
-                }
-            });
-        });
-    picked
-}
 
 fn divider(ui: &mut Ui) {
     ui.add_space(8.0);
@@ -214,7 +61,7 @@ pub fn frame_section(app: &mut LabelyApp, ui: &mut Ui, whole: &Value, edits: &mu
                 let prefix = app
                     .i18n
                     .t(&format!("field-{}", key.trim_end_matches("_mm")));
-                if field(ui, &prefix, &mut v, Some(units), "", w).changed() {
+                if widgets::field(ui, &prefix, &mut v, Some(units), "", w).changed() {
                     edits.push((key.into(), json!(v)));
                 }
             }
@@ -223,7 +70,7 @@ pub fn frame_section(app: &mut LabelyApp, ui: &mut Ui, whole: &Value, edits: &mu
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let mut deg = num(whole, "rotation_deg");
-        if field(ui, &app.i18n.t("field-rotation"), &mut deg, None, "°", w)
+        if widgets::field(ui, &app.i18n.t("field-rotation"), &mut deg, None, "°", w)
             .on_hover_text(app.i18n.t("prop-rotation-deg"))
             .changed()
         {
@@ -282,7 +129,7 @@ pub fn text_section(app: &mut LabelyApp, ui: &mut Ui, whole: &Value, edits: &mut
         ui.spacing_mut().item_spacing.x = gap;
         let mut size = num(whole, "font_size_pt");
         let w = (full - gap) / 2.0;
-        if field(ui, &app.i18n.t("field-size"), &mut size, None, " pt", w).changed() {
+        if widgets::field(ui, &app.i18n.t("field-size"), &mut size, None, " pt", w).changed() {
             edits.push(("font_size_pt".into(), json!(size.max(1.0))));
         }
     });
@@ -340,7 +187,7 @@ pub fn text_section(app: &mut LabelyApp, ui: &mut Ui, whole: &Value, edits: &mut
             .map(|(a, i)| (app.i18n.t(&format!("halign-{a}")), Some(i)))
             .collect();
         let sel = order.iter().position(|a| *a == align).unwrap_or(0);
-        if let Some(i) = segmented(ui, &items, sel) {
+        if let Some(i) = widgets::segmented(ui, &items, sel) {
             edits.push(("align".into(), json!(order[i])));
         }
     });
@@ -491,7 +338,7 @@ pub fn barcode_section(app: &mut LabelyApp, ui: &mut Ui, whole: &Value, edits: &
         .unwrap_or("below")
         .to_owned();
     let mut readable = hr != "none";
-    if switch_row(ui, &app.i18n.t("prop-readable"), &mut readable) {
+    if widgets::switch_row(ui, &app.i18n.t("prop-readable"), &mut readable) {
         edits.push((
             "human_readable".into(),
             json!(if readable { "below" } else { "none" }),
@@ -505,7 +352,7 @@ pub fn barcode_section(app: &mut LabelyApp, ui: &mut Ui, whole: &Value, edits: &
                 (app.i18n.t("place-below"), None),
                 (app.i18n.t("place-above"), None),
             ];
-            if let Some(i) = segmented(ui, &items, usize::from(hr == "above")) {
+            if let Some(i) = widgets::segmented(ui, &items, usize::from(hr == "above")) {
                 let v = if i == 1 { "above" } else { "below" };
                 edits.push(("human_readable".into(), json!(v)));
             }
@@ -836,7 +683,7 @@ pub fn qr_section(
                         .map(|k| (i18n.t(k), None))
                         .collect();
                 let at = all.iter().position(|s| *s == f.security).unwrap_or(0);
-                if let Some(i) = segmented(ui, &items, at) {
+                if let Some(i) = widgets::segmented(ui, &items, at) {
                     f.security = all[i];
                     changed = true;
                 }
@@ -844,7 +691,7 @@ pub fn qr_section(
             if f.security != Security::Nopass {
                 changed |= text(ui, "password", "qr-password", &mut f.password, false);
             }
-            if switch_row(ui, &i18n.t("qr-hidden"), &mut f.hidden) {
+            if widgets::switch_row(ui, &i18n.t("qr-hidden"), &mut f.hidden) {
                 changed = true;
             }
         }
@@ -1004,21 +851,22 @@ pub fn arrange_section(app: &mut LabelyApp, ui: &mut Ui, e: &Element, edits: &mu
             (app.i18n.t("ink-red"), None),
         ];
         let at = usize::from(e.color == InkColor::Red);
-        if let Some(i) = segmented(ui, &items, at) {
+        if let Some(i) = widgets::segmented(ui, &items, at) {
             edits.push(("color".into(), json!(if i == 1 { "red" } else { "black" })));
         }
     }
     ui.add_space(4.0);
     for key in ["locked", "hidden"] {
         let mut on = if key == "locked" { e.locked } else { e.hidden };
-        if switch_row(ui, &app.i18n.t(&format!("prop-{key}")), &mut on) {
+        if widgets::switch_row(ui, &app.i18n.t(&format!("prop-{key}")), &mut on) {
             edits.push((key.into(), json!(on)));
         }
     }
     // Only where a `{{binding}}` can stand: text, codes, images and tables.
     if !labely_core::binding::bindable_strings(e).is_empty() {
         let mut on = e.hide_when_empty;
-        let row = ui.scope(|ui| switch_row(ui, &app.i18n.t("prop-hide-when-empty"), &mut on));
+        let row =
+            ui.scope(|ui| widgets::switch_row(ui, &app.i18n.t("prop-hide-when-empty"), &mut on));
         row.response
             .on_hover_text(app.i18n.t("prop-hide-when-empty-hint"));
         if row.inner {
@@ -1060,7 +908,7 @@ pub fn label_tab(app: &mut LabelyApp, ui: &mut Ui, doc: &Document) {
             let prefix = app
                 .i18n
                 .t(&format!("field-{}", key.trim_end_matches("_mm")));
-            if field(ui, &prefix, &mut v, Some(units), "", w).changed() {
+            if widgets::field(ui, &prefix, &mut v, Some(units), "", w).changed() {
                 edits.push((key.into(), json!(v)));
             }
         }
@@ -1073,12 +921,12 @@ pub fn label_tab(app: &mut LabelyApp, ui: &mut Ui, doc: &Document) {
                 (app.i18n.t("orientation-landscape"), None),
                 (app.i18n.t("orientation-portrait"), None),
             ];
-            if segmented(ui, &items, usize::from(!landscape)).is_some() {
+            if widgets::segmented(ui, &items, usize::from(!landscape)).is_some() {
                 menu::invoke(app, "doc.rotate_label");
             }
         });
         let mut r = doc.label.corner_radius_mm;
-        if field(ui, &app.i18n.t("field-radius"), &mut r, Some(units), "", w)
+        if widgets::field(ui, &app.i18n.t("field-radius"), &mut r, Some(units), "", w)
             .on_hover_text(app.i18n.t("prop-corner-radius-mm"))
             .changed()
         {
@@ -1107,7 +955,7 @@ pub fn label_tab(app: &mut LabelyApp, ui: &mut Ui, doc: &Document) {
     if doc.label.media == labely_core::document::MediaType::Continuous {
         let fit = doc.label.fit_length;
         let mut on = fit.is_some();
-        let row = ui.scope(|ui| switch_row(ui, &app.i18n.t("prop-fit-length"), &mut on));
+        let row = ui.scope(|ui| widgets::switch_row(ui, &app.i18n.t("prop-fit-length"), &mut on));
         row.response
             .on_hover_text(app.i18n.t("prop-fit-length-hint"));
         if row.inner {
@@ -1126,7 +974,7 @@ pub fn label_tab(app: &mut LabelyApp, ui: &mut Ui, doc: &Document) {
                             .label(RichText::new(app.i18n.t(key)).color(theme::pal().text2))
                             .id;
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            field(ui, "", &mut v, Some(units), "", 96.0)
+                            widgets::field(ui, "", &mut v, Some(units), "", 96.0)
                                 .labelled_by(lbl)
                                 .changed()
                         })
@@ -1144,7 +992,7 @@ pub fn label_tab(app: &mut LabelyApp, ui: &mut Ui, doc: &Document) {
     if doc.label.active_fit().is_none() {
         let tail = doc.label.tail;
         let mut on = tail.is_some();
-        let row = ui.scope(|ui| switch_row(ui, &app.i18n.t("prop-tail"), &mut on));
+        let row = ui.scope(|ui| widgets::switch_row(ui, &app.i18n.t("prop-tail"), &mut on));
         row.response.on_hover_text(app.i18n.t("prop-tail-hint"));
         if row.inner {
             let len = if on { default_tail_mm(&doc.label) } else { 0.0 };
@@ -1193,7 +1041,7 @@ pub fn label_tab(app: &mut LabelyApp, ui: &mut Ui, doc: &Document) {
                         )
                         .id;
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        field(ui, "", &mut v, Some(units), "", 96.0)
+                        widgets::field(ui, "", &mut v, Some(units), "", 96.0)
                             .labelled_by(lbl)
                             .changed()
                     })
@@ -1266,9 +1114,9 @@ pub fn label_tab(app: &mut LabelyApp, ui: &mut Ui, doc: &Document) {
             .label(RichText::new(app.i18n.t("action-show-grid")).color(theme::pal().text2))
             .id;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            switch(ui, &mut app.ui.show_grid).labelled_by(lbl);
+            widgets::switch(ui, &mut app.ui.show_grid).labelled_by(lbl);
             let mut g = app.ui.grid_mm;
-            if field(ui, &app.i18n.t("field-grid"), &mut g, Some(units), "", 84.0)
+            if widgets::field(ui, &app.i18n.t("field-grid"), &mut g, Some(units), "", 84.0)
                 .on_hover_text(app.i18n.t("prop-grid-mm"))
                 .changed()
             {
@@ -1276,7 +1124,7 @@ pub fn label_tab(app: &mut LabelyApp, ui: &mut Ui, doc: &Document) {
             }
         });
     });
-    switch_row(ui, &app.i18n.t("action-snap"), &mut app.ui.snap);
+    widgets::switch_row(ui, &app.i18n.t("action-snap"), &mut app.ui.snap);
     divider(ui);
 
     apply_label(app, edits);

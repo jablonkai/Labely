@@ -169,16 +169,16 @@ pub fn record_values(doc: &Document, record: usize) -> std::collections::BTreeMa
 /// [`record_values`] for the print raster: while the print dialog or the operator screen is
 /// shown, with what its form holds for the variables asked at print time (issue #212).
 fn raster_values(app: &LabelyApp, doc: &Document) -> std::collections::BTreeMap<String, String> {
-    let variables = if crate::dialogs::print_form_shown(app) {
-        app.ui.print.job_variables(doc)
+    let variables = if crate::print::print_form_shown(app) {
+        app.doc_view().print.job_variables(doc)
     } else {
         Default::default()
     };
     if variables.is_empty() {
-        return record_values(doc, app.ui.record);
+        return record_values(doc, app.doc_view().record);
     }
     let rows = doc.data.as_ref().map_or(0, |d| d.rows.len());
-    let record = app.ui.record.clamp(1, rows.max(1));
+    let record = app.doc_view().record.clamp(1, rows.max(1));
     let row = (rows > 0).then(|| record - 1);
     labely_core::commands::binding_values_with(doc, row, (record - 1) as u64, &variables)
 }
@@ -195,7 +195,7 @@ pub(crate) fn sync_raster(app: &mut LabelyApp, ctx: &egui::Context) {
 
 /// Whether a view that shows the 1-bit raster is open.
 pub(crate) fn raster_shown(app: &LabelyApp) -> bool {
-    app.ui.show_preview || crate::dialogs::print_form_shown(app)
+    app.ui.show_preview || crate::print::print_form_shown(app)
 }
 
 /// Keep the cached raster in step with the document.
@@ -283,7 +283,7 @@ const SMOOTH_MAX_SIDE: f64 = 4096.0;
 /// It renders at twice the screen resolution and averages 2×2 blocks, so the hard-edged
 /// shapes come out smooth; `None` when the renderer has no gray stage.
 fn ensure_smooth(app: &mut LabelyApp, ctx: &egui::Context, doc: &Arc<Document>, px_per_mm: f32) {
-    let values = record_values(doc, app.ui.record);
+    let values = record_values(doc, app.doc_view().record);
     let longest = doc.label.width_mm.max(doc.label.height_mm).max(1.0);
     // Quantise so small zoom steps reuse the texture (linear filtering covers the rest).
     let want = f64::from(px_per_mm) * 25.4 * 2.0;

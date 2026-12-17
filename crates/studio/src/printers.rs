@@ -584,7 +584,7 @@ fn details(app: &mut LabelyApp, ui: &mut Ui, d: &DeviceInfo) {
         &app.i18n.t("printers-agents"),
         &app.i18n.t("printers-agents-hint"),
         &mut |ui| {
-            crate::inspector::switch(ui, &mut allow)
+            crate::widgets::switch(ui, &mut allow)
                 .on_hover_text(app.i18n.t("action-allow-agent-print"));
         },
     );
@@ -595,7 +595,7 @@ fn details(app: &mut LabelyApp, ui: &mut Ui, d: &DeviceInfo) {
         &app.i18n.t("action-auto-apply-paper"),
         &app.i18n.t("action-auto-apply-paper-hint"),
         &mut |ui| {
-            crate::inspector::switch(ui, &mut auto)
+            crate::widgets::switch(ui, &mut auto)
                 .on_hover_text(app.i18n.t("action-auto-apply-paper"));
         },
     );
