@@ -75,6 +75,7 @@ fn resolve_data_dir(
 /// Create a directory in `parent` that only this user can open. When that fails, the
 /// returned path does not exist and its name is not guessable, so nobody can prepare it.
 fn private_dir(parent: &Path) -> PathBuf {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {
