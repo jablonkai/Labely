@@ -47,7 +47,7 @@ struct PdfSheet: View {
     private func show(_ page: Int) {
         guard (1...shown.pages).contains(page), page != shown.page else { return }
         Task {
-            if let next = await ed.pdfPage(shown.data, page: page) {
+            if let next = await ed.pdfPage(shown.file, page: page) {
                 shown = next
                 crop = .whole
             }

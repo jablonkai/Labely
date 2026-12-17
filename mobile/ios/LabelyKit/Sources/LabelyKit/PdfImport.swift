@@ -39,13 +39,22 @@ public struct PageCrop: Equatable, Sendable {
     }
 }
 
+/// The app's copy of a picked PDF, for the engine to read; removed with the last page of it.
+public final class PdfFile: Sendable {
+    let url: URL
+
+    init(_ url: URL) { self.url = url }
+
+    deinit { PickedFile.discard(url) }
+}
+
 /// One page of a picked PDF (`pdf.page`): the file's page count, the page's size and its
-/// preview. `data` is the file as base64, as the engine takes it.
+/// preview.
 public struct PdfPage: Identifiable {
     /// Longest side of the preview, pixels.
     public static let previewPixels = 1024
 
-    public let data: String
+    public let file: PdfFile
     public let pages: Int
     public let page: Int
     public let widthMm: Double
@@ -59,28 +68,24 @@ extension EditorState {
     /// Read the picked PDF at `url` and return its first page; a failure (not a PDF, a
     /// password, too large) is reported and gives `nil`.
     public func openPdf(_ url: URL) async -> PdfPage? {
-        var bytes: Data?
-        await app.report {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            bytes = try Data(contentsOf: url)
-        }
-        guard let bytes else { return nil }
-        return await pdfPage(bytes.base64EncodedString(), page: 1)
+        var file: PdfFile?
+        await app.report { file = PdfFile(try await PickedFile.stage(url, in: engine.dataDir)) }
+        guard let file else { return nil }
+        return await pdfPage(file, page: 1)
     }
 
-    /// Page `page` (1-based) of the PDF `data` (base64); `nil` after a reported failure.
-    public func pdfPage(_ data: String, page: Int) async -> PdfPage? {
+    /// Page `page` (1-based) of `file`; `nil` after a reported failure.
+    public func pdfPage(_ file: PdfFile, page: Int) async -> PdfPage? {
         var out: PdfPage?
         await app.report {
             let r = try await engine.call("pdf.page", [
-                "data_base64": JSON(data), "page": JSON(page), "max_px": JSON(PdfPage.previewPixels),
+                "path": JSON(file.url.path), "page": JSON(page), "max_px": JSON(PdfPage.previewPixels),
             ])
             guard let png = r["png_base64"]?.string.flatMap({ Data(base64Encoded: $0) }) else {
                 throw CommandFailure(code: "internal", message: "pdf.page returned no preview", hint: nil)
             }
             out = PdfPage(
-                data: data,
+                file: file,
                 pages: r["pages"]?.int ?? 1,
                 page: r["page"]?.int ?? page,
                 widthMm: r["page_width_mm"]?.double ?? 0,
@@ -95,7 +100,13 @@ extension EditorState {
     /// engine rasterises it for the label's printer and fits it into the label.
     @discardableResult
     public func addPdfPage(_ page: PdfPage, crop: PageCrop = .whole) -> Task<Void, Never> {
-        let params: JSON = ["data_base64": JSON(page.data), "page": JSON(page.page)]
-        return exec("element.add_pdf_page", crop.isWhole ? params : params.with("crop", crop.json), select: true)
+        let params: JSON = ["path": JSON(page.file.url.path), "page": JSON(page.page)]
+        let added = exec("element.add_pdf_page", crop.isWhole ? params : params.with("crop", crop.json), select: true)
+        // The sheet closes at once: keep the file until the engine has read it.
+        let file = page.file
+        return Task {
+            await added.value
+            withExtendedLifetime(file) {}
+        }
     }
 }

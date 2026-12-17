@@ -354,12 +354,12 @@ extension AppState {
     public func addFont(_ url: URL) async -> [String] {
         var added: [String] = []
         await report {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let staged = try await PickedFile.stage(url, in: engine.dataDir)
+            defer { PickedFile.discard(staged) }
             try FileManager.default.createDirectory(at: fontsDir, withIntermediateDirectories: true)
             let copy = fontsDir.appendingPathComponent(url.lastPathComponent)
             try? FileManager.default.removeItem(at: copy)
-            try FileManager.default.copyItem(at: url, to: copy)
+            try FileManager.default.moveItem(at: staged, to: copy)
             do {
                 let r = try await engine.call("font.add", ["path": JSON(copy.path)])
                 added = (r["added"]?.array ?? []).compactMap(\.string)

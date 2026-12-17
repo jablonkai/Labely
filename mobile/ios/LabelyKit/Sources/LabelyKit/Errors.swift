@@ -32,6 +32,8 @@ public struct ErrorText: Sendable, Equatable {
     public static let unknown = "error_unknown"
     public static let bluetoothOff = "error_bluetooth_off"
     public static let bluetoothDenied = "ble_denied"
+    /// A picked file over the app's limit.
+    public static let fileTooLarge = "file_too_large"
     /// The format that joins a title and its detail.
     public static let detailFormat = "error_detail"
 
@@ -60,6 +62,8 @@ public struct ErrorText: Sendable, Equatable {
     public init(_ error: any Error, bluetooth: BluetoothProblem? = nil) {
         if let e = error as? CommandFailure {
             self.init(code: e.code, message: e.message, hint: e.hint, bluetooth: bluetooth)
+        } else if error is FileTooLarge {
+            self.init(title: Self.fileTooLarge)
         } else {
             self.init(title: Self.unknown, detail: error.localizedDescription)
         }
