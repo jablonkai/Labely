@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::command::{CommandError, CommandKind, Ctx};
+use crate::commands::element::validate_element;
 use crate::document::{Document, ElementId};
 use crate::envelope::Envelope;
 use crate::policy::Policy;
@@ -437,6 +438,15 @@ impl Session {
                 if entry.meta.kind == CommandKind::Edit {
                     self.sync_mirrors(&before);
                 }
+                // Undo and redo are not checked: they only bring back an earlier state.
+                if entry.meta.kind == CommandKind::Edit
+                    && entry.meta.undoable
+                    && let Err(e) = self.check_elements(&before)
+                {
+                    self.state = before;
+                    self.journal.truncate(journal_len);
+                    return Envelope::failure(e);
+                }
                 let (changed, created) = diff_state(&before, &self.state);
                 if entry.meta.kind == CommandKind::Edit && entry.meta.undoable {
                     self.record_history(&before, id, coalesce);
@@ -471,6 +481,46 @@ impl Session {
                 }
             }
         }
+    }
+
+    /// Refuse an edit that leaves an element the file loader would refuse, such as a mirror
+    /// copy or a turned element past the coordinate range: the saved file would not open.
+    /// An element that was already invalid is let through, so it can be repaired in steps.
+    fn check_elements(&self, before: &State) -> Result<(), CommandError> {
+        for (doc_id, open) in &self.state.docs {
+            let prev = before.docs.get(doc_id).map(|p| &p.doc);
+            if prev.is_some_and(|p| Arc::ptr_eq(p, &open.doc)) {
+                continue;
+            }
+            for e in open.doc.elements() {
+                let Err(err) = validate_element(e) else {
+                    continue;
+                };
+                let was_invalid = prev
+                    .and_then(|p| p.element(e.id))
+                    .is_some_and(|old| validate_element(old).is_err());
+                if was_invalid {
+                    continue;
+                }
+                let (what, hint) = match e.mirror {
+                    Some(m) => (
+                        format!("element {}, the mirror copy of element {},", e.id.0, m.of.0),
+                        "a mirror copy follows its source and the label size; unlink it with \
+                         element.set_props {props: {mirror: null}} or delete it",
+                    ),
+                    None => (
+                        format!("element {}", e.id.0),
+                        "move the element closer to the label first",
+                    ),
+                };
+                return Err(CommandError::bad_params(format!(
+                    "{what} would become invalid: {}",
+                    err.message
+                ))
+                .with_hint(hint));
+            }
+        }
+        Ok(())
     }
 
     /// Push one undo step per document that `before` had and that changed.
