@@ -18,6 +18,8 @@ already has every command they need.
   - a spreadsheet is copied to `imports/`, attached by path and the copy removed;
   - a picture is scaled to at most 1024 px and sent as `data_base64` (update #277: Android
     writes it to `imports/` too, passes the `path` and removes it);
+  - pictures attached as data are scaled the same way and written to `imports/` one at a time,
+    at most 100 (Android since #277, iOS since #344);
   - an export is written to `exports/` (emptied first) and then handed to the share sheet or
     the system save picker.
 - **Data merge.** A Data tab in the editor toolbar shows the source, the record stepper and the

@@ -43,6 +43,8 @@ public enum Notice: Sendable, Equatable {
     case failure(ErrorText)
     case printerLost
     case calibrated
+    /// More than `ImageImport.maxDataImages` pictures were picked (#344).
+    case picturesLeftOut
     /// A share link opened as a new label (ADR-0057).
     case linkOpened
 }
