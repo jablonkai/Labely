@@ -399,12 +399,12 @@ extension EditorState {
             loadedPaper = nil
             return
         }
-        guard let r = try? await engine.call("paper.detect", ["address": JSON(p.address), "doc_id": JSON(docId)]) else {
-            loadedPaper = nil
-            return
-        }
-        let d = PaperDetect.from(r)
-        loadedPaper = d
+        let asked = app.connection
+        let r = try? await engine.call("paper.detect", ["address": JSON(p.address), "doc_id": JSON(docId)])
+        // The connection ended meanwhile: do not fit the label to a roll that is gone (#343).
+        guard app.connection == asked else { return }
+        loadedPaper = r.map(PaperDetect.from)
+        guard let d = loadedPaper else { return }
         if app.prefs.autoApplyPaper, d.matchesLabel == false, let paper = d.paper, let barcode = d.barcode, autoApplied != barcode {
             autoApplied = barcode
             await applyPaper(paper.id).value
@@ -416,7 +416,9 @@ extension EditorState {
     public func applyPaper(_ id: String) -> Task<Void, Never> {
         Task {
             await exec("paper.apply", ["id": JSON(id)]).value
-            if app.printer != nil, let r = try? await engine.call("paper.detect", ["address": JSON(app.printer?.address), "doc_id": JSON(docId)]) {
+            guard let p = app.printer else { return }
+            let asked = app.connection
+            if let r = try? await engine.call("paper.detect", ["address": JSON(p.address), "doc_id": JSON(docId)]), app.connection == asked {
                 loadedPaper = PaperDetect.from(r)
             }
         }
