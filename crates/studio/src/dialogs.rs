@@ -37,6 +37,8 @@ impl Default for NewDocForm {
 /// Print dialog state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrintForm {
+    /// Document the [`DocPrint`] fields are for; `None` until the form is first used.
+    pub doc_id: Option<String>,
     pub address: String,
     pub copies: u16,
     /// 0 = model default.
@@ -69,6 +71,7 @@ pub struct PrintForm {
 impl Default for PrintForm {
     fn default() -> Self {
         Self {
+            doc_id: None,
             // Empty until a printer is picked: a job must never go to a printer the user did
             // not choose. `fake:<dir>` is only ever typed in or set by tests.
             address: String::new(),
@@ -100,6 +103,40 @@ impl PrintForm {
             })
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect()
+    }
+}
+
+/// The fields of [`PrintForm`] that mean something for one document only.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DocPrint {
+    pub records: String,
+    pub copies_column: String,
+    pub variables: BTreeMap<String, String>,
+}
+
+/// Make the print form the active document's: what it holds for another one (typed values,
+/// records, copies column) is kept until that one is in front again. Call it before the form
+/// is shown or filled in.
+pub fn bind_print_form(app: &mut LabelyApp) {
+    let Some(active) = app.session.active_doc_id() else {
+        return;
+    };
+    let form = &mut app.ui.print;
+    if form.doc_id.as_deref() == Some(active) {
+        return;
+    }
+    if let Some(old) = form.doc_id.replace(active.to_owned()) {
+        let new = app.ui.print_kept.remove(active).unwrap_or_default();
+        let kept = DocPrint {
+            records: std::mem::replace(&mut form.records, new.records),
+            copies_column: std::mem::replace(&mut form.copies_column, new.copies_column),
+            variables: std::mem::replace(&mut form.variables, new.variables),
+        };
+        app.ui.print_kept.insert(old, kept);
+        let session = &app.session;
+        app.ui
+            .print_kept
+            .retain(|id, _| session.doc(Some(id)).is_some());
     }
 }
 
@@ -942,6 +979,7 @@ pub fn open_print(app: &mut LabelyApp) {
 /// Get the print form ready for a new print, in the dialog or on the operator screen: a
 /// connected printer (see [`open_print`]) and the document's own values.
 pub fn prepare_print(app: &mut LabelyApp) {
+    bind_print_form(app);
     let connected = app.session.services().devices.connected();
     let is_connected = |a: &str| connected.iter().any(|d| d.address == a);
     if !is_connected(&app.ui.print.address) {
@@ -1105,6 +1143,7 @@ fn confirm_edit(app: &mut LabelyApp, ui: &mut Ui) -> bool {
 /// dialog, Cancel was clicked. `operator` is the operator screen: no Cancel, and a note when
 /// there is nothing to fill in.
 fn print_body(app: &mut LabelyApp, ui: &mut Ui, operator: bool) -> bool {
+    bind_print_form(app);
     let connected = app.session.services().devices.connected();
     let mut form = app.ui.print.clone();
     load_offsets(app, &mut form);
@@ -1463,9 +1502,7 @@ fn print_body(app: &mut LabelyApp, ui: &mut Ui, operator: bool) -> bool {
                     .and_then(|d| total_labels(d, &form).ok())
                     .unwrap_or(0);
                 let issues = app
-                    .ui
-                    .check
-                    .as_ref()
+                    .check_result()
                     .and_then(|c| c["issues"].as_array().map(Vec::len));
                 let (fill, icon, color, text) = match issues {
                     Some(0) => (
@@ -1626,11 +1663,11 @@ fn submit(
     };
     if !connected.iter().any(|d| d.address == form.address) {
         let then = crate::devices::AfterConnect {
-            print: Some(crate::devices::PendingPrint {
+            print: Some(Box::new(crate::devices::PendingPrint {
                 doc_id,
                 doc,
                 form: form.clone(),
-            }),
+            })),
             ..Default::default()
         };
         crate::menu::connect(app, &form.address, then);
