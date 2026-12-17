@@ -938,7 +938,7 @@ fn barcode_layer(
     let span = n + 2 * pad;
     let module = w / span.max(1);
     let bearer = (pad > 0).then_some(ITF14_BEARER * module);
-    if module == 0 || bar_h <= 2 * bearer.unwrap_or(0) {
+    if module == 0 {
         too_small(ctx, el, span, w);
         return Ok(None);
     }
@@ -946,6 +946,23 @@ fn barcode_layer(
         element_id: el.id,
         dots: f64::from(module),
     });
+    let frame_h = 2 * bearer.unwrap_or(0);
+    if bar_h <= frame_h {
+        let taken = match (th, bearer) {
+            (0, _) => "bearer bars",
+            (_, None) => "text",
+            _ => "text and bearer bars",
+        };
+        ctx.issues.push(RenderIssue::EncodeFailed {
+            element_id: el.id,
+            message: format!(
+                "box too low: with its {taken} the barcode needs more than {} dots of height, \
+                 the box has {h}",
+                th.saturating_add(frame_h)
+            ),
+        });
+        return Ok(None);
+    }
     let mut pm = white(w, h)?;
     let frame_x = (w - span * module) / 2;
     let x0 = frame_x + pad * module;

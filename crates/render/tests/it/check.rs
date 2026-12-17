@@ -62,6 +62,94 @@ fn quiet_zone_needs_space_beside_a_barcode() {
     );
 }
 
+/// On a fitted label the space below a code ends at the fitted length, not at `height_mm`.
+#[test]
+fn quiet_zone_follows_the_fitted_length() {
+    let qr = |w: f64, h: f64| {
+        (
+            "element.add_code2d",
+            json!({"x_mm": 12, "y_mm": 12, "width_mm": w, "height_mm": h, "data": "LABELY"}),
+        )
+    };
+    let turned = |deg: i32| {
+        (
+            "element.add_barcode",
+            json!({"x_mm": 5, "y_mm": 25, "width_mm": 40, "height_mm": 10, "data": "LABELY-1234",
+                "rotation_deg": deg}),
+        )
+    };
+    // (code, design height, blank feed after the last dot, warns)
+    let cases = [
+        // The code reaches past the design height, and the label grows with it.
+        (qr(20.0, 20.0), 20, 5.0, false),
+        (qr(20.0, 20.0), 20, 0.5, true),
+        (turned(90), 30, 5.0, false),
+        (turned(90), 30, 0.5, true),
+        (turned(270), 30, 5.0, false),
+        // The design is longer than the label that comes out.
+        (qr(20.0, 20.0), 100, 0.5, true),
+        (qr(20.0, 20.0), 100, 5.0, false),
+        (turned(90), 100, 0.5, true),
+        // The label ends inside the blank part of the box.
+        (qr(20.0, 40.0), 100, 5.0, false),
+        (qr(20.0, 40.0), 100, 0.5, true),
+        // The sides of an upright barcode do not depend on the length.
+        (turned(0), 30, 0.5, false),
+    ];
+    for ((cmd, params), height_mm, margin_mm, warns) in cases {
+        let mut s = session();
+        let env = s.execute(
+            "doc.set_label",
+            json!({"height_mm": height_mm, "media": "continuous", "fit_length": true,
+                "fit_margin_mm": margin_mm}),
+        );
+        assert!(env.ok, "{:?}", env.error);
+        let case = format!("{params} on {height_mm} mm, margin {margin_mm} mm");
+        let id = add(&mut s, cmd, params);
+        let r = rules(&mut s);
+        assert_eq!(
+            r.contains(&("quiet_zone".to_owned(), Some(id))),
+            warns,
+            "{case}: {r:?}"
+        );
+    }
+}
+
+/// A box wide enough for the bars but too low for them is not reported as too narrow.
+#[test]
+fn a_low_barcode_box_is_reported_as_a_height_problem() {
+    for (symbology, data, text, height_mm, taken) in [
+        ("code128", "12", "below", 3, "its text the"),
+        ("itf14", "1234567890123", "none", 1, "its bearer bars the"),
+        (
+            "itf14",
+            "1234567890123",
+            "above",
+            5,
+            "its text and bearer bars the",
+        ),
+    ] {
+        let mut s = session();
+        let id = add(
+            &mut s,
+            "element.add_barcode",
+            json!({"x_mm": 2, "y_mm": 5, "width_mm": 46, "height_mm": height_mm, "data": data,
+                "symbology": symbology, "human_readable": text, "text_size_pt": 10}),
+        );
+        let env = s.execute("doc.check", json!({"dpi": 300}));
+        let result = env.result.unwrap();
+        let issues = result["issues"].as_array().unwrap();
+        assert_eq!(issues.len(), 1, "{symbology}: {issues:?}");
+        assert_eq!(issues[0]["rule"], "encode_failed");
+        assert_eq!(issues[0]["element_id"], id);
+        let detail = issues[0]["detail"].as_str().unwrap();
+        assert!(
+            detail.starts_with("box too low") && detail.contains(taken),
+            "{detail}"
+        );
+    }
+}
+
 #[test]
 fn blank_image_is_low_contrast() {
     let mut s = session();

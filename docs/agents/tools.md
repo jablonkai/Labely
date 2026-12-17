@@ -404,9 +404,9 @@ out of an A4 page. Look at the page first, then import the part:
 | `render_failed` | error | The page could not be rendered. |
 | `text_overflow` | error | The text does not fit its box. |
 | `text_shrunk` | info, or warning below 5 pt | The text was auto-shrunk. |
-| `encode_failed` | error | The data is invalid for the symbology. The issue's `detail` field has the encoder's reason on its own. |
+| `encode_failed` | error | The data is invalid for the symbology, or the box is too narrow or too low for the code. The issue's `detail` field has the encoder's reason on its own. |
 | `module_too_narrow` | warning | The narrowest bar or module is under 2 dots. |
-| `quiet_zone` | warning | There is not enough blank space around the code: 10 modules for 1D, 4 for QR. |
+| `quiet_zone` | warning | There is not enough blank space around the code: 10 modules for 1D, 4 for QR. With `fit_length`, the label's end is its fitted length. |
 | `code_unreadable` | warning | The code does not decode back from the rendered raster. |
 | `bad_asset` | error | The image is missing or undecodable, the icon is unknown, the table is inconsistent, or the element's box is too large to draw. |
 | `font_fallback` | info | The requested font is unavailable. |
