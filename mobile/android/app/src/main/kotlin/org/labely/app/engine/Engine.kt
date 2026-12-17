@@ -3,6 +3,7 @@ package org.labely.app.engine
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import java.io.File
 import java.util.Base64
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -103,6 +104,17 @@ class Engine(dataDir: String, ble: NativeBle?) : AutoCloseable {
     /** Run [id] and return its `result`, or throw [CommandFailure]. */
     suspend fun call(id: String, params: JSONObject = JSONObject()): JSONObject =
         withContext(dispatcherFor(id)) { unwrap(raw.execute(id, params.toString())) }
+
+    /** Run [block], such as file access, on the engine's thread, in order with the commands. */
+    suspend fun <T> onWorker(block: () -> T): T = withContext(dispatcher) { block() }
+
+    /**
+     * Add the font files in [dir]; one that is not a font is skipped. They are added in one go,
+     * so a document command called later is drawn with them.
+     */
+    suspend fun addFonts(dir: File) = onWorker {
+        for (f in dir.listFiles().orEmpty()) runCatching { raw.execute("font.add", json("path" to f.path).toString()) }
+    }
 
     private fun dispatcherFor(id: String) = when (id) {
         in SLOW_DEVICE -> deviceDispatcher

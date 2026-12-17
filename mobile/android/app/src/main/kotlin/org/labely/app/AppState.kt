@@ -103,10 +103,17 @@ const val SIM_ADDRESS = "sim:niimbot.b21_pro"
 class AppState(private val context: Context, val engine: Engine, val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("labely", Context.MODE_PRIVATE)
     /** Where labels are saved; AppFunctions address labels by their file name here. */
-    val labelsDir = File(context.filesDir, "labels").apply {
-        mkdirs()
-        // Picked files a killed app left half-opened (#112); nothing reads them this early.
-        listFiles { f -> f.name.endsWith(PART_SUFFIX) }?.forEach { it.delete() }
+    val labelsDir = File(context.filesDir, "labels")
+
+    /**
+     * Makes [labelsDir] and removes the picked files a killed app left half-opened (#112). It is
+     * the engine thread's first work, so every save finds the folder; [openPicked] waits for it.
+     */
+    internal val prepared = scope.launch {
+        engine.onWorker {
+            labelsDir.mkdirs()
+            labelsDir.listFiles { f -> f.name.endsWith(PART_SUFFIX) }?.forEach { it.delete() }
+        }
     }
 
     /** Inside the engine's data dir, the only place it reads and writes: picked spreadsheets and exports. */
@@ -354,6 +361,10 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         scope.launch { activity.map { it != null }.distinctUntilChanged().collect { if (it) PrintService.start(context) } }
         scope.launch { loadFonts() }
         scope.launch {
+            val gone = missing(recents)
+            relist(mergeLabels(recents, emptyList()) { it !in gone })
+        }
+        scope.launch {
             loadTemplates()
             refreshHistory()
             syncLabels()
@@ -365,9 +376,7 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         val p = printer ?: return
         if (e.optString("address") != p.address) return
         if (!e.optBoolean("connected")) {
-            printer = null
-            printerStatus = null
-            detected = null
+            if (dropPrinter()) scope.launch { loadTemplates() }
             if (e.optBoolean("lost")) message = context.getString(R.string.printer_lost)
         } else if (e.has("status")) {
             printerStatus = DeviceStatus.from(e)
@@ -376,10 +385,15 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
 
     // ---- templates ----
 
+    /** Counts [loadTemplates] calls, so the list of an older one never replaces a newer one's. */
+    private var templatesLoad = 0
+
     suspend fun loadTemplates() {
+        val load = ++templatesLoad
         report {
             // With the loaded roll, the templates that fit it come first (`fits`).
             val r = engine.call("template.list", "paper" to detected?.paper?.id)
+            if (load != templatesLoad) return@report
             templates = Template.list(r)
             folders = r.optJSONArray("folders").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) } }
             for (t in templates) if (t.ref !in thumbs) thumbnail(t.ref) { engine.call("template.new", "ref" to t.ref) }
@@ -504,7 +518,7 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     /** Load the user's font files again (the engine keeps them for one session) and list the families. */
     suspend fun loadFonts() {
         report {
-            for (f in fontsDir.listFiles().orEmpty()) runCatching { engine.call("font.add", "path" to f.path) }
+            engine.addFonts(fontsDir)
             fonts = engine.call("font.list").optJSONArray("fonts").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) } }
         }
     }
@@ -691,6 +705,7 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
      * as the engine holds the document in memory once it is open.
      */
     internal fun openPicked(copy: (File) -> Unit) = openWith {
+        prepared.join()
         val part = File(labelsDir, "${UUID.randomUUID()}$PART_SUFFIX")
         try {
             withContext(Dispatchers.IO) { copy(part) }
@@ -763,14 +778,23 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         val found = files.filter { it !in listed && it !in unreadable }.mapNotNull { path ->
             labelInfo(path).also { if (it == null) unreadable += path }
         }
-        // A label saved meanwhile is in `recents` but not in `files`: ask the disk about those.
-        val onDisk = files.toHashSet()
-        val merged = mergeLabels(recents, found) { it in onDisk || File(it).exists() }
-        if (merged != recents) {
-            for (r in recents) if (merged.none { it.path == r.path }) dropThumb(r.path)
-            recents = merged
-            saveRecents()
-        }
+        // Ask the disk again, as labels were saved and deleted meanwhile. One saved during this
+        // look is not in `gone`, so it stays.
+        val gone = missing(recents + found)
+        relist(mergeLabels(recents, found.filter { it.path !in gone }) { it !in gone })
+    }
+
+    /** The paths of [labels] that have no file any more. */
+    private suspend fun missing(labels: List<Recent>): Set<String> =
+        withContext(Dispatchers.IO) { labels.map { it.path }.filterNotTo(HashSet()) { File(it).exists() } }
+
+    /** Make [list] the Home list, and store it when it changed. */
+    private fun relist(list: List<Recent>) {
+        if (list == recents) return
+        val kept = list.mapTo(HashSet()) { it.path }
+        for (r in recents) if (r.path !in kept) dropThumb(r.path)
+        recents = list
+        saveRecents()
     }
 
     /** The name and size stored in the label file at [path], or null when it does not open. */
@@ -791,11 +815,11 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
         }
     }
 
+    /** The stored list, there from the first frame; [start] then drops entries without a file. */
     private fun loadRecents(): List<Recent> =
         runCatching {
             JSONArray(prefs.getString("recents", "[]")).objects()
                 .map { Recent(it.getString("path"), it.optString("name"), it.optDouble("w"), it.optDouble("h")) }
-                .filter { File(it.path).exists() }
         }.getOrDefault(emptyList())
 
     // ---- history ----
@@ -912,14 +936,15 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     }
 
     /**
-     * The connection ended: drop the printer and the roll read from it, so the templates and
-     * the new-label flow stop offering that roll (#182). True when the templates were listed
-     * for the roll and need re-reading.
+     * The connection ended: drop the printer, its settings and the roll read from it, so the
+     * templates and the new-label flow stop offering that roll (#182). True when the templates
+     * were listed for the roll and need re-reading.
      */
     private fun dropPrinter(): Boolean {
         val hadRoll = detected?.paper != null
         printer = null
         printerStatus = null
+        printerSettings = null
         detected = null
         return hadRoll
     }
@@ -927,9 +952,10 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     suspend fun refreshStatus() {
         val p = printer ?: return
         try {
-            printerStatus = DeviceStatus.from(engine.call("device.status", "address" to p.address))
+            val status = DeviceStatus.from(engine.call("device.status", "address" to p.address))
+            if (printer === p) printerStatus = status
         } catch (e: CommandFailure) {
-            if ((e.code == "device_unavailable" || e.code == "not_found") && dropPrinter()) loadTemplates()
+            if (printer === p && (e.code == "device_unavailable" || e.code == "not_found") && dropPrinter()) loadTemplates()
         }
     }
 
@@ -940,13 +966,20 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     suspend fun detectPaper(docId: String? = null): Detected? {
         val p = printer ?: return null
         return try {
-            Detected.from(engine.call("paper.detect", "address" to p.address, "doc_id" to docId)).also {
+            val read = Detected.from(engine.call("paper.detect", "address" to p.address, "doc_id" to docId))
+            // The connection ended meanwhile: its roll is no longer the loaded one.
+            if (printer !== p) return null
+            read.also {
                 val rollChanged = it.paper?.id != detected?.paper?.id
                 detected = it
                 if (rollChanged) loadTemplates()
             }
         } catch (e: CommandFailure) {
-            detected = null
+            if (printer === p) {
+                val hadRoll = detected?.paper != null
+                detected = null
+                if (hadRoll) loadTemplates()
+            }
             null
         }
     }
@@ -955,7 +988,10 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     suspend fun loadSettings() {
         printerSettings = null
         val p = printer ?: return
-        report { printerSettings = PrinterSettings.from(engine.call("device.settings", "address" to p.address)) }
+        report {
+            val s = PrinterSettings.from(engine.call("device.settings", "address" to p.address))
+            if (printer === p) printerSettings = s
+        }
     }
 
     /** Change settings, e.g. `"auto_off_level" to 2`; the printer's answer becomes [printerSettings]. */
@@ -963,7 +999,8 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
 
     suspend fun setSettingsNow(vararg change: Pair<String, Any?>) {
         val p = printer ?: return
-        printerSettings = PrinterSettings.from(engine.call("device.set_settings", json("address" to p.address, *change)))
+        val s = PrinterSettings.from(engine.call("device.set_settings", json("address" to p.address, *change)))
+        if (printer === p) printerSettings = s
     }
 
     fun calibrate() = scope.launch {
