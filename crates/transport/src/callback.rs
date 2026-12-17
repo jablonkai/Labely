@@ -176,9 +176,12 @@ impl Transport for CallbackTransport {
             return Err(TransportError::Disconnected);
         }
         for chunk in bytes.chunks(self.mtu()) {
-            self.link
-                .write(chunk.to_vec())
-                .map_err(TransportError::Other)?;
+            let written = self.link.write(chunk.to_vec());
+            // The link may drop during the write, whether or not the native side fails it.
+            if !self.is_open() {
+                return Err(TransportError::Disconnected);
+            }
+            written.map_err(TransportError::Other)?;
         }
         Ok(())
     }
@@ -217,10 +220,15 @@ mod tests {
         closed: AtomicBool,
         closes: std::sync::atomic::AtomicUsize,
         fail: AtomicBool,
+        /// Reported as dropped during the next write.
+        drop_in_write: Mutex<Option<NotifySink>>,
     }
 
     impl NativeLink for FakeLink {
         fn write(&self, bytes: Vec<u8>) -> Result<(), String> {
+            if let Some(sink) = self.drop_in_write.lock().unwrap().take() {
+                sink.disconnected();
+            }
             if self.fail.load(Ordering::Relaxed) {
                 return Err("gatt busy".into());
             }
@@ -273,6 +281,22 @@ mod tests {
         let (mut t, _sink, link) = setup();
         link.fail.store(true, Ordering::Relaxed);
         assert!(matches!(t.send(&[1]), Err(TransportError::Other(m)) if m == "gatt busy"));
+    }
+
+    /// Issue #270: a link that drops in the middle of a send is reported as such.
+    #[test]
+    fn a_drop_during_a_send_is_disconnected() {
+        for fail in [false, true] {
+            let (mut t, sink, link) = setup();
+            link.fail.store(fail, Ordering::Relaxed);
+            *link.drop_in_write.lock().unwrap() = Some(sink);
+            assert!(matches!(
+                t.send(&[1, 2, 3, 4, 5]),
+                Err(TransportError::Disconnected)
+            ));
+            // The second chunk is not written to the dead link.
+            assert_eq!(link.writes.lock().unwrap().len(), usize::from(!fail));
+        }
     }
 
     #[test]
