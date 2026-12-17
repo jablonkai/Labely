@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -46,7 +49,7 @@ fun OperatorScreen(ed: EditorState, onClose: () -> Unit) {
     BackHandler(onBack = close)
     // The answers are this screen's: the editor starts from the document's own values.
     DisposableEffect(Unit) { onDispose { ed.clearAnswers() } }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(Ic.ChevLeft, stringResource(R.string.back), close, Palette.text)
             Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {

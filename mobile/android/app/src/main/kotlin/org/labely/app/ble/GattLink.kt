@@ -2,6 +2,7 @@ package org.labely.app.ble
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import org.labely.ffi.BleException
@@ -93,6 +94,8 @@ internal class GattLink private constructor(
 ) : NativeBleLink, GattEvents {
     private enum class Op { CONNECT, DISCOVER, MTU, DESCRIPTOR, WRITE }
 
+    private enum class State { OPENING, OPEN, CLOSED }
+
     private class Pending(val op: Op) {
         val done = CountDownLatch(1)
 
@@ -108,16 +111,19 @@ internal class GattLink private constructor(
 
     @Volatile private var payload = DEFAULT_PAYLOAD
 
-    @Volatile private var opened = false
+    /**
+     * Callbacks, the writer and `disconnect` run on threads of their own. Whoever takes the
+     * link from OPEN to CLOSED reports it lost (or not), so that happens exactly once.
+     */
+    private val state = AtomicReference(State.OPENING)
 
-    @Volatile private var closed = false
+    private val closed get() = state.get() == State.CLOSED
 
     override fun onConnected(status: Int) = complete(Op.CONNECT, status)
 
     override fun onDisconnected() {
-        pending?.let { it.status = STATUS_DISCONNECTED; it.done.countDown() }
-        val notify = opened && !closed
-        closed = true
+        val notify = state.getAndSet(State.CLOSED) == State.OPEN
+        failPending()
         runCatching { guard { port.close() } }
         if (notify) sink.disconnected()
     }
@@ -138,6 +144,11 @@ internal class GattLink private constructor(
         if (!closed) sink.push(value)
     }
 
+    /** End the operation in flight; call it after the link is marked closed, see [op]. */
+    private fun failPending() {
+        pending?.let { it.status = STATUS_DISCONNECTED; it.done.countDown() }
+    }
+
     private fun complete(op: Op, status: Int) {
         val p = pending ?: return
         if (p.op != op) return
@@ -147,10 +158,11 @@ internal class GattLink private constructor(
 
     /** Start one GATT operation and wait for its callback; returns the GATT status. */
     private fun op(op: Op, timeoutMs: Long, start: () -> Boolean): Int = queue.withLock {
-        if (closed && op != Op.CONNECT) throw BleException.NotFound("printer disconnected")
         val p = Pending(op)
         pending = p
         try {
+            // After `pending` is set: a link closing meanwhile either shows here or ends `p`.
+            if (closed && op != Op.CONNECT) throw BleException.NotFound("printer disconnected")
             if (!guard(start)) throw BleException.Failed("${op.name.lowercase()} could not start")
             if (!p.done.await(timeoutMs, TimeUnit.MILLISECONDS)) {
                 // Still under the queue lock, so a write waiting for it finds the link closed.
@@ -169,8 +181,7 @@ internal class GattLink private constructor(
      * reconnects and the callback still owed meets a closed link.
      */
     private fun lost() {
-        val notify = opened && !closed
-        closed = true
+        val notify = state.getAndSet(State.CLOSED) == State.OPEN
         runCatching {
             guard {
                 port.disconnect()
@@ -193,7 +204,8 @@ internal class GattLink private constructor(
         // A larger MTU is an optimisation: on failure the default 20-byte payload stays.
         runCatching { op(Op.MTU, timing.opMs) { port.requestMtu(REQUESTED_MTU) } }
         enableNotifications()
-        opened = true
+        // Dropped after the last step: nobody was told, so the open fails.
+        if (!state.compareAndSet(State.OPENING, State.OPEN)) throw BleException.NotFound("printer disconnected")
     }
 
     private fun enableNotifications() {
@@ -211,6 +223,7 @@ internal class GattLink private constructor(
     /** Start a write-without-response, retrying while the controller's buffer is full. */
     private fun startWrite(bytes: ByteArray): Boolean {
         repeat(timing.busyRetries) {
+            if (closed) throw BleException.NotFound("printer disconnected")
             val started = port.write(bytes)
             if (started != null) return started
             Thread.sleep(timing.busyWaitMs)
@@ -223,7 +236,7 @@ internal class GattLink private constructor(
     override fun name(): String = runCatching { guard { port.name() } }.getOrNull() ?: port.address
 
     override fun disconnect() {
-        closed = true
+        state.set(State.CLOSED)
         if (!connecting) return
         runCatching {
             guard {
@@ -231,7 +244,7 @@ internal class GattLink private constructor(
                 port.close()
             }
         }
-        pending?.let { it.status = STATUS_DISCONNECTED; it.done.countDown() }
+        failPending()
     }
 
     private fun check(status: Int, what: String) {

@@ -131,6 +131,30 @@ struct AssistantTests {
         #expect(try await assistant.printLabel(label.labelId).state == "done")
     }
 
+    /// A job the user was told did not finish must not print later (#275).
+    @Test func printLabelCancelsOnlyItsOwnJobWhenItTimesOut() async throws {
+        let label = try await assistant.createLabelFromText("Hi")
+        app.allowAgentPrint = true
+        _ = try await app.connectNow(AppState.simAddress)
+        try await app.engine.call("job.pause")
+        let docId = try #require(try await app.engine.call("doc.new", ["width_mm": 50, "height_mm": 30])["doc_id"]?.string)
+        let other = try #require(try await app.engine.call("print.submit", [
+            "doc_id": JSON(docId), "address": JSON(AppState.simAddress), "wait": false,
+        ])["job_id"]?.idString)
+
+        assistant.printTimeout = .milliseconds(200)
+        var timedOut: String?
+        do {
+            _ = try await assistant.printLabel(label.labelId)
+        } catch AssistantError.printTimeout(let jobId) {
+            timedOut = jobId
+        }
+        let mine = try #require(timedOut)
+        #expect(mine != other)
+        #expect(try await app.engine.call("job.get", ["id": JSON(mine)])["state"]?.string == "cancelled")
+        #expect(try await app.engine.call("job.get", ["id": JSON(other)])["state"]?.string == "queued")
+    }
+
     @Test func printLabelRejectsUnknownLabelsAndBadCopies() async throws {
         app.allowAgentPrint = true
         for id in ["../secret.labely", "", ".hidden", "missing.labely"] {
