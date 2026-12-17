@@ -41,6 +41,18 @@ fn bt(e: btleplug::Error) -> TransportError {
     }
 }
 
+/// Run one btleplug call, which may never finish by itself, for at most `limit`.
+async fn within<T>(
+    limit: Duration,
+    what: &str,
+    call: impl Future<Output = Result<T, btleplug::Error>>,
+) -> Result<T, TransportError> {
+    match tokio::time::timeout(limit, call).await {
+        Ok(result) => result.map_err(bt),
+        Err(_) => Err(TransportError::Bluetooth(format!("{what} timed out"))),
+    }
+}
+
 /// The private runtime. Unlike a bare [`Runtime`], it can be dropped in async context.
 struct BleRuntime {
     handle: Handle,
@@ -121,10 +133,8 @@ pub fn scan(timeout: Duration, name_prefixes: &[&str]) -> Result<Vec<Discovered>
     let rt = BleRuntime::new()?;
     rt.block_on(async {
         let (_manager, adapter) = first_adapter().await?;
-        adapter
-            .start_scan(ScanFilter::default())
-            .await
-            .map_err(bt)?;
+        let start = adapter.start_scan(ScanFilter::default());
+        within(MIN_PHASE.max(timeout), "starting the scan", start).await?;
         tokio::time::sleep(timeout).await;
         let peripherals = adapter.peripherals().await.map_err(bt);
         // Best effort: a failing stop must not hide the results.
@@ -165,8 +175,8 @@ pub fn open(address: &str, timeout: Duration) -> Result<BleTransport, TransportE
     let connected = Arc::new(AtomicBool::new(false));
     let (tx, rx) = channel();
 
-    let (manager, adapter, peripheral, characteristic, name, att_mtu, tasks) =
-        rt.block_on(async {
+    let (manager, adapter, peripheral, characteristic, notify_chars, name, att_mtu, tasks) = rt
+        .block_on(async {
             let (manager, adapter) = first_adapter().await?;
             let peripheral = find(&adapter, address, deadline).await?;
             let (name, _, _) = describe(&peripheral).await?;
@@ -207,8 +217,14 @@ pub fn open(address: &str, timeout: Duration) -> Result<BleTransport, TransportE
                     .collect();
 
                 // Open both streams before subscribing so no early notification is lost.
-                let mut notifications = peripheral.notifications().await.map_err(bt)?;
-                let mut events = adapter.events().await.map_err(bt)?;
+                let mut notifications = within(
+                    remaining(),
+                    "opening the notifications",
+                    peripheral.notifications(),
+                )
+                .await?;
+                let mut events =
+                    within(remaining(), "opening the events", adapter.events()).await?;
                 let uuids: Vec<_> = listen.iter().map(|c| c.uuid).collect();
                 let forward = tokio::spawn(async move {
                     while let Some(n) = notifications.next().await {
@@ -228,18 +244,19 @@ pub fn open(address: &str, timeout: Duration) -> Result<BleTransport, TransportE
                     }
                 });
                 for c in &listen {
-                    peripheral.subscribe(c).await.map_err(bt)?;
+                    within(remaining(), "subscribing", peripheral.subscribe(c)).await?;
                 }
-                Ok::<_, TransportError>((characteristic, vec![forward, watch]))
+                Ok::<_, TransportError>((characteristic, listen, vec![forward, watch]))
             };
             match setup.await {
-                Ok((characteristic, tasks)) => {
+                Ok((characteristic, notify_chars, tasks)) => {
                     let att_mtu = peripheral.mtu();
                     Ok((
                         manager,
                         adapter,
                         peripheral,
                         characteristic,
+                        notify_chars,
                         name,
                         att_mtu,
                         tasks,
@@ -265,6 +282,7 @@ pub fn open(address: &str, timeout: Duration) -> Result<BleTransport, TransportE
         closed: false,
         tasks,
         characteristic,
+        notify_chars,
         peripheral,
         _adapter: adapter,
         _manager: manager,
@@ -288,10 +306,11 @@ async fn find(
     if let Some(p) = lookup().await? {
         return Ok(p);
     }
-    adapter
-        .start_scan(ScanFilter::default())
-        .await
-        .map_err(bt)?;
+    let limit = deadline
+        .saturating_duration_since(Instant::now())
+        .max(MIN_PHASE);
+    let start = adapter.start_scan(ScanFilter::default());
+    within(limit, "starting the scan", start).await?;
     let found = loop {
         match lookup().await {
             Ok(Some(p)) => break Ok(p),
@@ -314,7 +333,10 @@ pub struct BleTransport {
     connected: Arc<AtomicBool>,
     closed: bool,
     tasks: Vec<JoinHandle<()>>,
+    /// Written to.
     characteristic: Characteristic,
+    /// Subscribed to; on some printers none of them is the one written to.
+    notify_chars: Vec<Characteristic>,
     peripheral: Peripheral,
     _adapter: Adapter,
     _manager: Manager,
@@ -404,15 +426,18 @@ impl Transport for BleTransport {
         }
         self.closed = true;
         let was_connected = self.connected.swap(false, Ordering::AcqRel);
-        let (p, c) = (&self.peripheral, &self.characteristic);
+        let (p, notify_chars) = (&self.peripheral, &self.notify_chars);
         self.rt.finish(async {
-            let _ = tokio::time::timeout(CLOSE_TIMEOUT, async {
-                if was_connected {
-                    let _ = p.unsubscribe(c).await;
-                }
-                let _ = p.disconnect().await;
-            })
-            .await;
+            if was_connected {
+                let _ = tokio::time::timeout(CLOSE_TIMEOUT, async {
+                    for c in notify_chars {
+                        let _ = p.unsubscribe(c).await;
+                    }
+                })
+                .await;
+            }
+            // Its own time: an unsubscribe that hangs must not leave the printer connected.
+            let _ = tokio::time::timeout(CLOSE_TIMEOUT, p.disconnect()).await;
         });
         for t in self.tasks.drain(..) {
             t.abort();
@@ -443,6 +468,23 @@ mod tests {
         });
         drop(rt);
         done
+    }
+
+    #[test]
+    fn a_bluetooth_call_that_hangs_times_out() {
+        let rt = BleRuntime::new().unwrap();
+        let limit = Duration::from_millis(10);
+        let hung = rt.block_on(within(
+            limit,
+            "subscribing",
+            std::future::pending::<Result<(), btleplug::Error>>(),
+        ));
+        assert!(matches!(hung, Err(TransportError::Bluetooth(m)) if m == "subscribing timed out"));
+        let dropped = async { Err::<(), _>(btleplug::Error::NotConnected) };
+        assert!(matches!(
+            rt.block_on(within(CLOSE_TIMEOUT, "subscribing", dropped)),
+            Err(TransportError::Disconnected)
+        ));
     }
 
     #[test]

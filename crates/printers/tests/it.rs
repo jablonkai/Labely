@@ -362,6 +362,15 @@ fn a_link_that_drops_during_a_job_is_reported_as_disconnected() {
     assert_eq!(drv.status().unwrap_err(), DeviceError::Disconnected);
 }
 
+/// Issue #270: the RFID part of a status is optional, a dropped link is not.
+#[test]
+fn a_link_that_drops_during_a_status_is_reported_as_disconnected() {
+    let (sim, mut drv) = connect_sim(SimConfig::b21_pro());
+    // The heartbeat is answered; the RFID request finds the link down.
+    sim.set_drop_after(Some(1));
+    assert_eq!(drv.status().unwrap_err(), DeviceError::Disconnected);
+}
+
 #[test]
 fn a_link_that_drops_during_the_handshake_fails_the_connect() {
     let mut cfg = SimConfig::b21_pro();

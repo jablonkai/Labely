@@ -123,6 +123,8 @@ impl NativeBle for ShellBle {
         self.gate.pass();
         match id.as_str() {
             "AA:BB" => {}
+            // The link drops before the shell has handed it over.
+            "DROPPED" => sink.disconnected(),
             "OFF" => {
                 return Err(BleError::PoweredOff {
                     detail: "Bluetooth is off".into(),
@@ -656,6 +658,25 @@ fn a_late_lost_event_leaves_the_new_connection_alone() {
         "the new link was closed"
     );
     e.set_events(None);
+}
+
+/// Issue #270: a link that dropped before the shell returned it is not a connection, also
+/// with a driver that sends nothing on connect.
+#[test]
+fn a_link_that_dropped_before_it_was_returned_fails_the_connect() {
+    let dir = tempfile::tempdir().unwrap();
+    let ble = Arc::new(ShellBle::default());
+    let e = engine(Some(ble.clone()), dir.path());
+
+    let params = json!({"address": "ble:DROPPED?model=phomemo.m02"}).to_string();
+    let fail: Value = serde_json::from_str(&e.execute("device.connect".into(), params)).unwrap();
+    assert_eq!(fail["ok"], false, "{fail}");
+    let devices = run(&e, "device.list", json!({}));
+    assert_eq!(devices["devices"], json!([]), "{devices}");
+    assert!(
+        !ble.links.lock().unwrap()[0].load(Ordering::Acquire),
+        "the link was not closed"
+    );
 }
 
 /// Issue #256: cleanup callbacks of a connect that failed are not a lost link.

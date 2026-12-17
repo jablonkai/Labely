@@ -62,7 +62,12 @@ fn deliver(ev: Event, listener: &Listener, hub: &Weak<dyn DeviceHub>) {
             Ok(s) => (Some(s), None),
             Err(_) => return,
         },
-        Event::Device(v) => (None, Some(v.to_string())),
+        Event::Device(v) => {
+            if hub.upgrade().is_some_and(|hub| is_stale(&v, &*hub)) {
+                return;
+            }
+            (None, Some(v.to_string()))
+        }
         Event::Lost { address, conn_id } => {
             // Forget the dead connection, so the next device.connect opens a new link.
             // A print running on it cannot hold this up. When the printer has reconnected
@@ -94,6 +99,15 @@ fn deliver(ev: Event, listener: &Listener, hub: &Weak<dyn DeviceHub>) {
     }));
 }
 
+/// Whether the hub no longer agrees with a device event. Commands on several threads send
+/// their events after they ran, so a connect and a disconnect may be queued in the wrong
+/// order. The hub changes before the event is sent, so the event of the latest change always
+/// agrees, or a later one is still to come.
+fn is_stale(ev: &Value, hub: &dyn DeviceHub) -> bool {
+    let connected = hub.connected().iter().any(|d| ev["address"] == d.address);
+    ev["connected"] != connected
+}
+
 /// The device event a successful command result implies, if any.
 pub(crate) fn from_command(id: &str, result: &Value) -> Option<Value> {
     let address = result.get("address")?.clone();
@@ -111,3 +125,54 @@ pub(crate) fn from_command(id: &str, result: &Value) -> Option<Value> {
 
 /// A sender the print queue's observer and the BLE sinks can share.
 pub(crate) type EventTx = Sender<Event>;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Seen(Mutex<Vec<bool>>);
+
+    impl DeviceEvents for Seen {
+        fn job_changed(&self, _: String) {}
+        fn device_changed(&self, event_json: String) {
+            let v: Value = serde_json::from_str(&event_json).unwrap();
+            self.0
+                .lock()
+                .unwrap()
+                .push(v["connected"].as_bool().unwrap());
+        }
+    }
+
+    /// Issue #270: the events of concurrent commands may be queued in the wrong order; the
+    /// last one delivered still says what the hub says.
+    #[test]
+    fn events_in_the_wrong_order_do_not_leave_a_stale_state() {
+        let hub = labely_printers::default_services().devices;
+        let seen = Arc::new(Seen::default());
+        let listener: Listener = Arc::new(Mutex::new(Some(seen.clone())));
+        let address = "sim:niimbot.b21_pro";
+        let event = |id: &str| {
+            let result = json!({"address": address, "status": {}});
+            Event::Device(from_command(id, &result).unwrap())
+        };
+        let deliver_all = |ids: &[&str]| {
+            for id in ids {
+                deliver(event(id), &listener, &Arc::downgrade(&hub));
+            }
+            std::mem::take(&mut *seen.0.lock().unwrap())
+        };
+
+        // Connected, then disconnected.
+        let late = ["device.disconnect", "device.connect", "device.status"];
+        assert_eq!(deliver_all(&late), [false]);
+
+        // Disconnected, then connected again.
+        hub.connect(address).unwrap();
+        let late = ["device.connect", "device.disconnect"];
+        assert_eq!(deliver_all(&late), [true]);
+        assert_eq!(deliver_all(&["device.status"]), [true]);
+        hub.disconnect(address).unwrap();
+    }
+}
