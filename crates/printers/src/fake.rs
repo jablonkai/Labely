@@ -1,5 +1,8 @@
-//! FakePrinter: "prints" each page to a PNG plus a `job.json` describing the job.
+//! FakePrinter: "prints" each page to a PNG plus a `job.json` describing the job. It only ever
+//! creates files and job folders, so a link somebody put in their place is not followed.
 
+use std::fs::{File, FileType};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -74,9 +77,35 @@ fn io(e: impl std::fmt::Display) -> DeviceError {
     DeviceError::Other(format!("fake printer: {e}"))
 }
 
-/// Encode a 1-bit bitmap as a grayscale-1 PNG (black = 0).
-pub fn write_png(path: &Path, bitmap: &Bitmap1) -> Result<(), DeviceError> {
-    let file = std::fs::File::create(path).map_err(io)?;
+/// Create `<dir>/<name(n)>` with `create`, where `n` counts up from `count` + 1 past what
+/// earlier runs left there (entries of the kind `ours`). Anything else in its place, such as a
+/// link, is an error. `create` must fail with `AlreadyExists` on an existing path.
+fn create_next<T>(
+    dir: &Path,
+    count: &mut u32,
+    name: impl Fn(u32) -> String,
+    ours: fn(&FileType) -> bool,
+    create: impl Fn(&Path) -> std::io::Result<T>,
+) -> Result<(PathBuf, T), DeviceError> {
+    loop {
+        *count += 1;
+        let path = dir.join(name(*count));
+        match create(&path) {
+            Ok(made) => return Ok((path, made)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let meta = std::fs::symlink_metadata(&path).map_err(io)?;
+                if !ours(&meta.file_type()) {
+                    return Err(io(format!("{} is in the way", path.display())));
+                }
+            }
+            Err(e) => return Err(io(e)),
+        }
+    }
+}
+
+/// Encode a 1-bit bitmap as a grayscale-1 PNG (black = 0) in a new file.
+fn write_png(path: &Path, bitmap: &Bitmap1) -> Result<(), DeviceError> {
+    let file = File::create_new(path).map_err(io)?;
     let mut enc = png::Encoder::new(
         std::io::BufWriter::new(file),
         bitmap.width(),
@@ -119,9 +148,14 @@ impl Driver for FakePrinter {
         control: &JobControl,
     ) -> Result<PrintReport, DeviceError> {
         let started = Instant::now();
-        self.jobs += 1;
-        let job_dir = self.dir.join(format!("job-{:04}", self.jobs));
-        std::fs::create_dir_all(&job_dir).map_err(io)?;
+        std::fs::create_dir_all(&self.dir).map_err(io)?;
+        let (job_dir, ()) = create_next(
+            &self.dir,
+            &mut self.jobs,
+            |n| format!("job-{n:04}"),
+            FileType::is_dir,
+            |path| std::fs::create_dir(path),
+        )?;
         let copies = u32::from(job.copies.max(1));
         let count = job.pages.count();
         let total = count as u32 * copies;
@@ -154,7 +188,9 @@ impl Driver for FakePrinter {
             pages,
         };
         let json = serde_json::to_vec_pretty(&record).map_err(io)?;
-        std::fs::write(job_dir.join("job.json"), json).map_err(io)?;
+        File::create_new(job_dir.join("job.json"))
+            .and_then(|mut f| f.write_all(&json))
+            .map_err(io)?;
         if control.is_cancelled() {
             return Err(DeviceError::Cancelled);
         }
@@ -166,12 +202,15 @@ impl Driver for FakePrinter {
 
     /// Writes `<dir>/calibrate-NNNN.json` so tests can see the request.
     fn calibrate(&mut self, media: MediaType) -> Result<(), DeviceError> {
-        self.calibrations += 1;
-        let path = self
-            .dir
-            .join(format!("calibrate-{:04}.json", self.calibrations));
         let json = serde_json::to_vec(&serde_json::json!({ "media": media })).map_err(io)?;
-        std::fs::write(path, json).map_err(io)
+        let (_, mut file) = create_next(
+            &self.dir,
+            &mut self.calibrations,
+            |n| format!("calibrate-{n:04}.json"),
+            FileType::is_file,
+            |path| File::create_new(path),
+        )?;
+        file.write_all(&json).map_err(io)
     }
 
     fn settings(&mut self) -> Result<DeviceSettings, DeviceError> {

@@ -5,10 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.system.OsConstants
+import android.system.StructStat
 import androidx.test.core.app.ApplicationProvider
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileDescriptor
 import java.io.InputStream
 import java.nio.file.Files
 import java.time.Duration
@@ -25,6 +29,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -36,10 +41,61 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowLinux
+import org.robolectric.shadows.ShadowParcelFileDescriptor
+
+/**
+ * Files on the JVM with what Robolectric lacks: the path behind a descriptor. [onOpen] runs
+ * just before an open, where another app could swap the file.
+ */
+@Implements(className = "libcore.io.Linux", isInAndroidSdk = false)
+class DescriptorLinux : ShadowLinux() {
+    @Implementation
+    override fun open(path: String, flags: Int, mode: Int): FileDescriptor {
+        onOpen()
+        openFlags = flags
+        opened = File(path).canonicalPath
+        return super.open(path, flags, mode)
+    }
+
+    @Implementation
+    override fun fstat(fd: FileDescriptor): StructStat = fifo ?: stat(checkNotNull(opened))
+
+    @Implementation
+    fun readlink(path: String): String {
+        check(path.startsWith("/proc/self/fd/")) { path }
+        return checkNotNull(opened)
+    }
+
+    companion object {
+        var onOpen: () -> Unit = {}
+        var openFlags = 0
+
+        /** Set to report the opened file as a FIFO: the JVM cannot open a real one without waiting. */
+        var fifo: StructStat? = null
+        private var opened: String? = null
+
+        fun reset() {
+            onOpen = {}
+            openFlags = 0
+            fifo = null
+            opened = null
+        }
+    }
+}
+
+/** Robolectric cannot tell the number of a duplicated descriptor; [DescriptorLinux] needs none. */
+@Implements(ParcelFileDescriptor::class)
+class NumberedDescriptor : ShadowParcelFileDescriptor() {
+    @Implementation
+    override fun getFd(): Int = 0
+}
 
 /** Pictures, `.labely` files and share links handed over by other apps (#225), on the real engine. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], shadows = [DescriptorLinux::class, NumberedDescriptor::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class IncomingTest {
     @get:Rule
@@ -47,6 +103,9 @@ class IncomingTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val app get() = (context as LabelyApplication).state
+
+    @Before
+    fun resetDescriptors() = DescriptorLinux.reset()
 
     private fun files() = app.labelsDir.listFiles().orEmpty().filter { it.extension == "labely" }.map { it.path }.toSet()
 
@@ -167,6 +226,26 @@ class IncomingTest {
         refused(Files.createSymbolicLink(File(outside.root, "data").toPath(), context.dataDir.toPath()).toFile().resolve("files/secret.labely"))
         refused(outside.newFolder("folder.labely"))
         refused(File(outside.root, "gone.labely"))
+    }
+
+    /** The sender can swap the file after the first check: the opened one is checked again (#346). */
+    @Test
+    fun aFileSwappedBeforeItIsOpenedIsRefused() {
+        val file = outside.newFile("label.labely").apply { writeText("label") }
+        val uri = Uri.fromFile(file)
+        fun refused() = assertThrows(IllegalStateException::class.java) { readShared(context, uri, ByteArrayOutputStream()) }
+
+        DescriptorLinux.fifo = StructStat(0, 0, OsConstants.S_IFIFO, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        refused()
+        assertTrue(DescriptorLinux.openFlags and OsConstants.O_NONBLOCK != 0)
+        DescriptorLinux.fifo = null
+
+        val private = File(context.filesDir, "secret.labely").apply { writeText("secret") }
+        DescriptorLinux.onOpen = {
+            file.delete()
+            Files.createSymbolicLink(file.toPath(), private.toPath())
+        }
+        refused()
     }
 
     /** Opening a FIFO waits for a writer and cannot be interrupted, so the read runs on a thread of its own (#284). */

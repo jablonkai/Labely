@@ -8,8 +8,12 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -114,9 +118,32 @@ private fun upright(decoded: Bitmap, degrees: Float): PickedImage {
  */
 private fun openShared(context: Context, uri: Uri): InputStream? {
     if (uri.scheme != "file") return context.contentResolver.openInputStream(uri)
-    val file = File(uri.path ?: return null).canonicalFile
-    if (!file.isFile || isInside(file, context.dataDir)) return null
-    return file.inputStream()
+    val path = uri.path ?: return null
+    if (!File(path).isFile) return null
+    try {
+        // The sender can swap the file at any time, so what counts is the one that was opened.
+        val opened = openWithoutWaiting(path)
+        var accepted = false
+        try {
+            val file = File(Os.readlink("/proc/self/fd/${opened.fd}"))
+            accepted = OsConstants.S_ISREG(Os.fstat(opened.fileDescriptor).st_mode) && !isInside(file, context.dataDir)
+        } finally {
+            if (!accepted) opened.close()
+        }
+        return if (accepted) ParcelFileDescriptor.AutoCloseInputStream(opened) else null
+    } catch (e: ErrnoException) {
+        throw IOException(e)
+    }
+}
+
+/** Open [path] for reading; a FIFO without a writer opens too instead of blocking. */
+private fun openWithoutWaiting(path: String): ParcelFileDescriptor {
+    val fd = Os.open(path, OsConstants.O_RDONLY or OsConstants.O_NONBLOCK, 0)
+    try {
+        return ParcelFileDescriptor.dup(fd)
+    } finally {
+        Os.close(fd)
+    }
 }
 
 /**

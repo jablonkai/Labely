@@ -22,6 +22,9 @@ calamine.workspace = true
 quick-xml.workspace = true
 zip.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 insta.workspace = true
 labely-testkit.workspace = true

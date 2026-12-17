@@ -455,6 +455,16 @@ fn hub_evicts_a_connection_whose_link_dropped_during_a_job() {
     hub.disconnect(address).unwrap();
 }
 
+fn one_page() -> PrintRequest {
+    PrintRequest {
+        pages: Arc::new(MemoryPages::new(vec![test_label()], PagePlanes::None)),
+        copies: 1,
+        density: 3,
+        media: MediaType::Gap,
+        cut: None,
+    }
+}
+
 #[test]
 fn hub_fake_printer_writes_png() {
     let dir = tempfile::tempdir().unwrap();
@@ -462,20 +472,64 @@ fn hub_fake_printer_writes_png() {
     let addr = format!("fake:{}", dir.path().display());
     let info = hub.connect(&addr).unwrap();
     assert_eq!(info.model.unwrap().dpi, 300);
-    let job = PrintRequest {
-        pages: Arc::new(MemoryPages::new(vec![test_label()], PagePlanes::None)),
-        copies: 1,
-        density: 3,
-        media: MediaType::Gap,
-        cut: None,
-    };
-    hub.print(&addr, job, &JobControl::new()).unwrap();
+    hub.print(&addr, one_page(), &JobControl::new()).unwrap();
     let png = dir.path().join("job-0001/page-01.png");
     assert!(png.exists());
     let meta: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.path().join("job-0001/job.json")).unwrap())
             .unwrap();
     assert_eq!(meta["pages"][0]["width_dots"], 584);
+}
+
+/// A later run numbers on instead of writing into the folders of an earlier one.
+#[test]
+fn hub_fake_printer_keeps_earlier_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let addr = format!("fake:{}", dir.path().display());
+    for n in 1..=2 {
+        let hub = Hub::new();
+        hub.connect(&addr).unwrap();
+        hub.print(&addr, one_page(), &JobControl::new()).unwrap();
+        hub.calibrate(&addr, MediaType::Gap).unwrap();
+        for file in ["page-01.png", "job.json"] {
+            assert!(dir.path().join(format!("job-000{n}")).join(file).is_file());
+        }
+        assert!(dir.path().join(format!("calibrate-000{n}.json")).is_file());
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 4);
+}
+
+/// Links in place of its output lead nowhere, but `fake:<dir>` may be one itself (#346).
+#[cfg(unix)]
+#[test]
+fn hub_fake_printer_does_not_write_through_links() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    let (spool, outside) = (at("spool"), at("outside"));
+    std::fs::create_dir(&spool).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("victim"), "victim").unwrap();
+    symlink(&spool, at("link")).unwrap();
+    symlink(&outside, spool.join("job-0001")).unwrap();
+    symlink(outside.join("gone"), spool.join("job-0002")).unwrap();
+    symlink(outside.join("victim"), spool.join("calibrate-0001.json")).unwrap();
+    symlink(outside.join("gone"), spool.join("calibrate-0002.json")).unwrap();
+
+    let hub = Hub::new();
+    let addr = format!("fake:{}", at("link").display());
+    hub.connect(&addr).unwrap();
+    let run = || {
+        let print = hub.print(&addr, one_page(), &JobControl::new());
+        (print.is_ok(), hub.calibrate(&addr, MediaType::Gap).is_ok())
+    };
+    assert_eq!(run(), (false, false));
+    assert_eq!(run(), (false, false));
+    assert_eq!(run(), (true, true));
+    assert!(spool.join("job-0003/page-01.png").is_file());
+    assert!(spool.join("calibrate-0003.json").is_file());
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1);
+    assert_eq!(std::fs::read(outside.join("victim")).unwrap(), b"victim");
 }
 
 #[test]

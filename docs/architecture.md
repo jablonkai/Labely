@@ -256,7 +256,8 @@ print.submit ─▶ PrintQueue (one worker thread) ─▶ DeviceHub ─▶ conne
   The model code (PrinterInfo 0x40, type 8) is authoritative and the BLE name only filters scans ([printers.md](printers.md#how-models-are-identified)). `task` names the print sequence, or is `auto` (picked from the protocol version); see ADR-0035, ADR-0036 and protocol.md §5.2.
   Printers of other vendors do not report a model. `driver` and `task` pick their language ([protocol-languages.md](protocol-languages.md)), and the model comes from the BLE name or from `?model=<id>` on the address (ADR-0037).
 - **FakePrinter.** The address `fake:<dir>` writes each page as `<dir>/job-NNNN/page-NN.png` plus
-  a `job.json` (model, density, copies, media), for tests and demos.
+  a `job.json` (model, density, copies, media), for tests and demos. Numbers already taken by
+  earlier runs are skipped, and a link in place of its output is refused.
 - **Simulator.** `labely-printers::sim` is a stateful NIIMBOT protocol simulator on top of
   `labely-transport::memory`. It answers handshake, status and RFID, models the B21 Pro
   quirks, and reassembles the raster, so driver tests run real byte streams without hardware
