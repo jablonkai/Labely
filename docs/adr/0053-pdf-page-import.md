@@ -107,8 +107,9 @@ Facts about `hayro`, measured in this repo:
     crop edges of the image inspector as numbers, Import.
   - *Android and iOS:* Insert → PDF page opens the system file picker, then a sheet with the
     page stepper, the preview to drag the crop on, and Import (`PdfSheet.kt`,
-    `PdfSheet.swift`, `PdfImport.swift` in LabelyKit). The file goes to the engine as
-    `data_base64`, like pictures. `design/labely-mobile.figcraft` has no screen for it; the
+    `PdfSheet.swift`, `PdfImport.swift` in LabelyKit). Android sends the file as
+    `data_base64`, like pictures; iOS copies it to `imports/` and passes the `path`, so the
+    file is not held in memory three times (#262). `design/labely-mobile.figcraft` has no screen for it; the
     sheet reuses the existing sheet, stepper and button styles.
   - *CLI and MCP:* `labely run label.labely --cmd element.add_pdf_page --params
     '{"path":"parcel.pdf","crop":{…}}' --save`, or `command_run` over MCP.
@@ -124,5 +125,5 @@ Facts about `hayro`, measured in this repo:
   in the test, and an image that declares too many pixels.
 - Not done: importing every page at once as records (`data.attach_images` takes pictures
   only), a password prompt, finding the label on the page automatically, and vector import.
-  A phone sends the whole file as base64 for every page it previews.
+  Android sends the whole file as base64 for every page it previews.
 - Nothing ran on a phone, on Linux or on Windows.
