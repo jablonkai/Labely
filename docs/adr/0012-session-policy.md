@@ -51,7 +51,9 @@ and new file-taking commands could slip past it.
 - **Bounded reads.** Update (#267): file commands read through a size limit (a document file:
   256 MiB, which `doc.save` also refuses to exceed) and refuse anything that is not a regular
   file, such as a named pipe, which could block or never end. Update (#346): the opened file is
-  checked again, so one swapped in after the first check is refused too.
+  checked again, so one swapped in after the first check is refused too. Update (#348): a
+  document whose values would take more than about 1 GiB of memory is refused before it is
+  parsed, and `doc.save` refuses to write one.
 
 ## Consequences
 - Update (#215, #282): `labely watch` is the one CLI command that restricts itself, to its

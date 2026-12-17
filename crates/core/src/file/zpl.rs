@@ -28,6 +28,10 @@ const IGNORED: &[&str] = &[
     "JS",
 ];
 
+/// Most elements read from one label. A field takes a few bytes in the file and about a
+/// hundred times that in memory.
+const MAX_ELEMENTS: usize = 10_000;
+
 /// Whether `bytes` look like ZPL: not JSON, and holding a `^XA`.
 pub fn detect(bytes: &[u8]) -> bool {
     let b = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
@@ -66,44 +70,41 @@ struct Token<'a> {
     params: &'a [u8],
 }
 
-fn tokenize(b: &[u8]) -> Vec<Token<'_>> {
-    let mut out = Vec::new();
+/// One at a time: a list of them would take many times the size of a file of tiny commands.
+fn tokenize(b: &[u8]) -> impl Iterator<Item = Token<'_>> {
     let mut i = 0;
-    while i < b.len() {
-        let prefix = b[i];
-        if prefix != b'^' && prefix != b'~' {
-            i += 1;
-            continue;
-        }
-        let Some(n1) = b.get(i + 1).map(u8::to_ascii_uppercase) else {
-            break;
-        };
-        // `^A` is the only command named by one letter; the font name follows it.
-        let (name, start) = if prefix == b'^' && n1 == b'A' {
-            ("A".to_owned(), i + 2)
-        } else {
-            let Some(n2) = b.get(i + 2).map(u8::to_ascii_uppercase) else {
-                break;
-            };
-            (String::from_utf8_lossy(&[n1, n2]).into_owned(), i + 3)
-        };
-        // Field data may hold a `~`; only a `^` ends it.
-        let caret_only = matches!(name.as_str(), "FD" | "FV" | "FX");
-        let binary_end = (name == "GF").then(|| gf_binary_end(b, start)).flatten();
-        let end = binary_end.unwrap_or_else(|| {
-            b[start..]
-                .iter()
-                .position(|&c| c == b'^' || (!caret_only && c == b'~'))
-                .map_or(b.len(), |p| start + p)
-        });
-        out.push(Token {
-            prefix,
-            name,
-            params: &b[start..end],
-        });
-        i = end;
-    }
-    out
+    std::iter::from_fn(move || next_token(b, &mut i))
+}
+
+fn next_token<'a>(b: &'a [u8], at: &mut usize) -> Option<Token<'a>> {
+    let i = *at
+        + b.get(*at..)?
+            .iter()
+            .position(|c| matches!(c, b'^' | b'~'))?;
+    let prefix = *b.get(i)?;
+    let n1 = b.get(i + 1)?.to_ascii_uppercase();
+    // `^A` is the only command named by one letter; the font name follows it.
+    let (name, start) = if prefix == b'^' && n1 == b'A' {
+        ("A".to_owned(), i + 2)
+    } else {
+        let n2 = b.get(i + 2)?.to_ascii_uppercase();
+        (String::from_utf8_lossy(&[n1, n2]).into_owned(), i + 3)
+    };
+    // Field data may hold a `~`; only a `^` ends it.
+    let caret_only = matches!(name.as_str(), "FD" | "FV" | "FX");
+    let binary_end = (name == "GF").then(|| gf_binary_end(b, start)).flatten();
+    let end = binary_end.unwrap_or_else(|| {
+        b[start..]
+            .iter()
+            .position(|&c| c == b'^' || (!caret_only && c == b'~'))
+            .map_or(b.len(), |p| start + p)
+    });
+    *at = end;
+    Some(Token {
+        prefix,
+        name,
+        params: &b[start..end],
+    })
 }
 
 /// End of a binary (`B` or `C`) `^GF`, whose data may hold any byte.
@@ -142,9 +143,11 @@ fn text_params(p: &[u8]) -> String {
     String::from_utf8_lossy(&clean(p)).into_owned()
 }
 
-/// Comma-separated params; an empty or unparsable one is `None`.
+/// The first comma-separated params, more than any command reads; an empty or unparsable one
+/// is `None`.
 fn nums(p: &str) -> Vec<Option<f64>> {
     p.split(',')
+        .take(16)
         .map(|s| s.trim().parse::<f64>().ok().filter(|v| v.is_finite()))
         .collect()
 }
@@ -585,7 +588,17 @@ impl Zpl {
     fn push(&mut self, w: f64, h: f64, rot: f64, kind: ElementKind) {
         let (x, y) = self.place(w, h, rot);
         let e = self.frame(x, y, w, h, rot, kind);
-        self.elements.push(e);
+        self.add(e);
+    }
+
+    fn add(&mut self, e: Element) {
+        if self.elements.len() < MAX_ELEMENTS {
+            self.elements.push(e);
+        } else {
+            self.warn(format!(
+                "the label holds more than {MAX_ELEMENTS} elements; the rest were skipped"
+            ));
+        }
     }
 
     fn graphic_reverse(&mut self) {
@@ -658,7 +671,7 @@ impl Zpl {
             dash_mm: None,
         });
         let e = self.frame(ox, y, w, dy, 0.0, kind);
-        self.elements.push(e);
+        self.add(e);
     }
 
     /// `^GFa,b,c,d,data`: `b` bytes are sent for a bitmap of `c` bytes, `d` in a row. The two
@@ -1362,7 +1375,7 @@ mod tests {
 
     #[test]
     fn tokens_split_on_prefixes() {
-        let t = tokenize(b"^XA^A0N,30,30^FDa~b^FS~SD15^XZ");
+        let t: Vec<_> = tokenize(b"^XA^A0N,30,30^FDa~b^FS~SD15^XZ").collect();
         let names: Vec<&str> = t.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["XA", "A", "FD", "FS", "SD", "XZ"]);
         assert_eq!(t[1].params, b"0N,30,30");
@@ -1370,8 +1383,23 @@ mod tests {
     }
 
     #[test]
+    fn the_elements_and_params_of_a_label_are_bounded() {
+        let zpl = format!(
+            "^XA{}^GD9,9,1^FS^FDlast^FS^XZ",
+            "^GB9,9,1^FS".repeat(MAX_ELEMENTS)
+        );
+        let got = import(zpl.as_bytes(), "x", 203.2).unwrap();
+        assert_eq!(got.doc.pages[0].elements.len(), MAX_ELEMENTS);
+        let skipped = got.warnings.iter().filter(|w| w.contains("the rest were"));
+        assert_eq!(skipped.count(), 1, "{:?}", got.warnings);
+
+        assert_eq!(nums("1,,x,4")[..], [Some(1.0), None, None, Some(4.0)]);
+        assert_eq!(nums(&",".repeat(1000)).len(), 16);
+    }
+
+    #[test]
     fn binary_graphic_field_may_hold_carets() {
-        let t = tokenize(b"^GFB,2,2,1,^~^FS");
+        let t: Vec<_> = tokenize(b"^GFB,2,2,1,^~^FS").collect();
         assert_eq!(t[0].params, b"B,2,2,1,^~");
         assert_eq!(t[1].name, "FS");
     }

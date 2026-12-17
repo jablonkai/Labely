@@ -451,7 +451,7 @@ fn streams_that_decode_to_too_much_are_refused_before_drawing() {
     let flate = content("/Filter /FlateDecode", &bomb);
     assert!(too_large(raster(&flate, 0, None, None)));
     assert!(too_large(raster(&flate, 0, None, Some((10, 10)))));
-    // The same wrapped in hex, and with its filter given by reference (the object pass).
+    // The same wrapped in hex, and with its filter given by reference.
     let hex: String = bomb.iter().map(|b| format!("{b:02x}")).collect();
     let wrapped = content("/Filter [/AHx /Fl]", hex.as_bytes());
     assert!(too_large(raster(&wrapped, 0, None, None)));

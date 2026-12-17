@@ -83,11 +83,11 @@ Facts about `hayro`, measured in this repo:
   are decoded and only counted, at most 128 MiB a stream and 512 MiB a file, and an image
   may declare at most 50 million px (A4 at 600 dpi is 35 million). A scan of the raw bytes
   runs before hayro parses the file (it decodes cross-reference and object streams while
-  loading); a pass over hayro's objects then sees encrypted streams and filters given by
-  reference. The scan reads the dictionary before each `stream` with hayro's own parser, so
-  escaped names, comments and strings mean the same to both. Where it cannot know the filters
-  (a dictionary over 64 KiB, a reference) it tries Flate, LZW and run-length, also behind the
-  text encodings, and keeps the largest result. Over a limit the file is refused as too large.
+  loading); a pass over hayro's objects then sees encrypted streams. The scan reads the
+  dictionary before each `stream` with hayro's own parser, so escaped names, comments and
+  strings mean the same to both. It cannot follow references (#348): a stream whose `/Length`
+  is one is read past any `endstream` up to where its format ends, and a file with a stream
+  whose `/Filter` is one is refused. Over a limit the file is refused as too large.
 - **Panics.** The rasteriser runs inside `catch_unwind`, so a panic in it becomes
   `bad_params` (and the session's own guard would turn one into `internal`). No Cargo profile
   of the workspace sets `panic = "abort"` (`dev`, `release`, `dist`; cargo-ndk and
@@ -125,7 +125,7 @@ Facts about `hayro`, measured in this repo:
 - Tests build their PDFs in code and assert sizes, ink in known places and decoded barcodes,
   not pixels, so they do not depend on the platform. The two encrypted fixtures in
   `crates/render/tests/fixtures/` (1.3 KB each) were made with qpdf from such a file. The
-  decode limits are tested with Flate, hex-wrapped, by-reference and run-length bombs built
+  decode limits are tested with Flate, hex-wrapped, chained and run-length bombs built
   in the test, and an image that declares too many pixels.
 - Not done: importing every page at once as records (`data.attach_images` takes pictures
   only), a password prompt, finding the label on the page automatically, and vector import.
