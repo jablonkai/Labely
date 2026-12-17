@@ -222,15 +222,15 @@ pub fn library(app: &mut LabelyApp, ui: &mut Ui, v: &mut PaperView) -> bool {
         ui.text_edit_singleline(&mut v.new_name).labelled_by(l);
         ui.end_row();
         let l = ui.label(app.i18n.t("prop-width-mm")).id;
-        ui.add(crate::panels::length_drag(&mut v.new_width_mm, app.units()).range(5.0..=300.0))
+        ui.add(crate::widgets::length_drag(&mut v.new_width_mm, app.units()).range(5.0..=300.0))
             .labelled_by(l);
         ui.end_row();
         let l = ui.label(app.i18n.t("prop-height-mm")).id;
-        ui.add(crate::panels::length_drag(&mut v.new_height_mm, app.units()).range(5.0..=1000.0))
+        ui.add(crate::widgets::length_drag(&mut v.new_height_mm, app.units()).range(5.0..=1000.0))
             .labelled_by(l);
         ui.end_row();
         let l = ui.label(app.i18n.t("prop-corner-radius-mm")).id;
-        ui.add(crate::panels::length_drag(&mut v.new_radius_mm, app.units()).range(0.0..=50.0))
+        ui.add(crate::widgets::length_drag(&mut v.new_radius_mm, app.units()).range(0.0..=50.0))
             .labelled_by(l);
         ui.end_row();
         let l = ui.label(app.i18n.t("prop-media")).id;

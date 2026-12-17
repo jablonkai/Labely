@@ -105,7 +105,7 @@ pub fn data_pane(app: &mut LabelyApp, ui: &mut Ui) {
     });
     ui.add_space(6.0);
     let can_bind = bindable(app, &doc);
-    let values = crate::canvas::record_values(&doc, app.ui.record);
+    let values = crate::canvas::record_values(&doc, app.doc_view().record);
     egui::ScrollArea::vertical().id_salt("data").show(ui, |ui| {
         match &doc.data {
             None => {
@@ -274,7 +274,7 @@ fn find_box(app: &mut LabelyApp, ui: &mut Ui) -> Option<usize> {
         if found.is_some() {
             query.clear();
         }
-        app.ui.found_record = found;
+        app.doc_view_mut().found_record = found;
         r.request_focus();
     }
     app.ui.record_query = query;
@@ -289,9 +289,8 @@ pub fn records_table(app: &mut LabelyApp, ui: &mut Ui) {
     let Some(d) = &doc.data else {
         return;
     };
-    crate::dialogs::bind_print_form(app);
     let n = d.rows.len();
-    let mut record = app.ui.record.clamp(1, n.max(1));
+    let mut record = app.doc_view().record.clamp(1, n.max(1));
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(app.i18n.t("data-records-title"))
@@ -316,7 +315,7 @@ pub fn records_table(app: &mut LabelyApp, ui: &mut Ui) {
         if let Some(found) = find_box(app, ui) {
             record = found;
         }
-        if app.ui.found_record == Some(record)
+        if app.doc_view().found_record == Some(record)
             && ui
                 .button(
                     RichText::new(
@@ -328,11 +327,11 @@ pub fn records_table(app: &mut LabelyApp, ui: &mut Ui) {
                 )
                 .clicked()
         {
-            app.ui.print.records = record.to_string();
+            app.doc_view_mut().print.records = record.to_string();
             menu::invoke(app, "print.submit");
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let mut range = app.ui.print.records.clone();
+            let mut range = app.doc_view().print.records.clone();
             let lbl = app.i18n.t("data-print-range");
             ui.add(
                 egui::TextEdit::singleline(&mut range)
@@ -341,7 +340,7 @@ pub fn records_table(app: &mut LabelyApp, ui: &mut Ui) {
             )
             .on_hover_text(app.i18n.t("print-records-hint"));
             ui.label(RichText::new(lbl).size(12.0).color(theme::pal().text2));
-            app.ui.print.records = range;
+            app.doc_view_mut().print.records = range;
             ui.add_space(12.0);
             if icons::button_sized(
                 ui,
@@ -465,5 +464,5 @@ pub fn records_table(app: &mut LabelyApp, ui: &mut Ui) {
                 }
             }
         });
-    app.ui.record = record;
+    app.doc_view_mut().record = record;
 }

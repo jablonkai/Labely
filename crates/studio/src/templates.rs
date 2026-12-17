@@ -650,7 +650,6 @@ pub(crate) fn open_template(app: &mut LabelyApp, reference: &str) -> bool {
         .ok;
     if ok {
         app.ui.fit_pending = true;
-        app.ui.record = 1;
     }
     ok
 }

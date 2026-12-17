@@ -37,7 +37,7 @@ state outside the document that a later print would pick up without being told.
 - **Check.** `doc.check` does not report `binding_empty` for an empty variable that is asked
   for: its value comes from the form.
 - **Studio.** The print dialog lists the asked variables above the preview
-  (`dialogs::asked_fields`). `PrintForm.variables` holds what was typed; the print raster is
+  (`print::asked_fields`). `DocPrint.variables` holds what was typed; the print raster is
   rendered with it while the dialog is open, and `print.submit` gets it as `variables`. The
   form starts from the document's values each time the dialog opens.
 - **Android and iOS.** The print sheets show the same fields before the preview.

@@ -18,7 +18,7 @@ use crate::mcp_host::{AgentDone, McpCall, McpHost};
 use crate::prefs::{PREFS_FILE, Prefs, Units};
 use crate::recovery::{RECOVERY_DIR, Recovery};
 use crate::work::Kind;
-use crate::{canvas, dialogs, menu, panels};
+use crate::{canvas, dialogs, export, menu, panels, print};
 
 /// How often the window is repainted while a detached agent command runs.
 const AGENT_POLL: Duration = Duration::from_millis(100);
@@ -178,7 +178,7 @@ pub enum Dialog {
     Papers(crate::paper::PaperView),
     Device(crate::paper::DeviceView),
     Print,
-    Export(dialogs::ExportForm),
+    Export(export::ExportForm),
     /// Import a PDF page as an image (ADR-0053).
     PdfImport(crate::pdf_import::PdfForm),
     About,
@@ -220,7 +220,8 @@ pub enum LeftTab {
     Templates,
 }
 
-/// View state; never part of a document.
+/// View state; never part of a document. What belongs to one document goes in
+/// [`crate::doc_view::DocView`].
 #[derive(Debug)]
 pub struct UiState {
     /// Screen points per mm.
@@ -243,10 +244,6 @@ pub struct UiState {
     pub label_color: [u8; 3],
     /// Snap guides of the current drag, mm: (vertical x lines, horizontal y lines).
     pub guides: (Vec<f64>, Vec<f64>),
-    /// Focused table cell (row, column) in the properties panel.
-    pub table_cell: (usize, usize),
-    /// Data record shown on the canvas, 1-based.
-    pub record: usize,
     pub gesture: Option<Gesture>,
     pub gesture_seq: u64,
     /// Edit session counter behind [`LabelyApp::edit_key`].
@@ -257,12 +254,10 @@ pub struct UiState {
     pub edit_focus: Option<egui::Id>,
     pub dialog: Option<Dialog>,
     pub status: Option<Status>,
-    /// Last `doc.check` result per document, with the content it was run on; read it with
-    /// [`LabelyApp::check_result`].
-    pub checks: std::collections::BTreeMap<String, (Arc<Document>, Value)>,
-    pub print: dialogs::PrintForm,
-    /// What the print form held for the documents that are not in front.
-    pub print_kept: std::collections::BTreeMap<String, dialogs::DocPrint>,
+    /// What belongs to one document, by document id; read and write the active one's with
+    /// [`LabelyApp::doc_view`] and [`LabelyApp::doc_view_mut`].
+    pub docs: std::collections::BTreeMap<String, crate::doc_view::DocView>,
+    pub print: print::PrintForm,
     /// Last `device.scan` result.
     pub scanned: Vec<Value>,
     /// Last `paper.detect` result with an RFID tag.
@@ -293,8 +288,6 @@ pub struct UiState {
     pub last_active: Option<String>,
     pub home_page: crate::home::Page,
     pub left_tab: LeftTab,
-    /// The inspector shows the label even with a selection.
-    pub inspector_label: bool,
     /// Template listing for the home screen and the templates pane.
     pub template_cache: Option<Vec<labely_core::commands::template::TemplateInfo>>,
     /// Loaded roll the template cache was read for.
@@ -302,8 +295,6 @@ pub struct UiState {
     pub layer_query: String,
     /// Value typed or scanned into the records table's find box.
     pub record_query: String,
-    /// Record the last find landed on, offered for printing.
-    pub found_record: Option<usize>,
     pub home_query: String,
     /// The zoom was set by fitting the label; refit when the canvas changes size.
     pub fitted: bool,
@@ -333,9 +324,6 @@ pub struct UiState {
     pub quit: Option<Quit>,
     /// The system asked for the quit and waits to hear whether it goes ahead.
     pub system_quit: bool,
-    /// Documents opened for printing (ADR-0058): the operator screen shows them, with
-    /// editing locked. How a document is opened, never part of it.
-    pub operator: std::collections::BTreeSet<String>,
 }
 
 /// A spreadsheet attached from the studio.
@@ -375,13 +363,11 @@ impl Default for UiState {
             show_printers: false,
             show_preview: false,
             show_data: false,
-            table_cell: (0, 0),
             snap: true,
             show_grid: false,
             grid_mm: 1.0,
             label_color: [255, 255, 255],
             guides: (Vec::new(), Vec::new()),
-            record: 1,
             gesture: None,
             gesture_seq: 0,
             edit_seq: 0,
@@ -389,9 +375,8 @@ impl Default for UiState {
             edit_focus: None,
             dialog: None,
             status: None,
-            checks: Default::default(),
-            print: dialogs::PrintForm::default(),
-            print_kept: Default::default(),
+            docs: Default::default(),
+            print: print::PrintForm::default(),
             scanned: Vec::new(),
             detected: None,
             allow_agent_print: false,
@@ -408,12 +393,10 @@ impl Default for UiState {
             last_active: None,
             home_page: crate::home::Page::Home,
             left_tab: LeftTab::Insert,
-            inspector_label: false,
             template_cache: None,
             template_cache_paper: None,
             layer_query: String::new(),
             record_query: String::new(),
-            found_record: None,
             home_query: String::new(),
             fitted: false,
             settings_section: "general".to_owned(),
@@ -430,7 +413,6 @@ impl Default for UiState {
             canvas_size: None,
             quit: None,
             system_quit: false,
-            operator: Default::default(),
         }
     }
 }
@@ -725,13 +707,12 @@ impl LabelyApp {
         if !self.run_reporting("doc.open", json!({ "path": path })).ok {
             return false;
         }
-        if let Some(id) = self.session.active_doc_id().map(str::to_owned) {
-            self.ui.operator.insert(id);
-        }
+        let view = self.doc_view_mut();
+        view.operator = true;
+        view.record = 1;
         self.ui.home = false;
         self.ui.fit_pending = true;
-        self.ui.record = 1;
-        crate::dialogs::prepare_print(self);
+        print::prepare_print(self);
         self.run_check();
         true
     }
@@ -739,21 +720,16 @@ impl LabelyApp {
     /// Run `doc.check` on the active document and keep its result for [`Self::check_result`].
     pub fn run_check(&mut self) {
         let env = self.run_reporting("doc.check", json!({}));
-        let session = &self.session;
-        self.ui
-            .checks
-            .retain(|id, _| session.doc(Some(id)).is_some());
-        if let (Some(id), Some(doc), Some(result)) =
-            (session.active_doc_id(), session.doc_arc(None), env.result)
-        {
-            self.ui.checks.insert(id.to_owned(), (doc, result));
+        self.drop_closed_views();
+        if let (Some(doc), Some(result)) = (self.session.doc_arc(None), env.result) {
+            self.doc_view_mut().check = Some((doc, result));
         }
     }
 
     /// The `doc.check` result of the active document; `None` when it was not checked or was
     /// edited since.
     pub fn check_result(&self) -> Option<&Value> {
-        let (doc, result) = self.ui.checks.get(self.session.active_doc_id()?)?;
+        let (doc, result) = self.doc_view().check.as_ref()?;
         Arc::ptr_eq(doc, &self.session.doc_arc(None)?).then_some(result)
     }
 
@@ -765,9 +741,7 @@ impl LabelyApp {
     /// The active document was opened for printing, also while the home tab covers it: only
     /// "Edit template…" lets the user change it (ADR-0058).
     pub fn locked(&self) -> bool {
-        self.session
-            .active_doc_id()
-            .is_some_and(|id| self.ui.operator.contains(id))
+        self.doc_view().operator
     }
 
     /// The full editor is in front, so commands may act on the active document: it is not
@@ -778,11 +752,9 @@ impl LabelyApp {
 
     /// Leave the operator screen for the full editor; the typed values are dropped.
     pub fn edit_template(&mut self) {
-        if let Some(id) = self.session.active_doc_id() {
-            self.ui.operator.remove(id);
-        }
-        dialogs::bind_print_form(self);
-        self.ui.print.variables.clear();
+        let view = self.doc_view_mut();
+        view.operator = false;
+        view.print.variables.clear();
         self.ui.fit_pending = true;
     }
 
@@ -934,7 +906,7 @@ impl LabelyApp {
             .run_reporting("doc.close", json!({ "doc_id": doc_id }))
             .ok
         {
-            self.ui.operator.remove(doc_id);
+            self.drop_closed_views();
             self.ui.fit_pending = true;
         }
     }
@@ -947,7 +919,11 @@ impl LabelyApp {
                 .ok
         {
             self.ui.fit_pending = true;
-            self.ui.record = 1;
+            // Every document starts at its first record again, also one that comes back to the
+            // front later.
+            for view in self.ui.docs.values_mut() {
+                view.record = 1;
+            }
         }
     }
 
@@ -1152,11 +1128,11 @@ impl LabelyApp {
                 self.raster = None;
                 self.smooth = None;
             }
-            self.ui
-                .checks
-                .retain(|id, _| self.session.doc(Some(id)).is_some());
+            self.drop_closed_views();
+            for view in self.ui.docs.values_mut() {
+                view.inspector_label = false;
+            }
             self.ui.last_active = active;
-            self.ui.inspector_label = false;
         }
         if self.ui.show_data && self.ui.left_tab != LeftTab::Data {
             self.ui.left_tab = LeftTab::Data;
@@ -1192,7 +1168,7 @@ impl LabelyApp {
         if self.operating() {
             egui::CentralPanel::default()
                 .frame(egui::Frame::new().fill(theme::pal().bg))
-                .show(ui, |ui| dialogs::operator(self, ui));
+                .show(ui, |ui| print::operator(self, ui));
         } else if self.editing() {
             egui::Panel::top("toolbar")
                 .frame(shell::bar_frame(theme::pal().surface, 12, 6))

@@ -550,7 +550,7 @@ pub fn history_page(app: &mut LabelyApp, ui: &mut Ui) {
             });
     });
     if open_print {
-        crate::dialogs::open_print(app);
+        crate::print::open_print(app);
     }
     if reload {
         let q = std::mem::take(&mut view.query);

@@ -1002,7 +1002,7 @@ fn settings_cards(app: &mut LabelyApp, ui: &mut Ui) {
                 .allocate_ui_with_layout(
                     vec2(240.0, 34.0),
                     egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| crate::inspector::segmented(ui, &items, sel),
+                    |ui| crate::widgets::segmented(ui, &items, sel),
                 )
                 .inner;
             if let Some(i) = picked {
@@ -1019,7 +1019,7 @@ fn settings_cards(app: &mut LabelyApp, ui: &mut Ui) {
                 .allocate_ui_with_layout(
                     vec2(300.0, 34.0),
                     egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| crate::inspector::segmented(ui, &items, sel),
+                    |ui| crate::widgets::segmented(ui, &items, sel),
                 )
                 .inner;
             if let Some(i) = picked {
@@ -1032,11 +1032,11 @@ fn settings_cards(app: &mut LabelyApp, ui: &mut Ui) {
     settings_card(app, ui, "appearance", |app, ui| {
         let t = app.i18n.t("action-show-rulers");
         setting_row(ui, &t, "", true, |ui| {
-            crate::inspector::switch(ui, &mut app.ui.show_rulers).on_hover_text(t.clone());
+            crate::widgets::switch(ui, &mut app.ui.show_rulers).on_hover_text(t.clone());
         });
         let t = app.i18n.t("action-show-grid");
         setting_row(ui, &t, "", false, |ui| {
-            crate::inspector::switch(ui, &mut app.ui.show_grid).on_hover_text(t.clone());
+            crate::widgets::switch(ui, &mut app.ui.show_grid).on_hover_text(t.clone());
         });
     });
     settings_card(app, ui, "editor", |app, ui| {
@@ -1048,13 +1048,13 @@ fn settings_cards(app: &mut LabelyApp, ui: &mut Ui) {
         setting_row(ui, &t, &hint, true, |ui| {
             let mut g = app.ui.grid_mm;
             let step = app.i18n.t("field-grid");
-            if crate::inspector::field(ui, &step, &mut g, Some(units), "", 120.0).changed() {
+            if crate::widgets::field(ui, &step, &mut g, Some(units), "", 120.0).changed() {
                 app.ui.grid_mm = g.clamp(0.1, 50.0);
             }
         });
         let t = app.i18n.t("action-snap");
         setting_row(ui, &t, "", false, |ui| {
-            crate::inspector::switch(ui, &mut app.ui.snap).on_hover_text(t.clone());
+            crate::widgets::switch(ui, &mut app.ui.snap).on_hover_text(t.clone());
         });
     });
     settings_card(app, ui, "agents", |app, ui| {
@@ -1094,7 +1094,7 @@ fn settings_cards(app: &mut LabelyApp, ui: &mut Ui) {
             app.i18n.t("printers-agents-hint"),
         );
         setting_row(ui, &t, &hint, false, |ui| {
-            crate::inspector::switch(ui, &mut app.ui.allow_agent_print)
+            crate::widgets::switch(ui, &mut app.ui.allow_agent_print)
                 .on_hover_text(app.i18n.t("action-allow-agent-print"));
         });
         agent_folder_rows(app, ui);
@@ -1198,7 +1198,7 @@ pub fn templates_pane(app: &mut LabelyApp, ui: &mut Ui) {
         (app.i18n.t("templates-mine-short"), None),
     ];
     let own = app.ui.templates_own;
-    if let Some(i) = crate::inspector::segmented(ui, &tabs, usize::from(own)) {
+    if let Some(i) = crate::widgets::segmented(ui, &tabs, usize::from(own)) {
         app.ui.templates_own = i == 1;
     }
     ui.add_space(6.0);

@@ -17,8 +17,8 @@ use labely_i18n::Arg;
 use serde_json::{Value, json};
 
 use crate::app::{Dialog, LabelyApp};
-use crate::dialogs::PrintForm;
 use crate::paper::Settings;
+use crate::print::{DocPrint, PrintForm};
 
 /// How long "Search for printers" scans, milliseconds.
 const SCAN_MS: u64 = 3000;
@@ -44,6 +44,7 @@ pub struct PendingPrint {
     /// The document when Print was pressed; an edit since then stops the print.
     pub doc: Arc<Document>,
     pub form: PrintForm,
+    pub own: DocPrint,
 }
 
 /// One piece of printer I/O.
@@ -471,7 +472,7 @@ fn finish_print(app: &mut LabelyApp, print: &PendingPrint) {
         app.set_status(app.i18n.t("status-print-stale"), true);
         return;
     }
-    if crate::dialogs::submit_connected(app, &print.doc_id, &print.form) && dialog {
+    if crate::print::submit_connected(app, &print.doc_id, &print.form, &print.own) && dialog {
         app.ui.dialog = app.ui.dialog_next.take();
     }
 }

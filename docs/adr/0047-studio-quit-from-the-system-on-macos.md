@@ -51,7 +51,7 @@ even when the user picks "Save" or "Don't save").
   (`-[NSApplication _shouldTerminate]`). After the answer `true` AppKit ends the process;
   winit's `applicationWillTerminate:` runs first.
 - No command schema changed, so `API_VERSION` stays as it is. No new strings.
-- Tests: four egui_kittest cases in `crates/studio/tests/ui.rs` for the questions and the
+- Tests: four egui_kittest cases in `crates/studio/tests/ui/quit.rs` for the questions and the
   answer (cancelled, a save that did not happen, going ahead, print jobs, a quit the user
   started).
 - Run on macOS 27 with the debug build and a quit Apple event

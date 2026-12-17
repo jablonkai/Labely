@@ -868,7 +868,7 @@ fn layer_row(
 /// Element / Label switch at the top of the inspector, and the selected element's card.
 pub fn inspector(app: &mut LabelyApp, ui: &mut Ui) {
     let selection = app.selection();
-    let label_tab = selection.is_empty() || app.ui.inspector_label;
+    let label_tab = selection.is_empty() || app.doc_view().inspector_label;
     ui.horizontal(|ui| {
         let w = (ui.available_width() - 8.0) / 2.0;
         egui::Frame::new()
@@ -899,7 +899,7 @@ pub fn inspector(app: &mut LabelyApp, ui: &mut Ui) {
                         .stroke(Stroke::NONE),
                     );
                     if r.clicked() {
-                        app.ui.inspector_label = is_label;
+                        app.doc_view_mut().inspector_label = is_label;
                     }
                 }
             });
