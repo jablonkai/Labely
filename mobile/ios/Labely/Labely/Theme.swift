@@ -1,5 +1,6 @@
 import LabelyKit
 import SwiftUI
+import Synchronization
 
 /// Colours of `design/labely-mobile.figcraft` (`C` in design/gen.py), as `Palette` on Android.
 /// Each one follows the colour scheme in effect, so every view adapts to dark mode. The label
@@ -130,13 +131,15 @@ enum AppLanguage {
         UserDefaults.standard.string(forKey: key).flatMap { code in all.contains { $0.code == code } ? code : nil }
     }
 
-    /// Written only on the main actor, by `set`; read by `L` from anywhere.
-    nonisolated(unsafe) static var bundle: Bundle = load(current)
+    /// Written on the main actor, by `set`; read by `L` from anywhere, such as an App Intent.
+    static var bundle: Bundle { stored.withLock { $0 } }
+    private static let stored = Mutex<Bundle>(load(current))
 
     static var locale: Locale { current.map(Locale.init(identifier:)) ?? .current }
 
     @MainActor static func set(_ code: String?) {
-        bundle = load(code)
+        let picked = load(code)
+        stored.withLock { $0 = picked }
         let defaults = UserDefaults.standard
         if let code {
             defaults.set([code], forKey: "AppleLanguages")

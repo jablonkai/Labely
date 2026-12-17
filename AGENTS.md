@@ -15,6 +15,7 @@ cargo xtask bindings kotlin        # generate the UniFFI Kotlin sources into tar
 cargo xtask xcframework            # iOS XCFramework and Swift bindings; see mobile/ios/README.md
 (cd mobile/ios/LabelyFFI && swift test)              # Swift engine smoke tests (macOS slice)
 (cd mobile/ios/LabelyKit && swift test)              # iOS shell logic on the engine (macOS)
+(cd mobile/android && ./gradlew :app:lintDebug) && (cd mobile/ios && swiftlint lint --strict)  # Kotlin and Swift static analysis
 cargo xtask package                # studio packages with cargo-packager (ADR-0038): app, dmg, MSI, AppImage, deb
 dist build --artifacts=local --target <triple>   # CLI archive with dist
 (cd mobile/android && ./gradlew :app:bundleRelease)   # Play bundle; a tag releases, see docs/releasing.md

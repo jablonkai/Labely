@@ -117,6 +117,7 @@ public enum Icon: String, CaseIterable, Sendable {
 }
 
 /// `CGPath` is immutable, so sharing it between threads is safe.
+// swiftlint:disable:next unsafe_concurrency - `lock` guards `paths`
 private final class LockedCache: @unchecked Sendable {
     private let lock = NSLock()
     private var paths: [Icon: CGPath] = [:]
