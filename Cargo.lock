@@ -2977,6 +2977,7 @@ dependencies = [
  "csv",
  "insta",
  "labely-testkit",
+ "libc",
  "miniz_oxide 0.9.1",
  "quick-xml 0.42.0",
  "schemars",
