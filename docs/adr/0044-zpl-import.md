@@ -55,6 +55,10 @@ code was copied (ADR-0001).
     - white graphics;
     - `^GFC`;
     - a `^GF` whose rows are longer than its data, or whose bitmap would exceed 16 MiB;
+    - a `^GF` that would take all graphics of the import past 128 MiB. Repeated graphics
+      count each time. A full 4×6 inch bitmap is about 0.12 MiB at 203 dpi and 1 MiB at
+      600 dpi, so one label stays far below this. As base64 the graphics take at most two thirds
+      of the 256 MiB document file limit;
     - non-dot `^MU`;
     - `^FN` (imported as its default data) and `^SN` (its start value);
     - Code 128 `>` codes after the first.

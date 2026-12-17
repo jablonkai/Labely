@@ -17,6 +17,11 @@ use crate::document::{
 /// Line height of Labely text as a multiple of its font size (see `labely-render`).
 const LINE_HEIGHT: f64 = 1.2;
 
+/// The most all `^GF` bitmaps of one import may take together, repeated ones included. A
+/// compressed graphic needs almost no data, so the file size does not bound them. As base64
+/// they take two thirds of `MAX_DOCUMENT_BYTES`, which leaves room for the rest of the file.
+const MAX_GRAPHICS_BYTES: usize = 8 * MAX_IMAGE_BYTES;
+
 /// Settings that do not change the layout, ignored without a warning.
 const IGNORED: &[&str] = &[
     "FX", "MD", "MM", "MT", "MF", "MW", "PR", "PQ", "PM", "JM", "JU", "JZ", "SZ", "XB", "TA", "SD",
@@ -300,6 +305,8 @@ struct Zpl {
     field: Field,
     elements: Vec<Element>,
     assets: Vec<(String, Asset)>,
+    /// What is left of [`MAX_GRAPHICS_BYTES`].
+    graphics_left: usize,
 }
 
 impl Zpl {
@@ -323,6 +330,7 @@ impl Zpl {
             field: Field::default(),
             elements: Vec::new(),
             assets: Vec::new(),
+            graphics_left: MAX_GRAPHICS_BYTES,
         }
     }
 
@@ -684,25 +692,36 @@ impl Zpl {
         let rows = total.div_ceil(row);
         // Checked before decoding: the sizes come from the file, so a few bytes could ask for
         // gigabytes. The rows of the BMP are padded, so it can be larger than `total`.
-        if total > MAX_IMAGE_BYTES || bmp_size(row, rows).is_none_or(|n| n > MAX_IMAGE_BYTES) {
-            self.warn("a too large `^GF` graphic was skipped");
+        let size = match bmp_size(row, rows) {
+            Some(n) if n.max(total) <= MAX_IMAGE_BYTES => n,
+            _ => {
+                self.warn("a too large `^GF` graphic was skipped");
+                return;
+            }
+        };
+        if !matches!(format, b'A' | b'B') {
+            self.warn("a compressed binary `^GFC` graphic was skipped");
             return;
         }
-        let bits = match format {
-            b'A' => match decode_ascii(data, row, total) {
+        let Some(left) = self.graphics_left.checked_sub(size) else {
+            self.warn(format!(
+                "a `^GF` graphic was skipped: the graphics of one import may take {} MiB together",
+                MAX_GRAPHICS_BYTES / 1024 / 1024
+            ));
+            return;
+        };
+        self.graphics_left = left;
+        let mut bits = if format == b'B' {
+            data.to_vec()
+        } else {
+            match decode_ascii(data, row, total) {
                 Ok(b) => b,
                 Err(e) => {
                     self.warn(format!("a `^GF` graphic was skipped: {e}"));
                     return;
                 }
-            },
-            b'B' => data.to_vec(),
-            _ => {
-                self.warn("a compressed binary `^GFC` graphic was skipped");
-                return;
             }
         };
-        let mut bits = bits;
         bits.resize(rows * row, 0);
         let bmp = bmp_1bit(&bits, row, rows);
         let key = sha256_hex(&bmp);
@@ -1404,6 +1423,34 @@ mod tests {
         }
         assert_eq!(bmp_size(1, 2), Some(bmp_1bit(&[0, 0], 1, 2).len()));
         assert_eq!(bmp_size(max, 1), None);
+    }
+
+    #[test]
+    fn graphic_fields_share_one_budget() {
+        let mut z = Zpl::new(203.2);
+        assert_eq!(z.graphics_left, MAX_GRAPHICS_BYTES);
+        // Room for two 8×100 bitmaps and a small one.
+        let size = bmp_size(1, 100).unwrap();
+        z.graphics_left = 2 * size + bmp_size(1, 1).unwrap();
+        let zpl = "^XA^FO0,0^GFA,3,100,1,!::^FS^GFA,3,100,1,!::^FS^GFA,2,100,1,FF^FS\
+                   ^GFA,2,100,1,F0^FS^GFA,2,1,1,FF^FS^FDHi^FS^XZ";
+        for t in tokenize(zpl.as_bytes()) {
+            z.command(&t);
+        }
+        // The repeated bitmap is stored once but counts twice; what still fits is kept.
+        assert_eq!(z.assets.len(), 2);
+        assert_eq!(z.elements.len(), 4);
+        assert_eq!(z.graphics_left, 0);
+        assert_eq!(
+            z.warnings,
+            ["a `^GF` graphic was skipped: the graphics of one import may take 128 MiB together"]
+        );
+    }
+
+    #[test]
+    fn a_full_budget_fits_in_a_document_file() {
+        let base64 = MAX_GRAPHICS_BYTES.div_ceil(3) * 4;
+        assert!(base64 <= crate::file::MAX_DOCUMENT_BYTES / 4 * 3);
     }
 
     #[test]
