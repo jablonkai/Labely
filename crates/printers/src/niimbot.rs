@@ -18,7 +18,9 @@ use labely_protocol::{GrayView, RasterError, RasterView};
 use labely_transport::{Transport, TransportError};
 use tracing::{debug, trace};
 
-use crate::driver::{Driver, Identity, prepare_for_head, prepare_gray_for_head, union};
+use crate::driver::{
+    Driver, Identity, drain_input, prepare_for_head, prepare_gray_for_head, union,
+};
 use crate::registry::{Model, Registry};
 
 /// Reply timeout for one request.
@@ -239,10 +241,8 @@ impl NiimbotDriver {
     }
 
     fn drain_input(&mut self) {
-        while let Ok(Some(bytes)) = self.transport.recv(Duration::from_millis(1)) {
-            self.decoder.push(&bytes);
-        }
-        let _ = self.decoder.drain_packets();
+        drain_input(&mut *self.transport, Duration::from_millis(1));
+        self.decoder.clear();
     }
 
     /// Send `packet` and parse the reply with `parse`; `None` if the printer does not answer
@@ -841,7 +841,10 @@ impl Driver for NiimbotDriver {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering;
+
     use super::*;
+    use crate::driver::tests::Flood;
     use crate::sim::{SimConfig, Simulator};
 
     /// The steps of a one-page B21 Pro job, with a short poll interval and stall time-out.
@@ -912,6 +915,25 @@ mod tests {
             drv.wait_for(&[cmd::HEARTBEAT_ADV2], SHORT),
             Err(DeviceError::Timeout("no reply 0xD9".into()))
         );
+    }
+
+    // The start of a frame whose end never came must not swallow the next reply.
+    #[test]
+    fn drain_drops_a_truncated_frame() {
+        let (host, peer) = labely_transport::memory::MemoryTransport::pair("raw", 128);
+        let mut drv = NiimbotDriver::new(Box::new(host));
+        peer.tx.send(vec![0x55, 0x55, 0xD9, 0x14, 0x00]).unwrap();
+        drv.drain_input();
+        let reply = Packet::new(cmd::RFID_INFO_RESP, vec![0]).unwrap();
+        peer.tx.send(reply.encode()).unwrap();
+        assert_eq!(drv.wait_for(&[cmd::RFID_INFO_RESP], SHORT), Ok(reply));
+    }
+
+    #[test]
+    fn drain_stops_on_a_link_that_never_goes_quiet() {
+        let (flood, reads) = Flood::new(1024, Duration::ZERO);
+        NiimbotDriver::new(Box::new(flood)).drain_input();
+        assert!(reads.load(Ordering::Relaxed) < Flood::READS);
     }
 
     #[test]
