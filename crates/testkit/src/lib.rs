@@ -391,9 +391,9 @@ struct HubState {
     paper: Option<PaperInfo>,
     /// While set, `print` blocks (until released or cancelled).
     hold: bool,
-    /// Prints currently blocked by `hold`, and scans and connects blocked by `hold_io`.
+    /// Prints currently blocked by `hold`, and other printer commands blocked by `hold_io`.
     held: usize,
-    /// While set, `scan` and `connect` block (until released).
+    /// While set, every command that asks a printer blocks (until released), except `print`.
     hold_io: bool,
     /// Media of each calibration, in order.
     calibrations: Vec<MediaType>,
@@ -485,8 +485,8 @@ impl FakeDeviceHub {
         lock(&self.state).hold = hold;
     }
 
-    /// While `hold` is true, `scan` and `connect` block, as a real scan or a printer out of
-    /// range does, so tests can run other commands meanwhile.
+    /// While `hold` is true, every call that asks a printer except `print` blocks, as a real
+    /// scan or a printer out of range does, so tests can run other commands meanwhile.
     pub fn hold_io(&self, hold: bool) {
         lock(&self.state).hold_io = hold;
     }
@@ -502,8 +502,8 @@ impl FakeDeviceHub {
         lock(&self.state).held -= 1;
     }
 
-    /// Wait (up to 5 s) until a print is blocked by [`Self::hold_prints`], or a scan or
-    /// connect by [`Self::hold_io`].
+    /// Wait (up to 5 s) until a print is blocked by [`Self::hold_prints`], or
+    /// another printer command by [`Self::hold_io`].
     pub fn wait_held(&self) -> bool {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while std::time::Instant::now() < until {
@@ -570,12 +570,14 @@ impl DeviceHub for FakeDeviceHub {
 
     fn disconnect(&self, address: &str) -> Result<(), DeviceError> {
         self.require(address)?;
+        self.io_gate();
         lock(&self.state).connected = false;
         Ok(())
     }
 
     fn status(&self, address: &str) -> Result<DeviceStatus, DeviceError> {
         self.require(address)?;
+        self.io_gate();
         Ok(DeviceStatus {
             battery_percent: Some(100),
             lid_closed: Some(true),
@@ -648,12 +650,14 @@ impl DeviceHub for FakeDeviceHub {
 
     fn calibrate(&self, address: &str, media: MediaType) -> Result<(), DeviceError> {
         self.require(address)?;
+        self.io_gate();
         lock(&self.state).calibrations.push(media);
         Ok(())
     }
 
     fn settings(&self, address: &str) -> Result<DeviceSettings, DeviceError> {
         self.require(address)?;
+        self.io_gate();
         Ok(lock(&self.state).settings.clone())
     }
 
@@ -663,6 +667,7 @@ impl DeviceHub for FakeDeviceHub {
         patch: &DeviceSettings,
     ) -> Result<DeviceSettings, DeviceError> {
         self.require(address)?;
+        self.io_gate();
         let mut st = lock(&self.state);
         if patch.auto_off_level.is_some() {
             st.settings.auto_off_level = patch.auto_off_level;

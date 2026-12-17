@@ -268,15 +268,23 @@ fn a_waited_print_does_not_hold_the_shared_session() {
 }
 
 #[test]
-fn scan_and_connect_do_not_hold_the_shared_session() {
+fn printer_commands_do_not_hold_the_shared_session() {
     let TestKit {
         session, devices, ..
     } = kit_with_label();
     let session = std::sync::Arc::new(std::sync::Mutex::new(session));
-    for (id, params) in [
+    let commands = [
         ("device.scan", json!({})),
         ("device.connect", json!({"address": FAKE_ADDRESS})),
-    ] {
+        ("device.status", json!({})),
+        ("paper.detect", json!({})),
+        ("device.calibrate", json!({})),
+        ("device.settings", json!({})),
+        ("device.set_settings", json!({"auto_off_level": 2})),
+        ("device.disconnect", json!({})),
+    ];
+    let count = commands.len();
+    for (id, params) in commands {
         devices.hold_io(true);
         let s2 = std::sync::Arc::clone(&session);
         let io = std::thread::spawn(move || shared(&s2, id, params));
@@ -299,7 +307,7 @@ fn scan_and_connect_do_not_hold_the_shared_session() {
             .unwrap()
             .elements()
             .count(),
-        3
+        1 + count
     );
 }
 

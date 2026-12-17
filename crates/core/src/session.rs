@@ -102,9 +102,9 @@ pub struct JournalEntry {
 ///
 /// Like [`Session::execute`] with the lock held, except for the commands that wait for a
 /// printer or the print queue, which declare `CommandMeta::detached`: `print.submit` (a
-/// waited print), `job.wait`, `device.scan` and `device.connect`. Those run on a
-/// [`Session::detached`] copy with the lock released, so `job.cancel`, edits and renders are
-/// served meanwhile. They must not change session state (documents, history, journal): a
+/// waited print), `job.wait`, `paper.detect` and the `device.*` commands that talk to a
+/// printer. Those run on a [`Session::detached`] copy with the lock released, so
+/// `job.cancel`, edits and renders are served meanwhile. They must not change session state (documents, history, journal): a
 /// change made on the copy is lost. A print started this way prints the documents as they
 /// were when it was called; later edits do not reach it.
 pub fn execute_shared(session: &Mutex<Session>, id: &str, params: Value) -> Envelope {

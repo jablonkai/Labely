@@ -41,8 +41,8 @@ class CommandFailure(
  * The Rust engine behind a single worker thread (ADR-0027). Every edit is a command, so the
  * shell holds no editing logic: it calls [call] and re-reads the document.
  *
- * A scan and a connect take seconds, so they run on a second thread and the engine serves
- * edits and renders meanwhile.
+ * Printer commands take seconds, so scans and connects run on a second thread, commands to
+ * the connected printer on a third, and the engine serves edits and renders meanwhile.
  *
  * The engine pushes job and printer changes (ADR-0031): [job] follows one job and [devices]
  * carries the printer events, so nothing polls.
@@ -53,6 +53,8 @@ class Engine(dataDir: String, ble: NativeBle?) : AutoCloseable {
     private val dispatcher = worker.asCoroutineDispatcher()
     private val deviceWorker = Executors.newSingleThreadExecutor { Thread(it, "labely-device") }
     private val deviceDispatcher = deviceWorker.asCoroutineDispatcher()
+    private val printerWorker = Executors.newSingleThreadExecutor { Thread(it, "labely-printer") }
+    private val printerDispatcher = printerWorker.asCoroutineDispatcher()
 
     /** The latest state of each job this session, by job id (the `job.get` result). */
     private val jobs = MutableStateFlow<Map<String, JSONObject>>(emptyMap())
@@ -100,7 +102,13 @@ class Engine(dataDir: String, ble: NativeBle?) : AutoCloseable {
 
     /** Run [id] and return its `result`, or throw [CommandFailure]. */
     suspend fun call(id: String, params: JSONObject = JSONObject()): JSONObject =
-        withContext(if (id in SLOW_DEVICE) deviceDispatcher else dispatcher) { unwrap(raw.execute(id, params.toString())) }
+        withContext(dispatcherFor(id)) { unwrap(raw.execute(id, params.toString())) }
+
+    private fun dispatcherFor(id: String) = when (id) {
+        in SLOW_DEVICE -> deviceDispatcher
+        in PRINTER_IO -> printerDispatcher
+        else -> dispatcher
+    }
 
     /** Shorthand for params given as `key to value` pairs. */
     suspend fun call(id: String, vararg params: Pair<String, Any?>): JSONObject =
@@ -147,6 +155,7 @@ class Engine(dataDir: String, ble: NativeBle?) : AutoCloseable {
         raw.setEvents(null)
         worker.shutdown()
         deviceWorker.shutdown()
+        printerWorker.shutdown()
         raw.close()
     }
 
@@ -169,6 +178,12 @@ class Engine(dataDir: String, ble: NativeBle?) : AutoCloseable {
 
         /** Commands that wait for the radio; the engine runs them without its session lock. */
         private val SLOW_DEVICE = setOf("device.scan", "device.connect")
+
+        /** Commands that wait for the connected printer; also run without the session lock. */
+        private val PRINTER_IO = setOf(
+            "device.disconnect", "device.status", "device.calibrate",
+            "device.settings", "device.set_settings", "paper.detect",
+        )
     }
 }
 

@@ -193,6 +193,7 @@ impl Command for DeviceDisconnect {
             "Disconnect printer",
             "Disconnect a printer (default: the single connected one).",
         )
+        .detached()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: AddressParams) -> Result<DisconnectOutput, CommandError> {
@@ -224,6 +225,7 @@ impl Command for DeviceStatusCmd {
              connected printer).",
         )
         .read_only()
+        .detached()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: AddressParams) -> Result<StatusOutput, CommandError> {
@@ -268,6 +270,7 @@ impl Command for DeviceCalibrate {
              it needs print permission like print.submit.",
         )
         .needs_print()
+        .detached()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: CalibrateParams) -> Result<CalibrateOutput, CommandError> {
@@ -319,6 +322,7 @@ impl Command for DeviceSettingsCmd {
              left out.",
         )
         .read_only()
+        .detached()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: AddressParams) -> Result<SettingsOutput, CommandError> {
@@ -360,6 +364,7 @@ impl Command for DeviceSetSettings {
             "Change printer settings; only the given fields change. auto_off_level 1–4, \
              sound_power and sound_bluetooth on/off. Returns the settings read back.",
         )
+        .detached()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: SetSettingsParams) -> Result<SettingsOutput, CommandError> {

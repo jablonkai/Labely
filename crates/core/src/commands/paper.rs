@@ -484,6 +484,7 @@ impl Command for PaperDetect {
              unknown barcode can be linked with paper.link.",
         )
         .read_only()
+        .detached()
     }
 
     fn run(ctx: &mut Ctx<'_>, p: DetectParams) -> Result<DetectOutput, CommandError> {

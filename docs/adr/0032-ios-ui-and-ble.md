@@ -24,7 +24,8 @@ without one.
   XCFramework has no Intel simulator slice (ADR-0030).
 - **Engine.** `Engine` runs every command on one serial queue, so commands keep their order
   and the main thread never blocks. `device.scan` and `device.connect` run on a second
-  serial queue, as on Android (ADR-0027); `call` is `async` and throws `CommandFailure`. Params and
+  serial queue and the commands that ask the connected printer on a third (#255), as on
+  Android (ADR-0027); `call` is `async` and throws `CommandFailure`. Params and
   results are a `Sendable` `JSON` enum, which keeps integers integers on the wire. Job events
   go to a lock-guarded board rather than an actor, so they keep the engine's order; `job(id)`
   is an `AsyncStream` that starts with the latest state. Device events are one `AsyncStream`.
