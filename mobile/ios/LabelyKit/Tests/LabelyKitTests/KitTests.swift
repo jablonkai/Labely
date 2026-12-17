@@ -228,6 +228,91 @@ struct StateTests {
         #expect(app.printer == nil && app.detected == nil)
     }
 
+    /// An answer that comes after the printer changed is not the new printer's (#343), also when
+    /// the new one has the same address: a reconnect is a new connection.
+    @Test(arguments: ["sim:niimbot.d110", "sim:niimbot.b21_pro"])
+    func answersOfAnEarlierConnectionAreIgnored(next: String) async throws {
+        app.prefs.autoApplyPaper = false
+        await app.newLabel(widthMm: 50, heightMm: 30).value
+        let ed = try #require(app.editor)
+        await app.connect(next, name: "").value
+        let new = try #require(app.printer)
+        await app.disconnect().value
+        await app.connect(AppState.simAddress, name: "Sim").value
+        let old = try #require(app.printer)
+
+        /// Start `read` on the old connection and replace that before the answer: tasks of the main
+        /// actor start in order, so the second runs while `read` waits for its engine call.
+        func replaced(during read: @escaping @MainActor () async -> Void) async {
+            app.printer = old
+            let reading = Task { await read() }
+            let replacing = Task {
+                app.onDeviceEvent(["address": JSON(old.address), "connected": false])
+                app.printer = new
+            }
+            await replacing.value
+            await reading.value
+        }
+
+        let app = app
+        await replaced { await app.refreshStatus() }
+        #expect(app.printerStatus == nil)
+        await replaced { _ = await app.detectPaper() }
+        #expect(app.detected == nil)
+        await replaced { await ed.refreshLoadedPaper() }
+        #expect(ed.loadedPaper == nil)
+        await replaced { await app.loadPrinterSettings().value }
+        #expect(app.printerSettings == nil)
+        await replaced { await app.setPrinterSettings(autoOffLevel: 2).value }
+        #expect(app.printerSettings == nil)
+        #expect(app.message == nil)
+
+        // The old connection is gone in the engine: neither that answer nor the end of the
+        // disconnect drops the new printer.
+        await replaced { await app.disconnectQuietly(old.address) }
+        #expect(app.printer == new)
+        await replaced { await app.refreshStatus() }
+        #expect(app.printer == new)
+        let roll = PaperDetect.from(["rfid": true, "barcode": "new"])
+        app.printer = old
+        let reading = Task { await app.detectPaper() }
+        let replacing = Task {
+            app.printer = new
+            app.detected = roll
+        }
+        await replacing.value
+        #expect(await reading.value == nil)
+        #expect(app.detected == roll)
+    }
+
+    /// Two connects at once: the printer that comes last does not show the roll of the other.
+    @Test func aPrinterConnectedMeanwhileLeavesNothingBehind() async throws {
+        await app.connect(AppState.simAddress, name: "Sim").value
+        let first = try #require(app.printer)
+        await app.disconnect().value
+        let connecting = Task { try await app.connectNow("sim:niimbot.d110") }
+        let other = Task {
+            app.printer = first
+            app.detected = PaperDetect.from(["rfid": true, "barcode": "first"])
+        }
+        await other.value
+        let second = try await connecting.value
+        #expect(app.printer == second && app.detected == nil)
+    }
+
+    /// The template list for a roll that is no longer loaded does not come after the newer one.
+    @Test func anOlderTemplateListIsIgnored() async {
+        let older = Task { await app.loadTemplates() }
+        // The newer list fails, so only the older one could fill `templates`.
+        let newer = Task {
+            app.detected = PaperDetect.from(["rfid": true, "paper": ["id": "no-such-paper"]])
+            await app.loadTemplates()
+        }
+        await older.value
+        await newer.value
+        #expect(app.templates.isEmpty && app.message != nil)
+    }
+
     @Test func failuresBecomeMessages() async {
         await app.connect("sim:no.such_model", name: "").value
         #expect(app.printer == nil)

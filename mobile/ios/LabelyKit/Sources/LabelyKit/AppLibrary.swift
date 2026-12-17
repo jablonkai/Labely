@@ -253,12 +253,13 @@ extension AppState {
         }
         // Without `doc_id` the engine compares with its active document; that is not asked for
         // here, so only the roll itself is kept.
-        guard let r = try? await engine.call("paper.detect", ["address": JSON(p.address)]) else {
-            await setDetected(nil)
-            return nil
-        }
-        await setDetected(PaperDetect.from(r))
-        return detected
+        let asked = connection
+        let r = try? await engine.call("paper.detect", ["address": JSON(p.address)])
+        // The connection ended meanwhile: its roll is no longer the loaded one.
+        guard connection == asked else { return nil }
+        let d = r.map(PaperDetect.from)
+        await setDetected(d)
+        return d
     }
 
     /// Keep the detected roll; a different roll re-reads the templates that fit it.

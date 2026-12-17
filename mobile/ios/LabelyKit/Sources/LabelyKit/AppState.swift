@@ -97,10 +97,14 @@ public final class AppState {
     /// The connected printer and its last status.
     public internal(set) var printer: Device? {
         didSet {
-            if printer?.address != oldValue?.address { printerSettings = nil }
+            connection += 1
+            printerSettings = nil
             if let m = printer?.model { rememberModel(m) }
         }
     }
+    /// Counts the changes of `printer`. A reconnect to the same address is a new connection too, so
+    /// an answer of the printer is kept only while this is what it was when the call began (#343).
+    @ObservationIgnored private(set) var connection = 0
     public internal(set) var printerStatus: DeviceStatus?
     /// The connected printer's own settings, once `loadPrinterSettings` has read them.
     public internal(set) var printerSettings: PrinterSettings?
@@ -239,12 +243,18 @@ public final class AppState {
 
     // MARK: - Templates
 
+    /// Counts `loadTemplates` calls, so the list of an older one never replaces a newer one's.
+    @ObservationIgnored private var templatesLoad = 0
+
     public func loadTemplates() async {
+        templatesLoad += 1
+        let load = templatesLoad
         await report {
             // With the loaded roll, the templates that fit it come first (`fits`).
             var params: JSON = [:]
             if let id = detected?.paper?.id { params = ["paper": JSON(id)] }
             let r = try await engine.call("template.list", params)
+            guard load == templatesLoad else { return }
             templates = Template.list(r)
             templateFolders = (r["folders"]?.array ?? []).compactMap(\.string)
             for t in templates where thumbs[t.ref] == nil {
@@ -541,9 +551,12 @@ public final class AppState {
         guard let dev = Device.from(try await engine.call("device.connect", ["address": JSON(address)])) else {
             throw CommandFailure(code: "internal", message: "device.connect returned no device", hint: nil)
         }
+        // Another connect may have finished meanwhile: what was read from its printer goes.
+        let hadRoll = dropPrinter()
         printer = dev
         if remember { rememberPrinter(address, name: name.isEmpty ? dev.name : name) }
         await refreshStatus()
+        if hadRoll { await loadTemplates() }
         return dev
     }
 
@@ -563,8 +576,9 @@ public final class AppState {
     }
 
     func disconnectQuietly(_ address: String) async {
+        let asked = connection
         _ = try? await engine.call("device.disconnect", ["address": JSON(address)])
-        if dropPrinter() { await loadTemplates() }
+        if connection == asked, dropPrinter() { await loadTemplates() }
     }
 
     /// The connection ended: drop the printer and the roll read from it, so the new-label and
@@ -580,10 +594,12 @@ public final class AppState {
 
     public func refreshStatus() async {
         guard let p = printer else { return }
+        let asked = connection
         do {
-            printerStatus = DeviceStatus.from(try await engine.call("device.status", ["address": JSON(p.address)]))
+            let status = DeviceStatus.from(try await engine.call("device.status", ["address": JSON(p.address)]))
+            if connection == asked { printerStatus = status }
         } catch let e as CommandFailure where e.code == "device_unavailable" || e.code == "not_found" {
-            if dropPrinter() { await loadTemplates() }
+            if connection == asked, dropPrinter() { await loadTemplates() }
         } catch {
             // The next refresh asks again.
         }
@@ -606,10 +622,11 @@ public final class AppState {
     @discardableResult
     public func loadPrinterSettings() -> Task<Void, Never> {
         guard let p = printer else { return Task {} }
+        let asked = connection
         return Task {
             await report {
                 let r = try await engine.call("device.settings", ["address": JSON(p.address)])
-                if printer?.address == p.address { printerSettings = PrinterSettings.from(r) }
+                if connection == asked { printerSettings = PrinterSettings.from(r) }
             }
         }
     }
@@ -618,13 +635,14 @@ public final class AppState {
     @discardableResult
     public func setPrinterSettings(autoOffLevel: Int? = nil, soundPower: Bool? = nil, soundBluetooth: Bool? = nil) -> Task<Void, Never> {
         guard let p = printer else { return Task {} }
+        let asked = connection
         return Task {
             await report {
                 let r = try await engine.call("device.set_settings", [
                     "address": JSON(p.address), "auto_off_level": JSON(autoOffLevel),
                     "sound_power": soundPower.map { JSON($0) }, "sound_bluetooth": soundBluetooth.map { JSON($0) },
                 ])
-                if printer?.address == p.address { printerSettings = PrinterSettings.from(r) }
+                if connection == asked { printerSettings = PrinterSettings.from(r) }
             }
         }
     }
