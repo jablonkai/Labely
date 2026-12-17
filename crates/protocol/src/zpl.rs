@@ -128,7 +128,7 @@ fn hex_rows(hex: &str, row_bytes: u32) -> Option<Raster> {
         .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16))
         .collect::<Result<_, _>>()
         .ok()?;
-    let mut raster = Raster::new(row_bytes * 8);
+    let mut raster = Raster::new(row_bytes.checked_mul(8)?);
     raster.push_rows(&bytes);
     Some(raster)
 }
@@ -262,6 +262,11 @@ mod tests {
         assert_eq!(decode(b"^XA^FO0,0"), Err(DecodeError::Truncated));
         assert_eq!(
             decode(b"^XA^GFA,2,2,1,FF^FS^XZ"),
+            Err(DecodeError::BadArguments(3))
+        );
+        // The width in dots does not fit.
+        assert_eq!(
+            decode(b"^XA^GFA,0,0,536870912,^FS^XZ"),
             Err(DecodeError::BadArguments(3))
         );
         assert_eq!(decode(b"^XA^ZZ1^XZ"), Err(DecodeError::Unknown(3)));

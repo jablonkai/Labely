@@ -162,14 +162,18 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<DecodedLabel>, DecodeError> {
             let [0, 0, width_bytes, height, 0] = nums[..] else {
                 return Err(DecodeError::BadArguments(i));
             };
-            let len = width_bytes as usize * height as usize;
-            let data = rest
-                .get(end + 1..end + 1 + len)
+            let data = (width_bytes as usize)
+                .checked_mul(height as usize)
+                .and_then(|len| rest[end + 1..].get(..len))
                 .ok_or(DecodeError::Truncated(i))?;
+            let len = data.len();
             if rest.get(end + 1 + len..end + 3 + len) != Some(b"\r\n") {
                 return Err(DecodeError::Truncated(i));
             }
-            let mut raster = Raster::new(width_bytes * 8);
+            let width = width_bytes
+                .checked_mul(8)
+                .ok_or(DecodeError::BadArguments(i))?;
+            let mut raster = Raster::new(width);
             raster.push_rows(&data.iter().map(|b| !b).collect::<Vec<u8>>());
             bitmap = Some(raster);
             i += end + 3 + len;
@@ -212,7 +216,9 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<DecodedLabel>, DecodeError> {
                     .map_err(|_| DecodeError::BadArguments(i))?;
                 labels.push(DecodedLabel {
                     raster: bitmap.clone().ok_or(DecodeError::NothingToPrint(i))?,
-                    copies: sets * copies,
+                    copies: sets
+                        .checked_mul(copies)
+                        .ok_or(DecodeError::BadArguments(i))?,
                     size_mm,
                     media,
                     density,
@@ -288,6 +294,23 @@ mod tests {
         assert_eq!(
             decode(b"BITMAP 5,0,1,1,0,\x00\r\n"),
             Err(DecodeError::BadArguments(0))
+        );
+    }
+
+    #[test]
+    fn decode_rejects_sizes_that_overflow() {
+        assert_eq!(
+            decode(b"BITMAP 0,0,4294967295,4294967295,0,\x00\r\n"),
+            Err(DecodeError::Truncated(0))
+        );
+        // No rows, so no data is missing, but the width in dots does not fit.
+        assert_eq!(
+            decode(b"BITMAP 0,0,536870912,0,0,\r\n"),
+            Err(DecodeError::BadArguments(0))
+        );
+        assert_eq!(
+            decode(b"BITMAP 0,0,1,1,0,\x00\r\nPRINT 65536,65536\r\n"),
+            Err(DecodeError::BadArguments(20))
         );
     }
 
