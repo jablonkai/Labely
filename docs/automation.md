@@ -60,7 +60,9 @@ curl -s http://127.0.0.1:7878/print \
 ```
 
 The connection file holds the `/mcp` URL (the port can differ from 7878) and the token; both
-change when the studio restarts. `/print` is on the same host and port.
+change when the studio restarts. `/print` is on the same host and port. Call it as `127.0.0.1`
+or `localhost`: a request whose `Host` is another name is refused, also when that name leads to
+this computer.
 
 | Field | Meaning |
 |---|---|
@@ -87,9 +89,9 @@ not send a print again because an answer was slow or lost: look the job up first
 | Status | When |
 |---|---|
 | 200 | Printed; or queued, without `template` or with `"wait": false`. |
-| 400 | The body is not the JSON described above (`bad_params`). |
+| 400 | The body is not the JSON described above, or the request has no `Host` header or several (`bad_params`). |
 | 401 | No or wrong bearer token. |
-| 403 | Printing is not allowed, a path is outside the roots, or the `Origin` is not local. |
+| 403 | Printing is not allowed, a path is outside the roots, or the `Origin` or `Host` is not local. |
 | 404 | The template or data file does not exist. |
 | 409 | No `template` and no document is open. |
 | 413 | The body is larger than 2 MiB; pass a large table as `data.path`. |
