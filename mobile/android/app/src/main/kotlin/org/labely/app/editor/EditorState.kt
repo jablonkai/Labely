@@ -789,6 +789,10 @@ class EditorState(val app: AppState, val docId: String) {
     suspend fun shareLink(qr: Boolean): ShareLink =
         ShareLink.from(engine.call("doc.share_link", "doc_id" to docId, "qr_png" to qr))
 
+    /** What the last [export] wrote, for the system picker's answer; it outlives the sheet's activity. */
+    var exported: List<File> = emptyList()
+        private set
+
     /**
      * Write the label into the engine's `exports/` folder (emptied first) and return the files:
      * one PNG or PDF, or with [all] records one PNG per record (a PDF holds them as pages).
@@ -796,6 +800,7 @@ class EditorState(val app: AppState, val docId: String) {
      */
     suspend fun export(format: ExportFormat, dpi: Int, all: Boolean, sheet: SheetOptions? = null): List<File> {
         val d = doc ?: return emptyList()
+        exported = emptyList()
         val dir = app.exportsDir
         withContext(Dispatchers.IO) {
             dir.deleteRecursively()
@@ -813,6 +818,7 @@ class EditorState(val app: AppState, val docId: String) {
                 engine.call("export.png", "doc_id" to docId, "path" to f.path, "dpi" to dpi, "record" to records?.get(i))
             }
         }
+        exported = files
         return files
     }
 

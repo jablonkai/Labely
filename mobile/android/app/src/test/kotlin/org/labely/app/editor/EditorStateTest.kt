@@ -182,6 +182,9 @@ class EditorStateTest {
         assertTrue(pdf.readText(Charsets.ISO_8859_1).startsWith("%PDF"))
         // The folder is emptied before each export.
         assertEquals(listOf("$name.pdf"), app.exportsDir.list()!!.toList())
+        // What the system picker's answer saves, whatever else is in the folder (#286).
+        java.io.File(app.exportsDir, "0.pdf").writeText("x")
+        assertEquals(listOf(pdf), ed.exported)
     }
 
     @Test

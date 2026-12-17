@@ -5,11 +5,17 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -128,13 +134,82 @@ class LabelListTest {
 
     @Test
     fun partFilesOfAKilledAppAreRemovedAtStart() {
+        onMain { app.prepared.join() }
         val dir = app.labelsDir
         val part = File(dir, "left-behind$PART_SUFFIX").also { it.writeText("x") }
         val label = File(dir, "keep.labely").also { it.writeText("x") }
-        AppState(context, app.engine, app.scope)
+        onMain { AppState(context, app.engine, app.scope).prepared.join() }
         assertFalse(part.exists())
         assertTrue(label.exists())
         label.delete()
+    }
+
+    /** The clean-up at start runs off the main thread and must not take a file picked meanwhile (#286). */
+    @Test
+    fun aFilePickedWhileTheAppStartsIsOpened() {
+        val first = saveLabel()
+        val picked = File(context.cacheDir, "picked.labely").also { File(first.path).copyTo(it, overwrite = true) }
+        app.labelsDir.deleteRecursively()
+        onMain {
+            val state = AppState(context, app.engine, app.scope)
+            state.openPicked { picked.copyTo(it) }.join()
+            assertEquals(null, state.message)
+            assertTrue(File(state.recents.first().path).isFile)
+            state.closeEditor()
+        }
+    }
+
+    /** The stored list is there before anything is read from disk; an entry without a file then goes (#286). */
+    @Test
+    fun theStoredListShowsAtOnceAndLosesMissingFilesAtStart() {
+        val kept = saveLabel()
+        val gone = Recent(File(app.labelsDir, "gone.labely").path, "Gone", 40.0, 12.0)
+        onMain { app.remember(gone, null) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        try {
+            val state = AppState(context, app.engine, scope)
+            assertEquals(listOf(gone, kept), state.recents)
+            onMain {
+                state.start()
+                withTimeout(200_000) { while (state.recents != listOf(kept)) delay(20) }
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /** A printer event that ends the connection clears what was read from the printer (#286). */
+    @Test
+    fun aDisconnectEventClearsTheRollTheSettingsAndTheFits() {
+        val barcode = onMain {
+            app.connectNow(SIM_ADDRESS, "Sim")
+            app.detectPaper()!!.barcode!!
+        }
+        try {
+            onMain {
+                val paper = Paper.list(app.engine.call("paper.list", "query" to "50x30")).first()
+                app.engine.call("paper.link", "barcode" to barcode, "id" to paper.id)
+                app.detectPaper()
+                app.loadSettings()
+            }
+            assertNotNull(app.printerSettings)
+            assertTrue(app.templates.isNotEmpty() && app.templates.all { it.fits != null })
+
+            // Not through the app: only the engine's event tells it.
+            onMain {
+                app.engine.call("device.disconnect", "address" to SIM_ADDRESS)
+                withTimeoutOrNull(200_000) { while (app.printer != null || app.templates.any { it.fits != null }) delay(20) }
+            }
+            assertEquals(null, app.printer)
+            assertEquals(null, app.detected)
+            assertEquals(null, app.printerSettings)
+            assertTrue(app.templates.isNotEmpty() && app.templates.all { it.fits == null })
+        } finally {
+            onMain {
+                runCatching { app.engine.call("device.disconnect", "address" to SIM_ADDRESS) }
+                app.engine.call("paper.unlink", "barcode" to barcode)
+            }
+        }
     }
 
     /** A status refresh that finds the printer gone drops the roll read from it too (#182). */

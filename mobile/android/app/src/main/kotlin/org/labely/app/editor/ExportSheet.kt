@@ -76,7 +76,7 @@ fun ExportSheet(ed: EditorState, onDismiss: () -> Unit) {
     /** Copy the files the last export wrote to where the user chose. */
     fun save(write: suspend (List<File>) -> Unit) = app.scope.launch {
         app.report {
-            write(app.exportsDir.listFiles().orEmpty().sortedBy { it.name })
+            write(ed.exported)
             app.message = exported
         }
         onDismiss()
