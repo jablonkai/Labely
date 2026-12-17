@@ -83,10 +83,10 @@ impl Job {
             ));
         }
         if template.is_none() {
-            // The host's own session may answer on a deadline (the studio's UI thread has
-            // 30 s). A waited print that outlives it would look like a failure while the
-            // labels come out, and a caller that retries would print them twice. So this
-            // path never waits: the job is queued and the answer carries its `job_id`.
+            // A host may answer from its own session on a deadline. A waited print that
+            // outlives it would look like a failure while the labels come out, and a caller
+            // that retries would print them twice. So this path never waits: the job is
+            // queued and the answer carries its `job_id`.
             match print.get("wait") {
                 None | Some(Value::Null) | Some(Value::Bool(false)) => {}
                 Some(_) => {

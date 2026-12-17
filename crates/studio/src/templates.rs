@@ -1,14 +1,19 @@
 //! Template gallery and "save as template" dialogs (ADR-0018). Every library change runs a
 //! `template.*` command; the gallery only caches the listing and thumbnails.
 
+use std::time::{Duration, Instant};
+
 use egui::{CornerRadius, Margin, RichText, Stroke, Ui, vec2};
 use labely_core::command::Reason;
 use labely_core::commands::template::{self, Category, TemplateInfo};
 use labely_core::services::RenderOptions;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::app::LabelyApp;
 use crate::{icons, theme};
+
+/// Time one frame may spend on rendering thumbnails; at least one is rendered.
+const THUMB_BUDGET: Duration = Duration::from_millis(8);
 
 /// Which group the gallery shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,7 +138,34 @@ pub(crate) fn list(app: &mut LabelyApp) -> Option<(Vec<TemplateInfo>, Vec<String
     Some((templates, folders))
 }
 
-/// Grey thumbnail of a template, cached by reference.
+/// Command `id` writes to the template library, itself or as a batch step.
+pub(crate) fn writes_library(id: &str, params: &Value) -> bool {
+    match id {
+        "template.save" | "template.move" | "template.duplicate" | "template.delete"
+        | "template.folder" => true,
+        "command.batch" => params["steps"].as_array().is_some_and(|steps| {
+            steps
+                .iter()
+                .any(|s| writes_library(s["id"].as_str().unwrap_or_default(), &s["params"]))
+        }),
+        _ => false,
+    }
+}
+
+/// Forget what is cached of the user's templates: they may have changed.
+pub(crate) fn library_changed(app: &mut LabelyApp) {
+    forget_own_thumbs(app);
+    app.ui.template_cache = None;
+    app.ui.gallery.stale = true;
+}
+
+/// The starters are built in, so their thumbnails stay.
+fn forget_own_thumbs(app: &mut LabelyApp) {
+    app.thumbs.retain(|r, _| r.starts_with("starter:"));
+}
+
+/// Grey thumbnail of a template, cached by reference. Call it only for what is on screen:
+/// it renders here. Past [`THUMB_BUDGET`] it is `None` and the next frame carries on.
 pub(crate) fn thumbnail(
     app: &mut LabelyApp,
     ctx: &egui::Context,
@@ -142,6 +174,15 @@ pub(crate) fn thumbnail(
     if let Some(cached) = app.thumbs.get(&t.reference) {
         return cached.clone();
     }
+    let frame = ctx.cumulative_frame_nr();
+    if app.thumb_work.0 != frame {
+        app.thumb_work = (frame, Duration::ZERO);
+    }
+    if app.thumb_work.1 >= THUMB_BUDGET {
+        ctx.request_repaint_after(Duration::from_millis(1));
+        return None;
+    }
+    let started = Instant::now();
     let texture = (|| {
         let doc = template::load(&app.session, &t.reference).ok()?;
         let dpi = (110.0 * 25.4 / doc.label.width_mm.max(doc.label.height_mm)).clamp(40.0, 203.0);
@@ -166,6 +207,7 @@ pub(crate) fn thumbnail(
             egui::TextureOptions::LINEAR,
         ))
     })();
+    app.thumb_work.1 += started.elapsed();
     app.thumbs.insert(t.reference.clone(), texture.clone());
     texture
 }
@@ -191,7 +233,7 @@ pub fn library_page(app: &mut LabelyApp, ui: &mut Ui) {
             g.templates = templates;
             g.folders = folders;
         }
-        app.thumbs.clear();
+        forget_own_thumbs(app);
         app.ui.template_cache = None;
         g.stale = false;
     }
@@ -469,7 +511,6 @@ fn cards(app: &mut LabelyApp, ui: &mut Ui, g: &mut Gallery, height: f32) {
         ui.label(RichText::new(app.i18n.t("templates-empty")).color(theme::pal().muted));
         return;
     }
-    let ctx = ui.ctx().clone();
     let mut open = None;
     egui::ScrollArea::vertical()
         .id_salt("template-cards")
@@ -484,18 +525,9 @@ fn cards(app: &mut LabelyApp, ui: &mut Ui, g: &mut Gallery, height: f32) {
                 for t in &items {
                     let selected = g.selected.as_deref() == Some(t.reference.as_str());
                     let name = display_name(app, t);
-                    let thumb = thumbnail(app, &ctx, t);
                     let size = format!("{} × {} mm", mm(t.width_mm), mm(t.height_mm));
                     let fits = (t.fits == Some(true)).then(|| app.i18n.t("templates-fits"));
-                    let resp = card(
-                        ui,
-                        &name,
-                        &size,
-                        fits.as_deref(),
-                        thumb.as_ref(),
-                        w,
-                        selected,
-                    );
+                    let resp = card(app, ui, t, &name, &size, fits.as_deref(), w, selected);
                     if resp.clicked() {
                         g.selected = Some(t.reference.clone());
                         g.rename = name.clone();
@@ -513,12 +545,14 @@ fn cards(app: &mut LabelyApp, ui: &mut Ui, g: &mut Gallery, height: f32) {
 
 /// Template card: thumbnail on a grey well, name, size and the "fits the roll" note; named by
 /// the template name.
+#[allow(clippy::too_many_arguments)]
 fn card(
+    app: &mut LabelyApp,
     ui: &mut Ui,
+    t: &TemplateInfo,
     name: &str,
     size: &str,
     fits: Option<&str>,
-    thumb: Option<&egui::TextureHandle>,
     width: f32,
     selected: bool,
 ) -> egui::Response {
@@ -532,6 +566,7 @@ fn card(
     if !ui.is_rect_visible(rect) {
         return resp;
     }
+    let thumb = thumbnail(app, ui.ctx(), t);
     let p = ui.painter();
     let stroke = if selected {
         Stroke::new(2.0, theme::pal().primary)
@@ -859,4 +894,110 @@ pub fn save(app: &mut LabelyApp, ui: &mut Ui, f: &mut SaveForm) -> bool {
         }
     });
     close
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::panic)]
+
+    use egui_kittest::Harness;
+
+    use super::*;
+    use crate::app::StudioOptions;
+
+    fn app(dir: &std::path::Path) -> LabelyApp {
+        LabelyApp::new(
+            None,
+            StudioOptions {
+                mcp: false,
+                native_dialogs: false,
+                template_dir: Some(dir.join("templates")),
+                history_dir: Some(dir.join("history")),
+                paper_file: Some(dir.join("papers.json")),
+                prefs_file: Some(dir.join("prefs.json")),
+                recovery_dir: Some(dir.join("recovery")),
+                ..StudioOptions::default()
+            },
+        )
+    }
+
+    fn harness(app: LabelyApp) -> Harness<'static, LabelyApp> {
+        Harness::builder()
+            .with_size(vec2(1280.0, 860.0))
+            .build_ui_state(|ui, app: &mut LabelyApp| app.show(ui), app)
+    }
+
+    /// Issue #261: the page renders what is on screen, and keeps the starters.
+    #[test]
+    fn only_visible_templates_are_rendered_and_starters_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        open_library(&mut app);
+        let mut h = harness(app);
+        // More frames than cards, so the budget does not matter.
+        h.run_steps(60);
+        let starters = h.state().ui.gallery.templates.len();
+        let first = h.state().thumbs.clone();
+        assert!(
+            !first.is_empty() && first.len() < starters,
+            "{} of {starters} rendered",
+            first.len()
+        );
+        assert!(first.values().all(Option::is_some));
+
+        open_library(h.state_mut());
+        h.run_steps(3);
+        let again = &h.state().thumbs;
+        assert_eq!(again.len(), first.len());
+        for (r, tex) in &first {
+            let id = |t: &Option<egui::TextureHandle>| t.as_ref().map(egui::TextureHandle::id);
+            assert_eq!(id(&again[r]), id(tex), "{r} was rendered again");
+        }
+    }
+
+    #[test]
+    fn a_frame_over_its_budget_leaves_thumbnails_to_the_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        let t = list(&mut app).unwrap().0.remove(0);
+        let ctx = egui::Context::default();
+        app.thumb_work = (ctx.cumulative_frame_nr(), THUMB_BUDGET);
+        assert!(thumbnail(&mut app, &ctx, &t).is_none());
+        assert!(app.thumbs.is_empty(), "not remembered as a failure");
+        // Another frame.
+        app.thumb_work.0 += 1;
+        assert!(thumbnail(&mut app, &ctx, &t).is_some());
+        assert!(app.thumb_work.1 > Duration::ZERO);
+    }
+
+    #[test]
+    fn saving_a_template_drops_its_old_thumbnail() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        assert!(
+            app.run("doc.new", json!({"width_mm": 30, "height_mm": 20}))
+                .ok
+        );
+        let save = json!({"name": "Mine", "overwrite": true});
+        for (id, params) in [
+            ("template.save", save.clone()),
+            (
+                "command.batch",
+                json!({"atomic": false, "steps": [{"id": "template.save", "params": save}]}),
+            ),
+        ] {
+            app.thumbs.insert("starter:price-tag".into(), None);
+            app.thumbs.insert("Mine".into(), None);
+            app.ui.template_cache = Some(Vec::new());
+            app.ui.gallery.stale = false;
+            let env = app.run(id, params);
+            assert!(env.ok, "{:?}", env.error);
+            assert_eq!(
+                app.thumbs.keys().collect::<Vec<_>>(),
+                ["starter:price-tag"],
+                "{id}"
+            );
+            assert!(app.ui.template_cache.is_none() && app.ui.gallery.stale);
+        }
+    }
 }

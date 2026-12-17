@@ -28,7 +28,10 @@
     `--allow-print`.
   - File access is limited to the configured read and write roots.
 - **Threading.** Studio calls reach the UI thread through a channel with a deadline. They are
-  deferred during gestures and dialogs.
+  deferred during gestures and dialogs. Update (#261): a command that waits for a printer or
+  the print queue (`CommandMeta::detached`) only starts there. It runs on the thread of the
+  call, on a detached copy of the session under the agent policy of that moment, with no
+  deadline.
 
 ## Consequences
 - Update (#215): the studio's listener also serves `POST /print` behind the same guard
