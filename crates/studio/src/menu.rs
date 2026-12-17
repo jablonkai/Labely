@@ -257,8 +257,8 @@ fn extra_items(app: &mut LabelyApp, ui: &mut Ui, menu: &str) {
                 )
                 .clicked()
             {
-                if let Some((_, text)) = app.ui.clipboard.clone() {
-                    paste_text(app, &text);
+                if let Some(copied) = app.ui.clipboard.clone() {
+                    paste_text(app, &copied.text);
                 }
                 ui.close();
             }
@@ -487,6 +487,17 @@ pub fn shortcuts(app: &mut LabelyApp, ctx: &Context) {
 /// Marker of studio clipboard text.
 pub const CLIPBOARD_FORMAT: &str = "labely/elements";
 
+/// The last studio copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Copied {
+    /// Document it came from.
+    pub doc_id: String,
+    /// What was put on the system clipboard.
+    pub text: String,
+    /// How often it was pasted back into that document.
+    pub pastes: u32,
+}
+
 /// Put the selected elements (and the images they use) on the clipboard as JSON.
 pub fn copy_selection(app: &mut LabelyApp, ctx: &Context, cut: bool) {
     let ids = app.selection();
@@ -513,7 +524,11 @@ pub fn copy_selection(app: &mut LabelyApp, ctx: &Context, cut: bool) {
     .to_string();
     let doc_id = doc_id.to_owned();
     ctx.copy_text(text.clone());
-    app.ui.clipboard = Some((doc_id, text));
+    app.ui.clipboard = Some(Copied {
+        doc_id,
+        text,
+        pastes: 0,
+    });
     if cut {
         app.run_reporting("element.delete", json!({ "ids": ids }));
     }
@@ -534,13 +549,14 @@ pub fn paste_text(app: &mut LabelyApp, text: &str) {
         }
         return;
     };
-    // Into the document it came from, a paste lands 1 mm off the originals.
-    let same_doc = app
+    // Into the document it came from, each paste lands 1 mm further off the originals.
+    let same_doc = |c: &&mut Copied| c.doc_id == doc_id && c.text == text;
+    let offset = app
         .ui
         .clipboard
-        .as_ref()
-        .is_some_and(|(d, t)| *d == doc_id && t == text);
-    let offset = if same_doc { 1.0 } else { 0.0 };
+        .as_mut()
+        .filter(same_doc)
+        .map_or(0.0, |c| f64::from(c.pastes) + 1.0);
     let env = app.run_reporting(
         "element.paste",
         json!({
@@ -563,19 +579,10 @@ pub fn paste_text(app: &mut LabelyApp, text: &str) {
             .collect();
         app.select(&ids);
     }
-    // Pasting again moves on by another millimetre.
-    if same_doc
-        && let Some(mut v) = serde_json::from_str::<Value>(text).ok()
-        && let Some(els) = v["elements"].as_array_mut()
+    if env.ok
+        && let Some(c) = app.ui.clipboard.as_mut().filter(same_doc)
     {
-        for e in els {
-            for k in ["x_mm", "y_mm"] {
-                if let Some(n) = e[k].as_f64() {
-                    e[k] = json!(n + 1.0);
-                }
-            }
-        }
-        app.ui.clipboard = Some((doc_id, v.to_string()));
+        c.pastes += 1;
     }
 }
 
@@ -725,8 +732,7 @@ pub fn invoke(app: &mut LabelyApp, id: &str) {
         }
         "doc.set_label" => app.select(&[]),
         "doc.check" => {
-            let env = app.run_reporting("doc.check", json!({}));
-            app.ui.check = env.result;
+            app.run_check();
             app.ui.show_check = true;
         }
         "render.preview" => app.ui.show_preview = !app.ui.show_preview,

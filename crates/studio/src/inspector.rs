@@ -763,7 +763,8 @@ pub fn qr_section(
 ) {
     divider(ui);
     theme::section(ui, &app.i18n.t("props-qr"));
-    let key = egui::Id::unique(("qr-content", id.0));
+    // Element ids repeat between documents.
+    let key = egui::Id::unique(("qr-content", app.session.active_doc_id(), id.0));
     let mut st = ui
         .data(|d| d.get_temp::<QrState>(key))
         .filter(|s| s.data == data)
@@ -1413,7 +1414,7 @@ pub fn check_cards(app: &mut LabelyApp, ui: &mut Ui) {
             }
         });
     });
-    let Some(check) = app.ui.check.clone() else {
+    let Some(check) = app.check_result().cloned() else {
         ui.label(
             RichText::new(app.i18n.t("check-not-run"))
                 .size(12.0)
