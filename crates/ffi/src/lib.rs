@@ -124,7 +124,7 @@ impl LabelyEngine {
     /// (`{"ok": true, "result": …}` or `{"ok": false, "error": …}`), as over MCP.
     pub fn execute(&self, id: String, params_json: String) -> String {
         let env = match parse_params(&params_json) {
-            // Scans, connects and waited prints run with the session unlocked, so edits and
+            // Commands that wait for a printer run with the session unlocked, so edits and
             // renders on other threads are served meanwhile.
             Ok(params) => labely_core::execute_shared(&self.session, &id, params),
             Err(e) => Envelope::failure(e),

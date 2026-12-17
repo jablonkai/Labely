@@ -25,8 +25,8 @@ public struct CommandFailure: Error, LocalizedError, Equatable {
 /// The Rust engine behind one serial queue (ADR-0032), as `Engine` on Android (ADR-0027).
 /// Every edit is a command, so the shell holds no editing logic: it calls `call` and re-reads
 /// the document. Commands run in the order they are called and never on the main thread.
-/// A scan and a connect take seconds, so they run on a second queue and the engine serves
-/// edits and renders meanwhile.
+/// Printer commands take seconds, so scans and connects run on a second queue, commands to the
+/// connected printer on a third, and the engine serves edits and renders meanwhile.
 ///
 /// The engine pushes job and printer changes (ADR-0031): `job(_:)` follows one job and
 /// `devices` carries the printer events, so nothing polls.
@@ -39,8 +39,14 @@ public final class Engine: Sendable {
     private let raw: LabelyEngine
     private let queue = DispatchQueue(label: "labely-engine", qos: .userInitiated)
     private let deviceQueue = DispatchQueue(label: "labely-device", qos: .userInitiated)
+    private let printerQueue = DispatchQueue(label: "labely-printer", qos: .userInitiated)
     /// Commands that wait for the radio; the engine runs them without its session lock.
     private static let slowDevice: Set<String> = ["device.scan", "device.connect"]
+    /// Commands that wait for the connected printer; also run without the session lock.
+    private static let printerIO: Set<String> = [
+        "device.disconnect", "device.status", "device.calibrate",
+        "device.settings", "device.set_settings", "paper.detect",
+    ]
     private let jobs = JobBoard()
 
     /// Printer events: `{"address", "connected", "device"?, "status"?, "lost"?}` after
@@ -71,7 +77,13 @@ public final class Engine: Sendable {
     @discardableResult
     public func call(_ id: String, _ params: JSON = [:]) async throws -> JSON {
         let text = params.text
-        let lane = Engine.slowDevice.contains(id) ? deviceQueue : queue
+        let lane = if Engine.slowDevice.contains(id) {
+            deviceQueue
+        } else if Engine.printerIO.contains(id) {
+            printerQueue
+        } else {
+            queue
+        }
         return try await run(on: lane) { raw in try Engine.unwrap(raw.execute(id: id, paramsJson: text)) }
     }
 

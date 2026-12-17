@@ -23,14 +23,19 @@ struct ShellBle {
     connects: Mutex<Vec<String>>,
     /// `open` flag of each link; clearing one drops the link as walking out of range does.
     links: Mutex<Vec<Arc<AtomicBool>>>,
-    /// While set, `scan` and `connect` block, as a real scan or a printer out of range does.
+    gate: Arc<Gate>,
+}
+
+/// Blocks the callbacks into the shell, as a scan or a slow printer does.
+#[derive(Default)]
+struct Gate {
     hold: AtomicBool,
-    /// Scans and connects blocked by `hold` right now.
+    /// Callbacks blocked by `hold` right now.
     held: AtomicUsize,
 }
 
-impl ShellBle {
-    fn gate(&self) {
+impl Gate {
+    fn pass(&self) {
         if !self.hold.load(Ordering::Acquire) {
             return;
         }
@@ -41,7 +46,7 @@ impl ShellBle {
         self.held.fetch_sub(1, Ordering::AcqRel);
     }
 
-    /// Wait (up to 5 s) until a scan or connect is blocked by `hold`.
+    /// Wait (up to 5 s) until a callback is blocked by `hold`.
     fn wait_held(&self) -> bool {
         let until = std::time::Instant::now() + Duration::from_secs(5);
         while std::time::Instant::now() < until {
@@ -55,6 +60,7 @@ impl ShellBle {
 }
 
 struct ShellLink {
+    gate: Arc<Gate>,
     t: Arc<Mutex<MemoryTransport>>,
     open: Arc<AtomicBool>,
 }
@@ -66,6 +72,7 @@ impl NativeBleLink for ShellLink {
             "chunk of {} bytes over the MTU",
             bytes.len()
         );
+        self.gate.pass();
         self.t
             .lock()
             .unwrap()
@@ -81,6 +88,7 @@ impl NativeBleLink for ShellLink {
         "B21_Pro-1234".into()
     }
     fn disconnect(&self) {
+        self.gate.pass();
         self.open.store(false, Ordering::Release);
     }
 }
@@ -95,7 +103,7 @@ impl NativeBle for ShellBle {
             name_prefixes.iter().any(|p| p == "B21"),
             "{name_prefixes:?}"
         );
-        self.gate();
+        self.gate.pass();
         Ok(vec![BleDevice {
             id: "AA:BB".into(),
             name: "B21_Pro-1234".into(),
@@ -109,7 +117,7 @@ impl NativeBle for ShellBle {
         sink: Arc<BleNotifySink>,
     ) -> Result<Arc<dyn NativeBleLink>, BleError> {
         self.connects.lock().unwrap().push(id.clone());
-        self.gate();
+        self.gate.pass();
         match id.as_str() {
             "AA:BB" => {}
             "OFF" => {
@@ -148,7 +156,11 @@ impl NativeBle for ShellBle {
             }
             sink.disconnected();
         });
-        Ok(Arc::new(ShellLink { t, open }))
+        Ok(Arc::new(ShellLink {
+            gate: Arc::clone(&self.gate),
+            t,
+            open,
+        }))
     }
 }
 
@@ -262,10 +274,10 @@ fn fitted_lengths_reach_the_printer() {
     run(&e, "device.disconnect", json!({"address": "ble:AA:BB"}));
 }
 
-/// Edits and renders on another thread are served while a scan or a connect is in flight,
+/// Edits and renders on another thread are served while a printer command is in flight,
 /// and two connects to one address open one link.
 #[test]
-fn scan_and_connect_do_not_block_edits_and_renders() {
+fn printer_commands_do_not_block_edits_and_renders() {
     let dir = tempfile::tempdir().unwrap();
     let ble = Arc::new(ShellBle::default());
     let e = engine(Some(ble.clone()), dir.path());
@@ -293,25 +305,40 @@ fn scan_and_connect_do_not_block_edits_and_renders() {
         std::thread::spawn(move || run(&e2, id, params))
     };
 
-    ble.hold.store(true, Ordering::Release);
+    ble.gate.hold.store(true, Ordering::Release);
     let scan = start("device.scan", json!({"timeout_ms": 50}));
-    assert!(ble.wait_held(), "the scan reached the shell");
+    assert!(ble.gate.wait_held(), "the scan reached the shell");
     edit_and_render("a scan");
-    ble.hold.store(false, Ordering::Release);
+    ble.gate.hold.store(false, Ordering::Release);
     assert_eq!(scan.join().unwrap()["devices"][0]["address"], "ble:AA:BB");
 
-    ble.hold.store(true, Ordering::Release);
+    ble.gate.hold.store(true, Ordering::Release);
     let first = start("device.connect", json!({"address": "ble:AA:BB"}));
     let second = start("device.connect", json!({"address": "ble:AA:BB"}));
-    assert!(ble.wait_held(), "a connect reached the shell");
+    assert!(ble.gate.wait_held(), "a connect reached the shell");
     edit_and_render("a connect");
     // Time for the second connect to reach the hub: it must wait there for the first.
     std::thread::sleep(Duration::from_millis(50));
-    ble.hold.store(false, Ordering::Release);
+    ble.gate.hold.store(false, Ordering::Release);
     assert_eq!(first.join().unwrap()["serial"], "SIM0000001");
     assert_eq!(second.join().unwrap()["serial"], "SIM0000001");
     assert_eq!(ble.connects.lock().unwrap().len(), 1, "one link was opened");
-    run(&e, "device.disconnect", json!({"address": "ble:AA:BB"}));
+
+    for (id, params) in [
+        ("device.status", json!({})),
+        ("paper.detect", json!({})),
+        ("device.calibrate", json!({})),
+        ("device.settings", json!({})),
+        ("device.set_settings", json!({"auto_off_level": 3})),
+        ("device.disconnect", json!({})),
+    ] {
+        ble.gate.hold.store(true, Ordering::Release);
+        let io = start(id, params);
+        assert!(ble.gate.wait_held(), "{id} reached the shell");
+        edit_and_render(id);
+        ble.gate.hold.store(false, Ordering::Release);
+        assert_eq!(io.join().unwrap()["address"], "ble:AA:BB", "{id}");
+    }
 }
 
 #[test]

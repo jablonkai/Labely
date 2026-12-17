@@ -65,7 +65,7 @@ impl LocalExecutor {
 
 impl Executor for LocalExecutor {
     fn execute(&self, id: &str, params: Value) -> Envelope {
-        // Waited prints, scans and connects run with the session unlocked, so `job.cancel`
+        // Commands that wait for a printer run with the session unlocked, so `job.cancel`
         // and edits are served meanwhile.
         labely_core::execute_shared(&self.session, id, params)
     }

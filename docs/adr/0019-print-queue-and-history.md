@@ -34,7 +34,10 @@ Multi-device printing (several printers at once) stays "later" in the matrix.
   `device.scan` and `device.connect` on a detached copy of the session with the lock
   released, so `job.cancel`, edits and renders are served meanwhile (issue #91). A print
   prints the document as it was when it was called. Update (#114): these four declare
-  `CommandMeta::detached`; `execute_shared` reads the flag.
+  `CommandMeta::detached`; `execute_shared` reads the flag. Update (#255): so do
+  `device.disconnect`, `.status`, `.calibrate`, `.settings` and `.set_settings` and
+  `paper.detect`, which wait for the printer too. The hub makes such commands on one
+  printer take turns; only a running print makes them fail as busy.
 - **Pause and cancel.** Pausing applies to the queue: the running job finishes and no new
   job starts. Printers cannot pause mid-job reliably, so there is no per-job pause.
   `DeviceHub::print` and `Driver::print` take a `JobControl` (cancel flag in, progress out).

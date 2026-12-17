@@ -30,6 +30,8 @@ templates and printing. The screens follow `design/labely-mobile.figcraft` (expo
   (`Dispatchers` from a single-thread executor), so commands keep their order and the UI thread
   never blocks. `device.scan` and `device.connect` run on a second thread, and the engine
   runs them without its session lock (issue #91), so edits and renders go on meanwhile.
+  Update (#255): the commands that ask the connected printer (`device.status`,
+  `device.calibrate`, …) run the same way on a third thread, so a scan does not hold them up.
   Envelopes with `ok: false` become `CommandFailure` (code, message, hint), which
   the UI shows in a snackbar.
 - **State.** `LabelyApplication` owns the engine and an `AppState` with Compose state, so a

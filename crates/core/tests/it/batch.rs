@@ -321,7 +321,18 @@ fn capability_flags_are_pinned() {
         "history.journal",
     ];
     const READ_ONLY: &[&str] = READ_ONLY_DEVICE;
-    const DETACHED: &[&str] = &["device.scan", "device.connect", "print.submit", "job.wait"];
+    const DETACHED: &[&str] = &[
+        "device.scan",
+        "device.connect",
+        "device.disconnect",
+        "device.status",
+        "paper.detect",
+        "device.calibrate",
+        "device.settings",
+        "device.set_settings",
+        "print.submit",
+        "job.wait",
+    ];
     /// Commands without any flag: a failed atomic batch takes them back in full.
     const PLAIN: &[&str] = &[
         "command.list",
@@ -453,10 +464,9 @@ fn capability_flags_are_pinned() {
             "{}: a query has side effects",
             e.id
         );
-        // Only a device command is read-only by flag, and never one that feeds paper or
-        // runs detached.
+        // Only a device command is read-only by flag, and never one that feeds paper.
         assert!(!m.read_only || m.touches_device, "{}", e.id);
-        assert!(!m.read_only || !(m.needs_print || m.detached), "{}", e.id);
+        assert!(!m.read_only || !m.needs_print, "{}", e.id);
     }
 }
 

@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -59,7 +60,26 @@ fn driver_for(
     }
 }
 
-type Shared = Arc<Mutex<Connection>>;
+/// An open connection and what holds it.
+struct Slot {
+    conn: Mutex<Connection>,
+    /// A print holds `conn`. Set and cleared with `conn` locked.
+    printing: AtomicBool,
+}
+
+impl Slot {
+    fn new(conn: Connection) -> Self {
+        Self {
+            conn: Mutex::new(conn),
+            printing: AtomicBool::new(false),
+        }
+    }
+}
+
+type Shared = Arc<Slot>;
+
+/// How often a command looks again at a connection that another short command holds.
+const TURN_POLL: Duration = Duration::from_millis(5);
 
 /// Close a driver that may be broken: a panic in `close` must not poison the connection
 /// lock or take the caller down.
@@ -114,6 +134,10 @@ fn locked<T>(m: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, DeviceError> 
         .map_err(|_| DeviceError::Other("device lock poisoned".into()))
 }
 
+fn not_connected(address: &str) -> DeviceError {
+    DeviceError::Unavailable(format!("{address} is not connected; run device.connect"))
+}
+
 /// A transport that cannot be opened or scanned. Where the transport knows the cause, the
 /// error keeps it as its `reason`.
 fn unavailable(e: labely_transport::TransportError) -> DeviceError {
@@ -130,17 +154,27 @@ fn unavailable(e: labely_transport::TransportError) -> DeviceError {
     }
 }
 
-/// Lock a connection without waiting: it is busy while a job prints on it.
-fn try_locked<'a>(
-    m: &'a Mutex<Connection>,
+/// Lock a connection for a short command: it is busy while a job prints on it, and another
+/// short command (a status, a calibration) is waited for.
+fn locked_unless_printing<'a>(
+    slot: &'a Slot,
     address: &str,
 ) -> Result<std::sync::MutexGuard<'a, Connection>, DeviceError> {
-    m.try_lock().map_err(|e| match e {
-        std::sync::TryLockError::WouldBlock => DeviceError::Unavailable(format!(
-            "{address} is busy printing; try again when the job is done"
-        )),
-        std::sync::TryLockError::Poisoned(_) => DeviceError::Other("device lock poisoned".into()),
-    })
+    loop {
+        match slot.conn.try_lock() {
+            Ok(conn) => return Ok(conn),
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err(DeviceError::Other("device lock poisoned".into()));
+            }
+            Err(std::sync::TryLockError::WouldBlock) => {}
+        }
+        if slot.printing.load(Ordering::Acquire) {
+            return Err(DeviceError::Unavailable(format!(
+                "{address} is busy printing; try again when the job is done"
+            )));
+        }
+        std::thread::sleep(TURN_POLL);
+    }
 }
 
 impl Hub {
@@ -402,16 +436,23 @@ impl Hub {
         ))
     }
 
-    fn conn(&self, address: &str) -> Result<Arc<Mutex<Connection>>, DeviceError> {
+    fn conn(&self, address: &str) -> Result<Shared, DeviceError> {
         locked(&self.conns)?
             .get(address)
             .map(|(_, c)| c.clone())
-            .ok_or_else(|| {
-                DeviceError::Unavailable(format!("{address} is not connected; run device.connect"))
-            })
+            .ok_or_else(|| not_connected(address))
     }
 
-    /// Run `f` on the driver of `address`. `wait` waits for a running print instead of
+    /// Whether `slot` is still the connection of `address`.
+    fn is_current(&self, address: &str, slot: &Shared) -> bool {
+        self.conns.lock().is_ok_and(|conns| {
+            conns
+                .get(address)
+                .is_some_and(|(_, c)| Arc::ptr_eq(c, slot))
+        })
+    }
+
+    /// Run `f` on the driver of `address`. `print` waits for a running print instead of
     /// reporting the printer busy. A connection whose link turns out to have dropped is
     /// closed and forgotten, so the next `connect` opens a new link. So is one whose driver
     /// panicked: the panic becomes an error, the connection lock is not poisoned and the
@@ -419,19 +460,25 @@ impl Hub {
     fn with_driver<T>(
         &self,
         address: &str,
-        wait: bool,
+        print: bool,
         f: impl FnOnce(&mut dyn Driver) -> Result<T, DeviceError>,
     ) -> Result<T, DeviceError> {
         let c = self.conn(address)?;
-        let mut conn = if wait {
-            locked(&c)?
+        let mut conn = if print {
+            locked(&c.conn)?
         } else {
-            try_locked(&c, address)?
+            locked_unless_printing(&c, address)?
         };
+        // Closed while this command waited for its turn.
+        if !self.is_current(address, &c) {
+            return Err(not_connected(address));
+        }
+        c.printing.store(print, Ordering::Release);
         let (result, panicked) = match catch_unwind(AssertUnwindSafe(|| f(conn.driver.as_mut()))) {
             Ok(result) => (result, false),
             Err(payload) => (Err(DeviceError::from_panic(payload.as_ref())), true),
         };
+        c.printing.store(false, Ordering::Release);
         if panicked || matches!(result, Err(DeviceError::Disconnected)) {
             close_quietly(conn.driver.as_mut());
             drop(conn);
@@ -527,14 +574,17 @@ impl DeviceHub for Hub {
         let info = conn.info.clone();
         locked(&self.conns)?.insert(
             address.to_owned(),
-            (info.clone(), Arc::new(Mutex::new(conn))),
+            (info.clone(), Arc::new(Slot::new(conn))),
         );
         Ok(info)
     }
 
     fn disconnect(&self, address: &str) -> Result<(), DeviceError> {
         let c = self.conn(address)?;
-        let mut conn = try_locked(&c, address)?;
+        let mut conn = locked_unless_printing(&c, address)?;
+        if !self.is_current(address, &c) {
+            return Err(not_connected(address));
+        }
         close_quietly(conn.driver.as_mut());
         locked(&self.conns)?.remove(address);
         Ok(())
@@ -547,7 +597,7 @@ impl DeviceHub for Hub {
         };
         // A print holding the connection fails on the dead link and closes it itself.
         if let Some((_, c)) = removed
-            && let Ok(mut conn) = c.try_lock()
+            && let Ok(mut conn) = c.conn.try_lock()
         {
             close_quietly(conn.driver.as_mut());
         }
@@ -635,7 +685,7 @@ mod tests {
         hub.conns
             .lock()
             .unwrap()
-            .insert(ADDRESS.to_owned(), (info, Arc::new(Mutex::new(conn))));
+            .insert(ADDRESS.to_owned(), (info, Arc::new(Slot::new(conn))));
         hub
     }
 
@@ -692,5 +742,36 @@ mod tests {
         let hub = hub_with_broken(true);
         hub.disconnect(ADDRESS).unwrap();
         assert!(hub.connected().is_empty());
+    }
+
+    /// Commands on one printer no longer queue behind the session lock (#255), so they take
+    /// turns here instead of failing with "busy printing".
+    #[test]
+    fn short_commands_on_one_printer_take_turns() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = Hub::new();
+        let fake = format!("fake:{}", dir.path().display());
+        hub.connect(&fake).unwrap();
+        let slot = hub.conn(&fake).unwrap();
+
+        // Another command holds the connection: a status waits for it.
+        std::thread::scope(|s| {
+            let held = slot.conn.lock().unwrap();
+            let status = s.spawn(|| hub.status(&fake));
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!status.is_finished(), "the status waits for its turn");
+            drop(held);
+            status.join().unwrap().unwrap();
+        });
+
+        // The connection is closed while a status waits: the closed driver is not used.
+        std::thread::scope(|s| {
+            let held = slot.conn.lock().unwrap();
+            let status = s.spawn(|| hub.status(&fake));
+            std::thread::sleep(Duration::from_millis(50));
+            hub.conns.lock().unwrap().remove(&fake);
+            drop(held);
+            assert_eq!(status.join().unwrap().unwrap_err(), not_connected(&fake));
+        });
     }
 }

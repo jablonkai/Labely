@@ -34,8 +34,8 @@ about schemas, rollback and pinned hashes more than about any one frontend.
   - `.standalone()` — changes the open documents or the history itself (`doc.open`,
     `doc.close`, `history.*`, `command.batch`); refused inside atomic batches.
   - `.detached()` — blocks on a printer or the print queue (`print.submit`, `job.wait`,
-    `device.scan`, `device.connect`); `execute_shared` runs it on a copy of the session,
-    so it must not change session state.
+    `paper.detect`, every `device.*` command that talks to a printer); `execute_shared`
+    runs it on a copy of the session, so it must not change session state.
   - `touches_device` is set by `CommandMeta::device` and refuses the command inside atomic
     batches.
   - `.read_only()` — a device command that only reads (`device.list`, `device.status`, …);
