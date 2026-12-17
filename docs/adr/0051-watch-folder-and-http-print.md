@@ -47,6 +47,15 @@ studio's session, as an agent does. Every job would open a tab in front of the u
   `DIR/.labely-watch.lock` while it runs; a second one, also a `--once` run from cron that
   overlaps the last, stops with an error and touches nothing. The system drops the lock when
   the process ends, so a crash leaves a lock file that blocks nobody.
+- **Links are not followed.** Update (#282): somebody else may be able to write to the folder.
+  The lock file is created exclusively or, when it is left from an earlier run, opened only if
+  it is a regular file; nothing is ever written to it. `processing`, `done` and `failed` must be
+  real folders, checked at start and before each claim and move; with a link in their place the
+  watcher does not start, or leaves the file where it is. A claimed file is checked again in
+  `processing`, as it can be swapped after the scan. An error note is created exclusively, and a
+  file goes to `failed` under a name whose note is free too. The checks are by path, as std has
+  no `openat`: somebody who may rename the subfolders can still win a race between a check and
+  its use.
 - **Errors.** A failed file gets `<name>.error.txt` beside it in `failed` with the command,
   the error code, the message and the hint; the watcher goes on. One exception: the printer is
   unavailable and the driver had not begun to send a page (`JobControl::start_page`). The file
@@ -68,10 +77,12 @@ studio's session, as an agent does. Every job would open a tab in front of the u
   Unix), which lets the current file finish; a second signal exits at once (130).
 - **Output.** Text lines through `labely-i18n` (`cli-watch-*`), or with `--json` one JSON
   object per line: `{file, ok, moved_to, result | error}` and a last `{summary}`.
-- **Policy.** The watcher's session is `Policy::restricted` to the folder, the template's
-  folder and a `fake:` printer's directory (made at start, so that the root is its real path
+- **Policy.** The watcher's session is `Policy::restricted` to `processing`, the template file
+  (update #282: not the whole folder and the template's folder; a document holds its images and
+  data itself, so nothing beside it is read) and a `fake:` printer's directory (made at start, so that the root is its real path
   also behind a link), with printing allowed: the user named the printer,
-  as with `labely print`. Files are read by `doc.open` and `data.attach_*`, so every path goes
+  as with `labely print`. It is not `Policy::agent`: the user names the template, which may be
+  hidden or lie in the app-data directory, and the producer names no paths. Files are read by `doc.open` and `data.attach_*`, so every path goes
   through `Ctx::check_path`. Each file is printed in a `Session::sibling` (new in core: the
   same services, directories and print queue, no documents).
 - **`POST /print`** (`crates/mcp/src/print.rs`), on the studio's listener beside `/mcp`. The
