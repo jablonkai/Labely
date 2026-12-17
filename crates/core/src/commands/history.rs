@@ -1,5 +1,7 @@
 //! `history.undo`, `history.redo`.
 
+use std::sync::Arc;
+
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -28,9 +30,9 @@ fn step(
         .get_mut(&id)
         .ok_or_else(CommandError::no_document)?;
     let popped = if undo {
-        open.undo.pop_back()
+        Arc::make_mut(&mut open.undo).pop_back()
     } else {
-        open.redo.pop()
+        Arc::make_mut(&mut open.redo).pop()
     };
     let Some(s) = popped else {
         let what = if undo { "undo" } else { "redo" };
@@ -43,7 +45,7 @@ fn step(
     };
     open.doc = s.doc;
     if undo {
-        open.redo.push(current);
+        Arc::make_mut(&mut open.redo).push(current);
     } else {
         open.push_undo(current);
     }
