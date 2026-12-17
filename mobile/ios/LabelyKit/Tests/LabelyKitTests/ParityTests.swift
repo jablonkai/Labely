@@ -787,6 +787,57 @@ struct ParityTests {
         #expect(app.message != nil && ed.doc?.elements.count == 1)
     }
 
+    /// Issue #288: a picture another app hands over starts a new label with it, as on Android.
+    @Test func aHandedOverPictureStartsANewLabel() async throws {
+        func labels() throws -> Set<String> {
+            Set(try FileManager.default.contentsOfDirectory(atPath: app.labelsDir.path).filter { $0.hasSuffix(".labely") })
+        }
+        let photo = dir.appendingPathComponent("photo.png")
+        try png(width: 2000, height: 1000).write(to: photo)
+        #expect(ImageImport.accepts(photo) && !ImageImport.accepts(dir.appendingPathComponent("a.labely")))
+        let first = try await editor()
+        let before = try labels()
+        await app.openImage(photo).value
+        let ed = try #require(app.editor)
+        #expect(ed !== first && app.message == nil)
+        #expect(ed.doc?.label.widthMm == 50 && ed.doc?.label.heightMm == 30)
+        #expect(ed.doc?.elements.map(\.type) == ["image"])
+        #expect(ed.doc?.elements.first?.frame == FrameMm(x: 1, y: 3, width: 48, height: 24))
+        // Saved at once; a file outside the app's Inbox is left alone.
+        let path = try #require(ed.doc?.path)
+        #expect(try labels().subtracting(before).contains(URL(fileURLWithPath: path).lastPathComponent))
+        #expect(FileManager.default.fileExists(atPath: photo.path))
+
+        // What cannot be read, or is over the limit, leaves the open label as it is.
+        let kept = try labels()
+        let bad = dir.appendingPathComponent("bad.png")
+        try Data("not an image".utf8).write(to: bad)
+        await app.openImage(bad).value
+        #expect(app.message != nil && app.editor === ed)
+        let big = dir.appendingPathComponent("big.png")
+        try Data().write(to: big)
+        let handle = try FileHandle(forWritingTo: big)
+        try handle.truncate(atOffset: UInt64(PickedFile.maxBytes + 1))
+        try handle.close()
+        await app.openImage(big).value
+        #expect(app.message == .failure(ErrorText(title: ErrorText.fileTooLarge)) && app.editor === ed)
+        #expect(try labels() == kept)
+    }
+
+    @Test func removesOnlyTheSystemsCopyOfAHandedOverFile() throws {
+        let fm = FileManager.default
+        let inbox = dir.appendingPathComponent("Documents/Inbox")
+        try fm.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let copy = inbox.appendingPathComponent("a.png")
+        let own = dir.appendingPathComponent("a.png")
+        for url in [copy, own] { try Data("x".utf8).write(to: url) }
+        PickedFile.discardInboxCopy(copy, home: dir.appendingPathComponent("elsewhere"))
+        #expect(fm.fileExists(atPath: copy.path))
+        PickedFile.discardInboxCopy(copy, home: dir)
+        PickedFile.discardInboxCopy(own, home: dir)
+        #expect(!fm.fileExists(atPath: copy.path) && fm.fileExists(atPath: own.path))
+    }
+
     @Test func readsAndWritesPrinterSettings() async throws {
         #expect(app.printerSettings == nil)
         await app.connect(AppState.simAddress, name: "Sim").value

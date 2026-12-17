@@ -21,7 +21,8 @@ fails does not stop the watcher.
   and the watcher has seen it unchanged for `--settle-ms` (default 2000). `--once` has one
   look and goes by the modification time, so there the clocks must agree.
 - **No reprints.** A file is moved to `inbox/processing` before it prints and is never taken
-  twice. A name already in `done` or `failed` gets a number (`orders-2.csv`). After a crash,
+  twice. A name already in `done` or `failed`, also that of an `.error.txt`, gets a number
+  (`orders-2.csv`): nothing there is replaced. After a crash,
   what is left in `processing` goes to `failed`: it may be partly printed.
 - **Printer away.** When the printer is off or reports an error while it starts up, files wait
   in the folder and print when it is back. A file that was taken but not sent goes back too,
@@ -41,9 +42,16 @@ fails does not stop the watcher.
 
 One watcher runs per folder: it holds a lock on `.labely-watch.lock` in the folder, and a
 second one (also a `--once` run that overlaps the last) stops with an error. Only files
-directly in the folder are looked at; links and subfolders are not. A file that cannot be
+directly in the folder are looked at; links and subfolders are not. The lock file and the
+`processing`, `done` and `failed` folders must not be links either (on Windows also not
+junctions): the watcher does not start with one, and when one appears later, the data files stay
+where they are. A file that cannot be
 moved to `processing` (for example a read-only folder) is reported, left in place, and makes
 a `--once` run exit with 1.
+
+The watcher reads only the template file and the files it has moved to `processing`. If other
+users can write to the folder, they decide what is printed; give write access only to the
+systems that deliver files.
 
 ## HTTP: `POST /print`
 

@@ -458,6 +458,74 @@ fn a_link_is_not_a_data_file() {
     assert!(secret.is_file());
 }
 
+#[cfg(unix)]
+#[test]
+fn links_in_place_of_the_watchers_own_files_are_refused() {
+    use std::os::unix::fs::symlink;
+    let fx = Fixture::new();
+    let outside = fx._root.path().join("outside");
+    std::fs::create_dir(&outside).expect("mkdir");
+    std::fs::write(outside.join("mine.csv"), "name\nMine\n").expect("write");
+    fx.drop_file("names.csv", "name\nAda\n");
+
+    let plant = |name: &str, target: &Path| {
+        let link = fx.inbox.join(name);
+        let _ = std::fs::remove_dir(&link);
+        let _ = std::fs::remove_file(&link);
+        symlink(target, &link).expect("symlink");
+        let run = fx.once(&fx.fake(), &[]);
+        assert!(!run.ok, "{name}");
+        assert!(run.stderr.contains("is a link"), "{name}: {}", run.stderr);
+        assert_eq!(fx.names(""), ["names.csv"], "{name}");
+        std::fs::remove_file(&link).expect("remove link");
+    };
+    plant(".labely-watch.lock", &outside.join("new"));
+    plant(".labely-watch.lock", &outside.join("mine.csv"));
+    for sub in ["processing", "done", "failed"] {
+        plant(sub, &outside);
+    }
+    let left: Vec<_> = std::fs::read_dir(&outside)
+        .expect("outside")
+        .map(|e| e.expect("entry").file_name())
+        .collect();
+    assert_eq!(left, ["mine.csv"]);
+    assert!(fx.pages().is_empty());
+
+    let run = fx.once(&fx.fake(), &[]);
+    assert!(run.ok, "{}", run.stderr);
+    assert_eq!(fx.names("done"), ["names.csv"]);
+}
+
+#[test]
+fn an_error_note_never_replaces_a_file() {
+    let fx = Fixture::new();
+    let failed = fx.inbox.join("failed");
+    std::fs::create_dir(&failed).expect("mkdir");
+    let mine = failed.join("bad.xlsx.error.txt");
+    #[cfg(unix)]
+    let target = {
+        let target = fx._root.path().join("mine.txt");
+        std::fs::write(&target, "mine").expect("write");
+        std::os::unix::fs::symlink(&target, &mine).expect("symlink");
+        target
+    };
+    #[cfg(not(unix))]
+    let target = {
+        std::fs::write(&mine, "mine").expect("write");
+        mine
+    };
+    fx.drop_file("bad.xlsx", "broken");
+    let run = fx.once("sim:", &[]);
+    assert!(!run.ok);
+    assert_eq!(
+        run.file("bad.xlsx")["moved_to"],
+        rel("failed", "bad-2.xlsx")
+    );
+    assert_eq!(std::fs::read_to_string(&target).expect("read"), "mine");
+    let note = std::fs::read_to_string(failed.join("bad-2.xlsx.error.txt")).expect("note");
+    assert!(note.contains("[bad_params]"), "{note}");
+}
+
 /// A running watcher that is killed when the test ends, however it ends.
 struct Running(Option<std::process::Child>);
 

@@ -170,6 +170,7 @@ struct PrintSheet: View {
                             && ed.issues?.contains { $0.severity == "error" } != true
                     ) {
                         endEditing()
+                        if let printer { app.setPrintOffset(printer.address, x: options.offsetXMm, y: options.offsetYMm) }
                         ed.print(options)
                     }
                 }
@@ -183,6 +184,10 @@ struct PrintSheet: View {
         .sheet(isPresented: $jobs) { JobsSheet(state: app) { jobs = false } }
         .task(id: printer?.address) { await ed.check().value }
         .onChange(of: model?.id) { density = nil }
+        // The offsets last used with this printer.
+        .onChange(of: printer?.address, initial: true) { _, address in
+            (offsetX, offsetY) = address.map(app.printOffset) ?? (0, 0)
+        }
         .onAppear(perform: start)
         // The answers are this sheet's: the canvas goes back to the document's values with it.
         .onDisappear { ed.clearAnswers() }

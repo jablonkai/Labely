@@ -370,8 +370,13 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
                 jobsChanged()
             }
         }
-        // A job that begins starts the service that keeps it running in the background.
-        scope.launch { activity.map { it != null }.distinctUntilChanged().collect { if (it) PrintService.start(context) } }
+        // A job that begins starts the service that keeps it running in the background; so does
+        // the next job in the queue when the service may run only for its printer.
+        scope.launch {
+            activity.map { a -> a?.address?.takeIf { PrintService.allowed(context, it) } }
+                .distinctUntilChanged { old, new -> (old == null) == (new == null) }
+                .collect { if (it != null) PrintService.start(context, it) }
+        }
         scope.launch { loadFonts() }
         scope.launch {
             val gone = missing(recents)
@@ -570,13 +575,15 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
 
     // ---- documents ----
 
-    fun newLabel(widthMm: Double, heightMm: Double, media: String = "gap") = openWith { createDoc(widthMm, heightMm, media) }
+    fun newLabel(widthMm: Double, heightMm: Double, media: String = "gap", cornerRadiusMm: Double = 0.0) =
+        openWith { createDoc(widthMm, heightMm, media, cornerRadiusMm) }
 
-    private suspend fun createDoc(widthMm: Double, heightMm: Double, media: String = "gap") = engine.call(
+    private suspend fun createDoc(widthMm: Double, heightMm: Double, media: String = "gap", cornerRadiusMm: Double = 0.0) = engine.call(
         "doc.new",
         "width_mm" to widthMm,
         "height_mm" to heightMm,
         "media" to media,
+        "corner_radius_mm" to cornerRadiusMm.takeIf { it > 0 },
         "printer_model" to modelId,
         "name" to context.getString(R.string.new_label_name),
     )

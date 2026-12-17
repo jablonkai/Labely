@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 import org.labely.app.AppState
 import org.labely.app.R
 import org.labely.app.engine.Detected
+import org.labely.app.engine.Label
 import org.labely.app.engine.Paper
 import org.labely.app.ui.Chip
 import org.labely.app.ui.Group
@@ -77,15 +78,20 @@ fun PaperBanner(d: Detected?, modifier: Modifier = Modifier, onUse: (Paper) -> U
     }
 }
 
-/**
- * The paper library: bundled and own papers with search, "only fitting" and "mine" filters. A
- * tap uses a paper for the label; the menu of a row links the loaded roll's tag to it, unlinks
- * tags and deletes an own paper. The top reads the loaded roll through the printer's RFID.
- */
+/** The paper library for the open label: a tap applies the paper to it. */
 @Composable
 fun PaperSheet(ed: EditorState, onDismiss: () -> Unit) {
-    val app = ed.app
-    val label = ed.doc?.label ?: return
+    PaperSheet(ed.app, ed.doc?.label ?: return, { ed.applyPaper(it.id) }, ed, onDismiss)
+}
+
+/**
+ * The paper library: bundled and own papers with search, "only fitting" and "mine" filters. A
+ * tap hands a paper to [onPick] for [label], which is a new label when [ed] is null; the menu
+ * of a row links the loaded roll's tag to it, unlinks tags and deletes an own paper. The top
+ * reads the loaded roll through the printer's RFID.
+ */
+@Composable
+fun PaperSheet(app: AppState, label: Label, onPick: (Paper) -> Unit, ed: EditorState? = null, onDismiss: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var fitting by remember { mutableStateOf(false) }
     var mine by remember { mutableStateOf(false) }
@@ -105,9 +111,11 @@ fun PaperSheet(ed: EditorState, onDismiss: () -> Unit) {
     fun change(id: String, vararg params: Pair<String, Any?>) = app.scope.launch {
         app.report { app.engine.call(id, *params) }
         version++
-        if (app.printer != null) app.detectPaper(ed.docId)
+        if (app.printer != null) app.detectPaper(ed?.docId)
     }
-    val detected = app.detected
+    fun fits(p: Paper) = p.media == label.media && kotlin.math.abs(p.widthMm - label.widthMm) < 0.11 && kotlin.math.abs(p.heightMm - label.heightMm) < 0.11
+    // The engine compares the roll with an open document; a new label is not one yet.
+    val detected = app.detected?.let { d -> if (ed == null) d.copy(matchesLabel = d.paper?.let(::fits)) else d }
     // The tag of the loaded roll, when it is not linked to a paper yet.
     val loose = detected?.barcode?.takeIf { detected.rfid && detected.paper == null }
 
@@ -118,7 +126,7 @@ fun PaperSheet(ed: EditorState, onDismiss: () -> Unit) {
                 {
                     reading = true
                     app.scope.launch {
-                        ed.detectPaper().join()
+                        if (ed != null) ed.detectPaper().join() else app.detectPaper()
                         reading = false
                     }
                 },
@@ -127,7 +135,12 @@ fun PaperSheet(ed: EditorState, onDismiss: () -> Unit) {
                 enabled = !reading,
             )
             if (detected != null && !detected.rfid) Text(stringResource(R.string.paper_no_tag), style = Type.caption)
-            PaperBanner(detected, Modifier.fillMaxWidth(), onUse = { ed.applyPaper(it.id).invokeOnCompletion { app.scope.launch { app.detectPaper(ed.docId) } } }, onLink = {})
+            PaperBanner(
+                detected,
+                Modifier.fillMaxWidth(),
+                onUse = { p -> if (ed != null) ed.applyPaper(p.id).invokeOnCompletion { app.scope.launch { app.detectPaper(ed.docId) } } else onPick(p) },
+                onLink = {},
+            )
             if (loose != null) Text(stringResource(R.string.paper_link_hint), style = Type.caption)
         }
         Group { SwitchRow(stringResource(R.string.paper_auto_apply), stringResource(R.string.paper_auto_apply_sub), app.autoApplyPaper) { app.autoApplyPaper = it } }
@@ -141,13 +154,13 @@ fun PaperSheet(ed: EditorState, onDismiss: () -> Unit) {
             if (papers.isEmpty()) ListRow(stringResource(R.string.paper_none))
             papers.forEachIndexed { i, p ->
                 if (i > 0) RowDivider()
-                val current = p.media == label.media && kotlin.math.abs(p.widthMm - label.widthMm) < 0.11 && kotlin.math.abs(p.heightMm - label.heightMm) < 0.11
+                val current = fits(p)
                 var menu by remember(p.id) { mutableStateOf(false) }
                 ListRow(
                     p.name,
                     listOfNotNull(sizeText(p.widthMm, p.heightMm), mediaName(p.media), stringResource(R.string.paper_linked, p.barcodes.size).takeIf { p.barcodes.isNotEmpty() }).joinToString(" · "),
                     onClick = {
-                        ed.applyPaper(p.id)
+                        onPick(p)
                         onDismiss()
                     },
                     leading = { if (current) IconTile(Ic.Label) else IconTile(Ic.Label, Palette.text2, Palette.bg) },

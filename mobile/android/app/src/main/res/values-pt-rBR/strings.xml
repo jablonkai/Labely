@@ -532,6 +532,7 @@
     <string name="paper_auto_apply">Usar automaticamente o papel detectado</string>
     <string name="paper_auto_apply_sub">Um rolo reconhecido define o tamanho da etiqueta</string>
     <string name="paper_library">Papel</string>
+    <string name="paper_library_sub">Tamanhos de rolos de etiquetas conhecidos</string>
     <string name="paper_link">Vincular</string>
     <string name="paper_link_hint">Vincule este rolo a um papel pelo menu de uma linha ou adicione seu próprio papel.</string>
     <string name="paper_link_loaded">Vincular o rolo carregado</string>

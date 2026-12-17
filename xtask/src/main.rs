@@ -515,12 +515,42 @@ fn cargo(args: &[&str], envs: &[(&str, &str)]) -> Result<()> {
     Ok(())
 }
 
+/// `cargo metadata` of the workspace, without its dependencies.
+fn metadata_command() -> Command {
+    let mut cmd = Command::new(env!("CARGO"));
+    cmd.args(["metadata", "--format-version", "1", "--no-deps"]);
+    cmd
+}
+
+/// Runs [`metadata_command`] and parses its output.
+fn read_metadata(cmd: &mut Command) -> Result<serde_json::Value> {
+    let out = cmd.output().context("running cargo metadata")?;
+    if !out.status.success() {
+        bail!(
+            "cargo metadata failed ({}):\n{}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim_end()
+        );
+    }
+    serde_json::from_slice(&out.stdout).context("parsing the output of cargo metadata")
+}
+
+/// The absolute target directory of a [`read_metadata`] result.
+fn target_directory(meta: &serde_json::Value) -> Result<std::path::PathBuf> {
+    meta["target_directory"]
+        .as_str()
+        .map(std::path::PathBuf::from)
+        .context("cargo metadata names no target_directory")
+}
+
+/// Where cargo puts build output. Cargo itself is asked, so `CARGO_TARGET_DIR` (a relative
+/// one too) and `build.target-dir` of a cargo config count.
+fn target_dir() -> Result<std::path::PathBuf> {
+    target_directory(&read_metadata(&mut metadata_command())?)
+}
+
 fn layers() -> Result<()> {
-    let out = Command::new(env!("CARGO"))
-        .args(["metadata", "--format-version", "1", "--no-deps"])
-        .output()
-        .context("cargo metadata")?;
-    let meta: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    let meta = read_metadata(&mut metadata_command())?;
     let allowed: BTreeMap<_, _> = LAYERS.iter().copied().collect();
     let mut errors = Vec::new();
     let empty = Vec::new();
@@ -558,18 +588,29 @@ fn layers() -> Result<()> {
 }
 
 /// Generate the UniFFI sources for `language` (kotlin or swift) from a host build of
-/// `labely-ffi` into `out` (default `target/bindings/<language>`).
+/// `labely-ffi` into `out` (default `bindings/<language>` in [`target_dir`]).
 fn bindings(language: &str, out: Option<String>) -> Result<()> {
     if !matches!(language, "kotlin" | "swift") {
         bail!("bindings: language must be kotlin or swift, not '{language}'");
     }
+    let target_dir = target_dir()?;
     cargo(&["build", "-p", "labely-ffi", "--lib"], &[])?;
-    let lib = format!(
-        "target/debug/{}labely_ffi{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    let out = out.unwrap_or_else(|| format!("target/bindings/{language}"));
+    let lib = target_dir
+        .join("debug")
+        .join(format!(
+            "{}labely_ffi{}",
+            std::env::consts::DLL_PREFIX,
+            std::env::consts::DLL_SUFFIX
+        ))
+        .display()
+        .to_string();
+    let out = out.unwrap_or_else(|| {
+        target_dir
+            .join("bindings")
+            .join(language)
+            .display()
+            .to_string()
+    });
     cargo(
         &[
             "run",
@@ -612,6 +653,7 @@ fn xcframework(debug: bool) -> Result<()> {
     if std::env::consts::OS != "macos" {
         bail!("xcframework: needs macOS and Xcode");
     }
+    let target_dir = target_dir()?;
     let profile = if debug { "debug" } else { "release" };
     let envs = [
         ("IPHONEOS_DEPLOYMENT_TARGET", "18.0"),
@@ -634,19 +676,19 @@ fn xcframework(debug: bool) -> Result<()> {
         cargo(&args, &envs)?;
     }
 
-    let bindings_dir = "target/bindings/swift";
-    bindings("swift", Some(bindings_dir.into()))?;
-    let headers = std::path::Path::new("target/ios/headers");
+    let bindings_dir = target_dir.join("bindings/swift");
+    bindings("swift", Some(bindings_dir.display().to_string()))?;
+    let headers = target_dir.join("ios/headers");
     if headers.exists() {
-        std::fs::remove_dir_all(headers)?;
+        std::fs::remove_dir_all(&headers)?;
     }
-    std::fs::create_dir_all(headers)?;
+    std::fs::create_dir_all(&headers)?;
     std::fs::copy(
-        format!("{bindings_dir}/LabelyFFIFFI.h"),
+        bindings_dir.join("LabelyFFIFFI.h"),
         headers.join("LabelyFFIFFI.h"),
     )?;
     std::fs::copy(
-        format!("{bindings_dir}/LabelyFFIFFI.modulemap"),
+        bindings_dir.join("LabelyFFIFFI.modulemap"),
         headers.join("module.modulemap"),
     )?;
 
@@ -658,7 +700,10 @@ fn xcframework(debug: bool) -> Result<()> {
     for target in APPLE_TARGETS {
         args.extend([
             "-library".into(),
-            format!("target/{target}/{profile}/liblabely_ffi.a"),
+            target_dir
+                .join(format!("{target}/{profile}/liblabely_ffi.a"))
+                .display()
+                .to_string(),
             "-headers".into(),
             headers.display().to_string(),
         ]);
@@ -677,7 +722,7 @@ fn xcframework(debug: bool) -> Result<()> {
     let sources = format!("{IOS_PACKAGE}/Sources/LabelyFFI");
     std::fs::create_dir_all(&sources)?;
     std::fs::copy(
-        format!("{bindings_dir}/LabelyFFI.swift"),
+        bindings_dir.join("LabelyFFI.swift"),
         format!("{sources}/LabelyFFI.swift"),
     )?;
     eprintln!("xcframework: {out} ({profile})");
@@ -860,8 +905,7 @@ fn fetch_apprun(name: &str, to: &std::path::Path) -> Result<()> {
 fn package(formats: Option<String>) -> Result<()> {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let repo = repo.canonicalize().context("finding the repository")?;
-    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
-        .map_or_else(|| repo.join("target"), std::path::PathBuf::from);
+    let target_dir = target_dir()?;
     cargo(
         &["build", "--profile", DIST_PROFILE, "-p", "labely-studio"],
         &[],
@@ -1011,6 +1055,37 @@ mod tests {
     use super::*;
 
     const BASE: &str = include_str!("../../crates/studio/packaging/packager.json");
+
+    #[test]
+    fn failed_metadata_reports_the_stderr_of_cargo() {
+        let mut cmd = metadata_command();
+        cmd.args(["--manifest-path", "no-such-dir/Cargo.toml"]);
+        let err = read_metadata(&mut cmd).unwrap_err().to_string();
+        assert!(err.starts_with("cargo metadata failed"), "{err}");
+        assert!(err.contains("no-such-dir"), "{err}");
+    }
+
+    #[test]
+    fn target_dir_follows_the_environment_and_the_config() -> Result<()> {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        // Relative directories count from the current one, as for `cargo build`.
+        let mut env = metadata_command();
+        env.current_dir(here).env("CARGO_TARGET_DIR", "env-target");
+        let dir = target_directory(&read_metadata(&mut env)?)?;
+        assert!(dir.is_absolute(), "{}", dir.display());
+        assert!(dir.ends_with("xtask/env-target"), "{}", dir.display());
+
+        let mut config = metadata_command();
+        config
+            .current_dir(here)
+            .env_remove("CARGO_TARGET_DIR")
+            .env_remove("CARGO_BUILD_TARGET_DIR")
+            .args(["--config", "build.target-dir='config-target'"]);
+        let dir = target_directory(&read_metadata(&mut config)?)?;
+        assert!(dir.is_absolute(), "{}", dir.display());
+        assert!(dir.ends_with("config-target"), "{}", dir.display());
+        Ok(())
+    }
 
     #[test]
     fn android_qualifier_adds_the_region_prefix() {

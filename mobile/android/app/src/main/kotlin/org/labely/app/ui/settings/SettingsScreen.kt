@@ -21,6 +21,7 @@ import org.labely.app.AppLanguage
 import org.labely.app.AppState
 import org.labely.app.editor.CanvasAids
 import org.labely.app.editor.Sheet
+import org.labely.app.editor.SwitchRow
 import org.labely.app.editor.Units
 import org.labely.app.ui.SectionHeader
 import org.labely.app.ui.Segmented
@@ -130,6 +131,8 @@ fun SettingsScreen(state: AppState) {
         }
         item { SectionHeader(stringResource(R.string.settings_canvas)) }
         item { CanvasAids(state) }
+        item { SectionHeader(stringResource(R.string.paper_library)) }
+        item { Group { SwitchRow(stringResource(R.string.paper_auto_apply), stringResource(R.string.paper_auto_apply_sub), state.autoApplyPaper) { state.autoApplyPaper = it } } }
         item {
             Group {
                 ListRow(

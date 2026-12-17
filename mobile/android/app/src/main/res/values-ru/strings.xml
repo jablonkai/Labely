@@ -538,6 +538,7 @@
     <string name="paper_auto_apply">Автоматически использовать определённую бумагу</string>
     <string name="paper_auto_apply_sub">Распознанный рулон задаёт размер этикетки</string>
     <string name="paper_library">Бумага</string>
+    <string name="paper_library_sub">Размеры известных рулонов этикеток</string>
     <string name="paper_link">Связать</string>
     <string name="paper_link_hint">Свяжите этот рулон с бумагой через меню строки или добавьте свою бумагу.</string>
     <string name="paper_link_loaded">Связать загруженный рулон</string>

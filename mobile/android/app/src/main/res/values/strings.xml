@@ -526,6 +526,7 @@
     <string name="paper_auto_apply">Use the detected paper automatically</string>
     <string name="paper_auto_apply_sub">A recognised roll sets the label’s size</string>
     <string name="paper_library">Paper</string>
+    <string name="paper_library_sub">Sizes of known label rolls</string>
     <string name="paper_link">Link</string>
     <string name="paper_link_hint">Link this roll to a paper from a row’s menu, or add your own paper.</string>
     <string name="paper_link_loaded">Link the loaded roll</string>

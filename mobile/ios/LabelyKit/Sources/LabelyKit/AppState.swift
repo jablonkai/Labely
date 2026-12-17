@@ -140,6 +140,16 @@ public final class AppState {
         }
     }
 
+    /// The print offset last used with the printer at `address`, in mm.
+    public func printOffset(_ address: String) -> (x: Double, y: Double) {
+        (defaults.double(forKey: "offset_x:\(address)"), defaults.double(forKey: "offset_y:\(address)"))
+    }
+
+    public func setPrintOffset(_ address: String, x: Double, y: Double) {
+        defaults.set(x, forKey: "offset_x:\(address)")
+        defaults.set(y, forKey: "offset_y:\(address)")
+    }
+
     // MARK: Library state (`AppLibrary.swift`)
 
     /// The printer models the engine knows (cached from earlier runs until they load), with their

@@ -168,6 +168,53 @@ public enum ImageImport {
     }
 }
 
+extension ImageImport {
+    /// Whether `url` is a picture, by its type.
+    public static func accepts(_ url: URL) -> Bool {
+        let type = (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType ?? UTType(filenameExtension: url.pathExtension)
+        return type?.conforms(to: .image) == true
+    }
+
+    /// The `element.add_image` parameters that fit `p` into a label of that size.
+    static func params(_ p: Prepared, labelWidthMm: Double, labelHeightMm: Double) -> JSON {
+        frame(pixelWidth: p.width, pixelHeight: p.height, labelWidthMm: labelWidthMm, labelHeightMm: labelHeightMm)
+            .props.with("data_base64", JSON(p.png.base64EncodedString())).with("mime", "image/png")
+    }
+}
+
+extension AppState {
+    /// A picture another app handed over (#288), as on Android: a new label of the first preset
+    /// size with the picture fitted in, saved at once. A picture that cannot be read, or that
+    /// the engine refuses, leaves no label and the open editor as it is.
+    @discardableResult
+    public func openImage(_ url: URL) -> Task<Void, Never> {
+        Task {
+            await report {
+                let image = try await PickedFile.offMain {
+                    defer { PickedFile.discardInboxCopy(url) }
+                    return try ImageImport.prepare(PickedFile.read(url))
+                }
+                let (w, h) = Self.presetSizes[0]
+                let created = try await engine.call("doc.new", [
+                    "width_mm": JSON(w), "height_mm": JSON(h), "printer_model": JSON(modelId), "name": JSON(newLabelName),
+                ])
+                guard let docId = created["doc_id"]?.string else { return }
+                let ed = EditorState(app: self, docId: docId)
+                do {
+                    try await engine.call("element.add_image", ImageImport.params(image, labelWidthMm: w, labelHeightMm: h).with("doc_id", JSON(docId)))
+                    try await ed.refresh()
+                    try await ed.save()
+                } catch {
+                    _ = try? await engine.call("doc.close", ["doc_id": JSON(docId)])
+                    throw error
+                }
+                if editor != nil { await closeEditor().value }
+                editor = ed
+            }
+        }
+    }
+}
+
 extension EditorState {
     /// Add a picked image: scaled down, embedded as PNG, selected.
     @discardableResult
@@ -178,12 +225,7 @@ extension EditorState {
             // Decoding a photo takes a moment: off the main actor.
             await app.report { prepared = try await Task.detached { try ImageImport.prepare(data) }.value }
             guard let p = prepared else { return }
-            let frame = ImageImport.frame(pixelWidth: p.width, pixelHeight: p.height, labelWidthMm: label.widthMm, labelHeightMm: label.heightMm)
-            await exec(
-                "element.add_image",
-                frame.props.with("data_base64", JSON(p.png.base64EncodedString())).with("mime", "image/png"),
-                select: true
-            ).value
+            await exec("element.add_image", ImageImport.params(p, labelWidthMm: label.widthMm, labelHeightMm: label.heightMm), select: true).value
         }
     }
 }

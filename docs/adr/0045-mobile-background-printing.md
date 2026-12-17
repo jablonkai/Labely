@@ -22,8 +22,11 @@ documentation; it was not reproduced on a device.
   `FOREGROUND_SERVICE_CONNECTED_DEVICE` and `WAKE_LOCK`, granted at install, and
   `POST_NOTIFICATIONS`.
   - From Android 14 the system allows this service type only with a granted Bluetooth
-    permission. Without one (the simulator, a network printer before any Bluetooth search) the
-    service is not started and the screen staying on is the only guard.
+    permission or one of a few install-time ones. Update (#288): the manifest declares
+    `CHANGE_NETWORK_STATE` for it, so a job on a `tcp:` printer runs in the service without any
+    Bluetooth permission; from Android 17 it needs the local-network permission, as the
+    connection does. Any other job still needs the Bluetooth permission; without it (the
+    simulator) the service is not started and the screen staying on is the only guard.
   - Android 12+ refuses to start it from the background, so a job an assistant queues through
     AppFunctions while the app is not on screen prints without it, as before.
   - Android 13+ shows the notification only with `POST_NOTIFICATIONS`, which the app asks for

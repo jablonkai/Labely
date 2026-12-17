@@ -196,6 +196,8 @@ fn history_appends_to_a_log_and_a_deletion_folds_it_in() {
     for _ in 0..3 {
         ok(s, "print.submit", json!({}));
     }
+    // The worker writes the entry after the job is done; `job.history` waits for it.
+    assert_eq!(ok(s, "job.history", json!({}))["total"], 4);
     assert_eq!(std::fs::read_to_string(&index).unwrap(), old);
 
     // A crash in the middle of a line costs that line only.
