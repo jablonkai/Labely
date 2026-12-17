@@ -1,17 +1,17 @@
 //! Icons, borders and reading codes from images: `element.add_icon`, `element.add_border`,
 //! `icon.list`, `font.list`, `font.add`, `code.decode`.
 
-use base64::Engine;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::element::{AddOutput, Frame, add, add_params};
+use super::{decode_base64, read_file};
 use crate::command::{Command, CommandError, CommandMeta, Ctx};
 use crate::document::{BorderProps, BorderStyle, DEFAULT_FONT, ElementKind, IconProps};
 use crate::services::IconInfo;
 
 /// Largest font file `font.add` reads.
-const MAX_FONT_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_FONT_BYTES: usize = 64 * 1024 * 1024;
 
 /// Largest image `code.decode` reads.
 const MAX_DECODE_BYTES: usize = 5 * 1024 * 1024;
@@ -214,30 +214,7 @@ impl Command for FontAdd {
     }
 
     fn run(ctx: &mut Ctx<'_>, p: FontAddParams) -> Result<FontAddOutput, CommandError> {
-        use std::io::Read as _;
-        let path = ctx.check_path("path", &p.path, false)?;
-        let read_err = |e: std::io::Error| {
-            match e.kind() {
-                std::io::ErrorKind::NotFound => {
-                    CommandError::not_found(format!("cannot read {}: {e}", p.path))
-                }
-                _ => CommandError::bad_params(format!("cannot read {}: {e}", p.path)),
-            }
-            .with_param("path")
-        };
-        let file = std::fs::File::open(&path).map_err(read_err)?;
-        let mut bytes = Vec::new();
-        file.take(MAX_FONT_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(read_err)?;
-        if bytes.len() as u64 > MAX_FONT_BYTES {
-            return Err(CommandError::bad_params(format!(
-                "{} is larger than {} MiB",
-                p.path,
-                MAX_FONT_BYTES / 1024 / 1024
-            ))
-            .with_param("path"));
-        }
+        let bytes = read_file(ctx, "path", &p.path, MAX_FONT_BYTES)?;
         let renderer = &ctx.services().renderer;
         let added = renderer
             .add_font(bytes)
@@ -294,31 +271,14 @@ impl Command for CodeDecode {
 
     fn run(ctx: &mut Ctx<'_>, p: DecodeParams) -> Result<DecodeOutput, CommandError> {
         let bytes = match (&p.path, &p.data_base64) {
-            (Some(path), None) => {
-                std::fs::read(ctx.check_path("path", path, false)?).map_err(|e| {
-                    let err = if e.kind() == std::io::ErrorKind::NotFound {
-                        CommandError::not_found(format!("cannot read {path}: {e}"))
-                    } else {
-                        CommandError::bad_params(format!("cannot read {path}: {e}"))
-                    };
-                    err.with_param("path")
-                })?
-            }
-            (None, Some(b64)) => base64::engine::general_purpose::STANDARD
-                .decode(b64.trim())
-                .map_err(|e| {
-                    CommandError::bad_params(format!("`data_base64` is not valid base64: {e}"))
-                        .with_param("data_base64")
-                })?,
+            (Some(path), None) => read_file(ctx, "path", path, MAX_DECODE_BYTES)?,
+            (None, Some(b64)) => decode_base64("data_base64", b64, MAX_DECODE_BYTES)?,
             _ => {
                 return Err(CommandError::bad_params(
                     "pass exactly one of `path` or `data_base64`",
                 ));
             }
         };
-        if bytes.len() > MAX_DECODE_BYTES {
-            return Err(CommandError::bad_params("the image is larger than 5 MiB"));
-        }
         let found = ctx
             .services()
             .renderer

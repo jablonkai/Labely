@@ -5,9 +5,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::data::{DataSummary, attach};
-use super::element::{
-    AddOutput, Frame, MAX_IMAGE_BYTES, add, read_image_file, sha256_hex, sniff_mime,
-};
+use super::element::{AddOutput, Frame, MAX_IMAGE_BYTES, add, sha256_hex, sniff_mime};
+use super::read_file;
 use crate::command::{Command, CommandError, CommandMeta, Ctx};
 use crate::document::{Asset, DataSource, Dither, ElementId, ElementKind, ImageFit, ImageProps};
 
@@ -86,13 +85,9 @@ impl Command for AttachImages {
         let mut rows = Vec::with_capacity(p.paths.len());
         for (i, path) in p.paths.iter().enumerate() {
             let param = format!("paths.{i}");
-            let bytes = read_image_file(ctx, &param, path)?;
-            if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
-                return Err(CommandError::bad_params(format!(
-                    "{path} is {} bytes; images must be 1 … {MAX_IMAGE_BYTES}",
-                    bytes.len()
-                ))
-                .with_param(param));
+            let bytes = read_file(ctx, &param, path, MAX_IMAGE_BYTES)?;
+            if bytes.is_empty() {
+                return Err(CommandError::bad_params(format!("{path} is empty")).with_param(param));
             }
             let Some(mime) = sniff_mime(&bytes) else {
                 return Err(CommandError::bad_params(format!(

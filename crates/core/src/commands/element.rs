@@ -6,9 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-use super::{MAX_MM, check_mm};
+use super::{MAX_MM, check_mm, decode_base64, read_file};
 use crate::command::{Command, CommandError, CommandMeta, Ctx, element, element_mut};
 use crate::document::*;
+use crate::read::Base64Error;
 use crate::registry::serde_error;
 use crate::schema::property_names;
 
@@ -527,22 +528,6 @@ pub(crate) fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Read an image file below the session's file roots; `param` names it in errors.
-pub(crate) fn read_image_file(
-    ctx: &Ctx<'_>,
-    param: &str,
-    path: &str,
-) -> Result<Vec<u8>, CommandError> {
-    std::fs::read(ctx.check_path(param, path, false)?).map_err(|e| {
-        let err = if e.kind() == std::io::ErrorKind::NotFound {
-            CommandError::not_found(format!("cannot read image {path}: {e}"))
-        } else {
-            CommandError::bad_params(format!("cannot read image {path}: {e}"))
-        };
-        err.with_param(param)
-    })
-}
-
 /// Lowercase hex sha256.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -570,13 +555,8 @@ impl Command for AddImage {
 
     fn run(ctx: &mut Ctx<'_>, p: ImageParams) -> Result<AddOutput, CommandError> {
         let bytes = match (&p.path, &p.data_base64) {
-            (Some(path), None) => read_image_file(ctx, "path", path)?,
-            (None, Some(b64)) => base64::engine::general_purpose::STANDARD
-                .decode(b64.trim())
-                .map_err(|e| {
-                    CommandError::bad_params(format!("`data_base64` is not valid base64: {e}"))
-                        .with_param("data_base64")
-                })?,
+            (Some(path), None) => read_file(ctx, "path", path, MAX_IMAGE_BYTES)?,
+            (None, Some(b64)) => decode_base64("data_base64", b64, MAX_IMAGE_BYTES)?,
             _ => {
                 return Err(CommandError::bad_params(
                     "pass exactly one of `path` or `data_base64`",
@@ -584,11 +564,8 @@ impl Command for AddImage {
                 .with_param("path"));
             }
         };
-        if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
-            return Err(CommandError::bad_params(format!(
-                "image is {} bytes; must be 1 … {MAX_IMAGE_BYTES}",
-                bytes.len()
-            )));
+        if bytes.is_empty() {
+            return Err(CommandError::bad_params("the image is empty"));
         }
         let mime = match p
             .mime
@@ -1234,11 +1211,15 @@ impl Command for Paste {
         let dx = check_mm("dx_mm", p.dx_mm.unwrap_or(0.0), false)?;
         let dy = check_mm("dy_mm", p.dy_mm.unwrap_or(0.0), false)?;
         for (key, asset) in &p.assets {
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(&asset.data_base64)
-                .map_err(|e| {
-                    CommandError::bad_params(format!("asset {key}: invalid base64: {e}"))
-                        .with_param("assets")
+            let bytes =
+                crate::read::decode_base64(&asset.data_base64, MAX_IMAGE_BYTES).map_err(|e| {
+                    CommandError::bad_params(match e {
+                        Base64Error::Invalid(e) => format!("asset {key}: invalid base64: {e}"),
+                        Base64Error::TooLarge => {
+                            format!("asset {key} is larger than {MAX_IMAGE_BYTES} bytes")
+                        }
+                    })
+                    .with_param("assets")
                 })?;
             if sha256_hex(&bytes) != *key {
                 return Err(CommandError::bad_params(format!(

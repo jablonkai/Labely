@@ -7,9 +7,9 @@ use base64::Engine;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::check_mm;
 use super::element::{AddOutput, Frame, add, sha256_hex};
 use super::render::pick_dpi;
+use super::{check_mm, decode_base64, read_file};
 use crate::command::{Command, CommandError, CommandMeta, Ctx};
 use crate::document::{Asset, Crop, Dither, ElementId, ElementKind, ImageFit, ImageProps};
 use crate::services::{
@@ -29,35 +29,11 @@ fn read_pdf(
     data_base64: Option<&str>,
 ) -> Result<(Vec<u8>, &'static str), CommandError> {
     let (bytes, param) = match (path, data_base64) {
-        (Some(path), None) => {
-            let checked = ctx.check_path("path", path, false)?;
-            let too_big = std::fs::metadata(&checked).is_ok_and(|m| m.len() > MAX_PDF_BYTES as u64);
-            if too_big {
-                return Err(too_many_bytes("path"));
-            }
-            let bytes = std::fs::read(checked).map_err(|e| {
-                let err = if e.kind() == std::io::ErrorKind::NotFound {
-                    CommandError::not_found(format!("cannot read {path}: {e}"))
-                } else {
-                    CommandError::bad_params(format!("cannot read {path}: {e}"))
-                };
-                err.with_param("path")
-            })?;
-            (bytes, "path")
-        }
-        (None, Some(b64)) => {
-            // Four base64 characters carry three bytes.
-            if b64.len() / 4 * 3 > MAX_PDF_BYTES + 3 {
-                return Err(too_many_bytes("data_base64"));
-            }
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(b64.trim())
-                .map_err(|e| {
-                    CommandError::bad_params(format!("`data_base64` is not valid base64: {e}"))
-                        .with_param("data_base64")
-                })?;
-            (bytes, "data_base64")
-        }
+        (Some(path), None) => (read_file(ctx, "path", path, MAX_PDF_BYTES)?, "path"),
+        (None, Some(b64)) => (
+            decode_base64("data_base64", b64, MAX_PDF_BYTES)?,
+            "data_base64",
+        ),
         _ => {
             return Err(
                 CommandError::bad_params("pass exactly one of `path` or `data_base64`")
@@ -68,15 +44,7 @@ fn read_pdf(
     if bytes.is_empty() {
         return Err(CommandError::bad_params("the PDF is empty").with_param(param));
     }
-    if bytes.len() > MAX_PDF_BYTES {
-        return Err(too_many_bytes(param));
-    }
     Ok((bytes, param))
-}
-
-fn too_many_bytes(param: &str) -> CommandError {
-    CommandError::bad_params(format!("the PDF is larger than {MAX_PDF_BYTES} bytes"))
-        .with_param(param)
 }
 
 /// A renderer error as a command error; `param` is where the PDF came from.

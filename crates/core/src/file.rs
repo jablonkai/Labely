@@ -13,9 +13,13 @@ use thiserror::Error;
 use crate::commands::doc::validate_label;
 use crate::commands::element::{clamp_element, validate_element};
 use crate::document::{Document, FORMAT_VERSION};
+use crate::read::{ReadError, read_bounded};
 
 /// File extension of the native format.
 pub const EXTENSION: &str = "labely";
+
+/// Largest document file read or saved, embedded images included.
+pub const MAX_DOCUMENT_BYTES: usize = 256 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum FileError {
@@ -29,6 +33,8 @@ pub enum FileError {
         path: PathBuf,
         source: std::io::Error,
     },
+    #[error("{path} is larger than {} MiB, the most a document file may hold", MAX_DOCUMENT_BYTES / 1024 / 1024)]
+    TooLarge { path: PathBuf },
     #[error("not a valid .labely document: {0}")]
     Parse(String),
     #[error("not a valid NiimBlue label: {0}")]
@@ -43,8 +49,7 @@ pub enum FileError {
 
 /// Parse a `.labely` JSON string.
 pub fn from_json(text: &str) -> Result<Document, FileError> {
-    let v: Value = serde_json::from_str(text).map_err(|e| FileError::Parse(e.to_string()))?;
-    from_value(v)
+    from_value(parse(text.as_bytes())?)
 }
 
 fn from_value(v: Value) -> Result<Document, FileError> {
@@ -108,11 +113,23 @@ pub fn to_json(doc: &Document) -> Result<String, FileError> {
 }
 
 pub fn load(path: &Path) -> Result<Document, FileError> {
-    let text = std::fs::read_to_string(path).map_err(|source| FileError::Read {
-        path: path.to_owned(),
-        source,
-    })?;
-    from_json(&text)
+    from_value(parse(&read(path)?)?)
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, FileError> {
+    read_bounded(path, MAX_DOCUMENT_BYTES).map_err(|e| match e {
+        ReadError::Io(source) => FileError::Read {
+            path: path.to_owned(),
+            source,
+        },
+        ReadError::TooLarge => FileError::TooLarge {
+            path: path.to_owned(),
+        },
+    })
+}
+
+fn parse(json: &[u8]) -> Result<Value, FileError> {
+    serde_json::from_slice(json).map_err(|e| FileError::Parse(e.to_string()))
 }
 
 /// A document imported from another format and what did not come across.
@@ -135,10 +152,7 @@ pub enum Opened {
 /// Open a `.labely` document, or import a NiimBlue export or a ZPL label, told apart by
 /// content. `dpi` converts imported dots to mm (default [`niimblue::DEFAULT_DPI`]).
 pub fn open(path: &Path, dpi: Option<f64>) -> Result<Opened, FileError> {
-    let bytes = std::fs::read(path).map_err(|source| FileError::Read {
-        path: path.to_owned(),
-        source,
-    })?;
+    let bytes = read(path)?;
     let stem = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -149,7 +163,7 @@ pub fn open(path: &Path, dpi: Option<f64>) -> Result<Opened, FileError> {
             .map(Opened::Zpl)
             .map_err(FileError::Zpl);
     }
-    let v: Value = serde_json::from_slice(&bytes).map_err(|e| FileError::Parse(e.to_string()))?;
+    let v = parse(&bytes)?;
     if !niimblue::detect(&v) {
         return from_value(v).map(Opened::Labely);
     }
@@ -158,9 +172,18 @@ pub fn open(path: &Path, dpi: Option<f64>) -> Result<Opened, FileError> {
         .map_err(FileError::NiimBlue)
 }
 
-/// Save; returns the number of bytes written.
+/// Save; returns the number of bytes written. A document too large to open again is refused.
 pub fn save(doc: &Document, path: &Path) -> Result<usize, FileError> {
+    save_bounded(doc, path, MAX_DOCUMENT_BYTES)
+}
+
+fn save_bounded(doc: &Document, path: &Path, max: usize) -> Result<usize, FileError> {
     let text = to_json(doc)?;
+    if text.len() > max {
+        return Err(FileError::TooLarge {
+            path: path.to_owned(),
+        });
+    }
     std::fs::write(path, &text).map_err(|source| FileError::Write {
         path: path.to_owned(),
         source,
@@ -186,6 +209,20 @@ mod tests {
         assert!(matches!(e, FileError::TooNew { found: 99, .. }), "{e}");
         assert!(e.to_string().contains("upgrade Labely"));
         assert!(matches!(from_json("{}"), Err(FileError::Parse(_))));
+    }
+
+    #[test]
+    fn a_document_too_large_to_open_is_not_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.labely");
+        std::fs::write(&path, "before").unwrap();
+        let d = Document::new("x", LabelSpec::default());
+        let len = to_json(&d).unwrap().len();
+        let e = save_bounded(&d, &path, len - 1).unwrap_err();
+        assert!(matches!(e, FileError::TooLarge { .. }), "{e}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "before");
+        assert_eq!(save_bounded(&d, &path, len).unwrap(), len);
+        assert_eq!(load(&path).unwrap(), d);
     }
 
     /// A file with serials from before `kind` and `restart` (ADR-0059) loads unchanged and

@@ -14,6 +14,7 @@ use crate::document::{
     ElementKind, HAlign, HumanReadable, ImageFit, ImageProps, LabelSpec, LineProps, ShapeProps,
     Symbology1d, Symbology2d, Tail, TailSide, TextFit, TextProps, VAlign,
 };
+use crate::read::{Base64Error, decode_base64};
 
 /// Dpi assumed when the caller does not give one: NiimBlue's default 8 dots per mm.
 pub const DEFAULT_DPI: f64 = 203.2;
@@ -563,13 +564,13 @@ impl Importer {
             self.warn("an image that is not base64-encoded was skipped");
             return None;
         }
-        let bytes = match base64::engine::general_purpose::STANDARD.decode(payload.trim()) {
-            Ok(b) if !b.is_empty() && b.len() <= MAX_IMAGE_BYTES => b,
-            Ok(_) => {
+        let bytes = match decode_base64(payload, MAX_IMAGE_BYTES) {
+            Ok(b) if !b.is_empty() => b,
+            Ok(_) | Err(Base64Error::TooLarge) => {
                 self.warn("an empty or too large image was skipped");
                 return None;
             }
-            Err(_) => {
+            Err(Base64Error::Invalid(_)) => {
                 self.warn("an image with invalid base64 was skipped");
                 return None;
             }

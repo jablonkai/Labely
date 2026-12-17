@@ -24,6 +24,9 @@ and new file-taking commands could slip past it.
   does not exist yet, every existing part is canonicalised, and writing through a symlink whose
   target does not exist is refused. `check_path` returns the resolved path, which is the one to
   read or write; results and documents keep the path as it was given.
+- **Bounded reads.** Update (#267): file commands read through a size limit (a document file:
+  256 MiB, which `doc.save` also refuses to exceed) and refuse anything that is not a regular
+  file, such as a named pipe, which could block or never end.
 
 ## Consequences
 - Update (#215): `labely watch` is the one CLI command that restricts itself, to the watched
