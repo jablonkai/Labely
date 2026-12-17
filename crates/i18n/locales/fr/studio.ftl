@@ -330,6 +330,7 @@ history-pages = { $count ->
    *[other] { $count } pages
 }
 status-queued = Ajouté à la file d’impression.
+status-print-stale = Non imprimé : l’étiquette a été modifiée, fermée ou n’était plus au premier plan quand l’imprimante s’est connectée. Vérifiez-la et imprimez à nouveau.
 status-job-done = Imprimé : { $name }
 
 ## Label paper and printer settings

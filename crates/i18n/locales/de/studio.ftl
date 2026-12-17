@@ -328,6 +328,7 @@ history-pages = { $count ->
    *[other] { $count } Seiten
 }
 status-queued = Zum Drucken eingereiht.
+status-print-stale = Nicht gedruckt: Das Etikett wurde bearbeitet, geschlossen oder war nicht mehr im Vordergrund, als der Drucker verbunden war. Prüfen Sie es und drucken Sie erneut.
 status-job-done = Gedruckt: { $name }
 
 ## Label paper and printer settings
