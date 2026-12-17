@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -157,10 +158,12 @@ impl Settled {
 
 /// A name in `dir` that is free: `name`, else `stem-2.ext`, `stem-3.ext`, …. It does not try
 /// every number, as a system may send the same file name all day: it doubles the number until
-/// one is free, then halves the gap to the last taken one.
-fn free_name(dir: &Path, name: &OsString) -> PathBuf {
+/// one is free, then halves the gap to the last taken one. With `noted`, the name of the
+/// error note beside the file must be free too.
+fn free_name(dir: &Path, name: &OsString, noted: bool) -> PathBuf {
+    let taken_at = |p: &Path| exists(p) || (noted && exists(&error_note(p)));
     let first = dir.join(name);
-    if !exists(&first) {
+    if !taken_at(&first) {
         return first;
     }
     let path = Path::new(name);
@@ -175,13 +178,13 @@ fn free_name(dir: &Path, name: &OsString) -> PathBuf {
         dir.join(candidate)
     };
     let (mut taken, mut free) = (1u64, 2u64);
-    while exists(&numbered(free)) {
+    while taken_at(&numbered(free)) {
         taken = free;
         free *= 2;
     }
     while free - taken > 1 {
         let middle = taken + (free - taken) / 2;
-        if exists(&numbered(middle)) {
+        if taken_at(&numbered(middle)) {
             taken = middle;
         } else {
             free = middle;
@@ -190,12 +193,12 @@ fn free_name(dir: &Path, name: &OsString) -> PathBuf {
     numbered(free)
 }
 
-/// Move `from` into `dir` under a free name, without ever replacing a file that is there.
+/// Move `from` into `dir` under a [`free_name`], without ever replacing a file that is there.
 /// A hard link fails when its name is taken, which a rename does not; where links are not
 /// supported (FAT, some shares) it falls back to a rename onto a name that was free a moment
 /// ago, which is safe because the folder lock leaves one watcher per folder.
-fn move_new(from: &Path, dir: &Path, name: &OsString) -> std::io::Result<PathBuf> {
-    let mut to = free_name(dir, name);
+fn move_new(from: &Path, dir: &Path, name: &OsString, noted: bool) -> std::io::Result<PathBuf> {
+    let mut to = free_name(dir, name, noted);
     for _ in 0..1000 {
         match std::fs::hard_link(from, &to) {
             Ok(()) => {
@@ -205,7 +208,7 @@ fn move_new(from: &Path, dir: &Path, name: &OsString) -> std::io::Result<PathBuf
                 return Ok(to);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                to = free_name(dir, name);
+                to = free_name(dir, name, noted);
             }
             Err(_) => {
                 std::fs::rename(from, &to)?;
@@ -229,6 +232,39 @@ fn is_busy(e: &std::io::Error) -> bool {
 /// Whether something is at `p`, a dangling link included.
 fn exists(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok()
+}
+
+/// Open the lock file, which an earlier run may have left there. A link in its place is
+/// refused: opening it would create or lock a file elsewhere.
+fn open_lock(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true);
+    // `create_new` does not follow a link, also not a dangling one.
+    match opts.clone().create_new(true).open(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        created => return created,
+    }
+    if !std::fs::symlink_metadata(path)?.file_type().is_file() {
+        return Err(std::io::Error::other("it is a link or not a regular file"));
+    }
+    // Never created, truncated or written here, so a link swapped in just now does no harm.
+    opts.open(path)
+}
+
+/// Make the subfolder `dir` unless it is there. A link in its place (on Windows also a
+/// junction) is refused: files would be taken from, or put into, a folder elsewhere.
+fn ensure_subfolder(dir: &Path) -> std::io::Result<()> {
+    let meta = match std::fs::symlink_metadata(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return std::fs::create_dir(dir),
+        other => other?,
+    };
+    if meta.file_type().is_dir() {
+        return Ok(());
+    }
+    Err(std::io::Error::other(format!(
+        "{} is a link or not a folder",
+        dir.display()
+    )))
 }
 
 fn error_note(file: &Path) -> PathBuf {
@@ -318,12 +354,8 @@ impl<'a> Watcher<'a> {
             bail!("{} is not a folder", opts.dir.display());
         }
         let lock_path = dir.join(LOCK);
-        let lock = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&lock_path)
-            .with_context(|| format!("creating {}", lock_path.display()))?;
+        let lock =
+            open_lock(&lock_path).with_context(|| format!("opening {}", lock_path.display()))?;
         match lock.try_lock() {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => {
@@ -338,11 +370,15 @@ impl<'a> Watcher<'a> {
             .template
             .canonicalize()
             .with_context(|| format!("template {}", opts.template.display()))?;
-        // File commands may read the folder and the template's folder, nothing else: a data
-        // file comes from another system (ADR-0012). A fake printer writes its pages to a
-        // directory, which is the user's own choice.
-        let mut roots = vec![dir.clone()];
-        roots.extend(template.parent().map(Path::to_path_buf));
+        for sub in [DONE, FAILED, PROCESSING] {
+            ensure_subfolder(&dir.join(sub))
+                .with_context(|| format!("preparing {}", dir.join(sub).display()))?;
+        }
+        // File commands may read the claimed files and the template, nothing else: a data
+        // file comes from another system (ADR-0012), and a document holds its images and data
+        // itself. A fake printer writes its pages to a directory, which is the user's own
+        // choice.
+        let mut roots = vec![dir.join(PROCESSING), template.clone()];
         if let Some(rest) = opts.printer.strip_prefix("fake:") {
             // Made now, so that the root is its real path: a root that does not exist is
             // only normalised by name, and a path through a link would then be refused.
@@ -358,10 +394,6 @@ impl<'a> Watcher<'a> {
         base.set_template_dir(Some(data.join("templates")));
         base.set_history_dir(Some(data.join("history")));
         base.set_paper_file(Some(data.join("papers.json")));
-        for sub in [DONE, FAILED, PROCESSING] {
-            std::fs::create_dir_all(dir.join(sub))
-                .with_context(|| format!("creating {}", dir.join(sub).display()))?;
-        }
         let template = template
             .to_str()
             .with_context(|| format!("{} is not a UTF-8 path", template.display()))?
@@ -442,7 +474,8 @@ impl<'a> Watcher<'a> {
     /// printed again: they go to `failed` with a note.
     fn recover(&mut self) -> Result<()> {
         let processing = self.dir.join(PROCESSING);
-        let mut left: Vec<OsString> = std::fs::read_dir(&processing)
+        let mut left: Vec<OsString> = ensure_subfolder(&processing)
+            .and_then(|()| std::fs::read_dir(&processing))
             .with_context(|| format!("reading {}", processing.display()))?
             .filter_map(Result::ok)
             .map(|e| e.file_name())
@@ -467,11 +500,14 @@ impl<'a> Watcher<'a> {
     }
 
     /// Move a file out of `processing`: to `failed` with `error` written beside it, or to
-    /// `done`. An existing file of the same name is never overwritten. When the move fails
-    /// the file stays in `processing`, where it is not printed again.
+    /// `done`. An existing file or note is never overwritten. When the move fails the
+    /// file stays in `processing`, where it is not printed again.
     fn file_away(&self, from: &Path, name: &OsString, error: Option<&str>) -> Option<PathBuf> {
         let sub = if error.is_some() { FAILED } else { DONE };
-        let to = match move_new(from, &self.dir.join(sub), name) {
+        let dir = self.dir.join(sub);
+        let moved =
+            ensure_subfolder(&dir).and_then(|()| move_new(from, &dir, name, error.is_some()));
+        let to = match moved {
             Ok(to) => to,
             Err(e) => {
                 let err = e.to_string();
@@ -488,7 +524,10 @@ impl<'a> Watcher<'a> {
         };
         if let Some(text) = error {
             let note = error_note(&to);
-            if let Err(e) = std::fs::write(&note, format!("{text}\n")) {
+            // The name was free a moment ago; whatever took it since is not replaced.
+            let written = std::fs::File::create_new(&note)
+                .and_then(|mut f| f.write_all(format!("{text}\n").as_bytes()));
+            if let Err(e) = written {
                 tracing::warn!("cannot write {}: {e}", note.display());
             }
         }
@@ -497,9 +536,18 @@ impl<'a> Watcher<'a> {
 
     /// Print the template with the data file at `path`.
     fn print(&self, path: &Path) -> Result<Envelope, Failure> {
+        let attach = attach_command(path);
+        // It was a regular file when the folder was scanned, but may have been swapped before
+        // the claim.
+        if !std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file()) {
+            return Err(Failure {
+                id: attach,
+                error: CommandError::new(ErrorCode::Forbidden, "the file is not a regular file")
+                    .with_hint("links are not followed: put the file itself into the folder"),
+            });
+        }
         let mut session = self.session();
         step(&mut session, "doc.open", json!({ "path": self.template }))?;
-        let attach = attach_command(path);
         let attached = step(&mut session, attach, json!({ "path": path }))?;
         let mut params = self.opts.print.clone();
         params["address"] = json!(self.opts.printer);
@@ -514,11 +562,15 @@ impl<'a> Watcher<'a> {
     fn process(&mut self, c: &Candidate) -> Outcome {
         let shown = c.name.to_string_lossy().into_owned();
         let source = self.dir.join(&c.name);
-        let work = free_name(&self.dir.join(PROCESSING), &c.name);
+        let work = free_name(&self.dir.join(PROCESSING), &c.name, false);
         // The claim. It fails while a writer holds the file (Windows), and for all but one
         // of several watchers.
         // `work` was free a moment ago and the folder lock keeps other watchers out.
-        if let Err(e) = std::fs::rename(&source, &work) {
+        let claimed = [DONE, FAILED, PROCESSING]
+            .iter()
+            .try_for_each(|sub| ensure_subfolder(&self.dir.join(sub)))
+            .and_then(|()| std::fs::rename(&source, &work));
+        if let Err(e) = claimed {
             if is_busy(&e) {
                 tracing::debug!("{} is not ready: {e}", source.display());
                 return Outcome::Busy;
@@ -586,7 +638,7 @@ impl<'a> Watcher<'a> {
                 // used, so it goes back and waits for the printer. A new file may have taken
                 // its name meanwhile.
                 if gone && !maybe_printed {
-                    match move_new(&work, &self.dir, &c.name) {
+                    match move_new(&work, &self.dir, &c.name, false) {
                         Ok(to) => {
                             let mut file = shown;
                             if to != source {
@@ -1213,21 +1265,24 @@ mod tests {
     fn a_taken_name_gets_a_number() {
         let dir = tempfile::tempdir().unwrap();
         let name = OsString::from("orders.csv");
-        assert_eq!(free_name(dir.path(), &name), dir.path().join("orders.csv"));
+        assert_eq!(
+            free_name(dir.path(), &name, false),
+            dir.path().join("orders.csv")
+        );
         std::fs::write(dir.path().join("orders.csv"), "x").unwrap();
         assert_eq!(
-            free_name(dir.path(), &name),
+            free_name(dir.path(), &name, false),
             dir.path().join("orders-2.csv")
         );
         std::fs::write(dir.path().join("orders-2.csv"), "x").unwrap();
         assert_eq!(
-            free_name(dir.path(), &name),
+            free_name(dir.path(), &name, false),
             dir.path().join("orders-3.csv")
         );
         // A move never replaces what is there.
         let from = dir.path().join("incoming");
         std::fs::write(&from, "new").unwrap();
-        let to = move_new(&from, dir.path(), &name).unwrap();
+        let to = move_new(&from, dir.path(), &name, false).unwrap();
         assert_eq!(to, dir.path().join("orders-3.csv"));
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "new");
         assert_eq!(
@@ -1246,12 +1301,102 @@ mod tests {
         );
         // However many there are, the next number follows the last one.
         for n in 3..=100 {
-            let next = free_name(dir.path(), &name);
+            let next = free_name(dir.path(), &name, false);
             assert_eq!(next, dir.path().join(format!("orders-{n}.csv")));
             std::fs::write(next, "x").unwrap();
         }
         let bare = OsString::from("orders");
         std::fs::write(dir.path().join("orders"), "x").unwrap();
-        assert_eq!(free_name(dir.path(), &bare), dir.path().join("orders-2"));
+        assert_eq!(
+            free_name(dir.path(), &bare, false),
+            dir.path().join("orders-2")
+        );
+    }
+
+    #[test]
+    fn a_file_does_not_take_a_name_whose_note_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = OsString::from("orders.csv");
+        for taken in ["orders.csv.error.txt", "orders-2.csv"] {
+            std::fs::write(dir.path().join(taken), "x").unwrap();
+        }
+        let free = |noted| free_name(dir.path(), &name, noted);
+        assert_eq!(free(true), dir.path().join("orders-3.csv"));
+        assert_eq!(free(false), dir.path().join("orders.csv"));
+    }
+
+    #[test]
+    fn a_left_over_lock_file_is_used_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LOCK);
+        std::fs::write(&path, "left").unwrap();
+        open_lock(&path).unwrap().try_lock().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "left");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(open_lock(&path).is_err());
+    }
+
+    #[test]
+    fn only_the_claimed_files_and_the_template_can_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut opts = options(&dir);
+        let template = dir.path().join("t.labely");
+        std::fs::copy(&opts.template, &template).unwrap();
+        opts.template = template;
+        let i18n = I18n::new(labely_i18n::Lang::En);
+        let w = Watcher::new(&opts, &i18n, labely_printers::default_services()).unwrap();
+        let check = |p: PathBuf| w.base.policy().check_path(p.to_str().unwrap(), false);
+        assert!(check(opts.dir.join(PROCESSING).join("a.csv")).is_ok());
+        assert!(check(opts.template.clone()).is_ok());
+        for refused in [
+            opts.dir.join("a.csv"),
+            opts.dir.join(DONE).join("a.csv"),
+            dir.path().join("beside-the-template.csv"),
+        ] {
+            assert!(check(refused.clone()).is_err(), "{}", refused.display());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_is_swapped_for_a_link_after_the_start_is_not_followed() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let opts = options(&dir);
+        let i18n = I18n::new(labely_i18n::Lang::En);
+        let mut w = Watcher::new(&opts, &i18n, labely_printers::default_services()).unwrap();
+        w.base.set_history_dir(None);
+        w.connect().unwrap();
+
+        // A data file that became a link between the scan and the claim.
+        let data = opts.dir.join(".private.csv");
+        std::fs::write(&data, "name\nAda\n").unwrap();
+        symlink(&data, opts.dir.join("a.csv")).unwrap();
+        let a = candidate("a.csv", 9, Duration::ZERO);
+        assert_eq!(w.process(&a), Outcome::Failed);
+        let note = opts.dir.join(FAILED).join("a.csv.error.txt");
+        let note = std::fs::read_to_string(note).unwrap();
+        assert!(note.contains("not a regular file"), "{note}");
+        assert_eq!(std::fs::read_to_string(&data).unwrap(), "name\nAda\n");
+
+        // A subfolder that became a link: nothing is printed or moved.
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        for sub in [DONE, FAILED, PROCESSING] {
+            let path = opts.dir.join(sub);
+            let aside = opts.dir.join("aside");
+            std::fs::rename(&path, &aside).unwrap();
+            symlink(&outside, &path).unwrap();
+            let name = format!("{sub}.csv");
+            std::fs::write(opts.dir.join(&name), "name\nAda\n").unwrap();
+            let c = candidate(&name, 9, Duration::ZERO);
+            assert_eq!(w.process(&c), Outcome::Blocked, "{sub}");
+            assert!(opts.dir.join(&name).is_file(), "{sub}");
+            assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "{sub}");
+            std::fs::remove_file(&path).unwrap();
+            std::fs::rename(&aside, &path).unwrap();
+            assert_eq!(w.process(&c), Outcome::Printed, "{sub}");
+        }
     }
 }

@@ -53,8 +53,8 @@ and new file-taking commands could slip past it.
   file, such as a named pipe, which could block or never end.
 
 ## Consequences
-- Update (#215): `labely watch` is the one CLI command that restricts itself, to the watched
-  folder and the template's folder, and `POST /print` jobs run under the agent policy
+- Update (#215, #282): `labely watch` is the one CLI command that restricts itself, to its
+  `processing` folder and the template file, and `POST /print` jobs run under the agent policy
   (ADR-0051).
 - Every new command that touches files must call `check_path`; review checks this.
 - The policy is not saved in documents or the journal.
