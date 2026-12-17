@@ -99,7 +99,7 @@ studio's session, as an agent does. Every job would open a tab in front of the u
   print queue and history.
   Without `template` the open document is printed as it is, through the agent path; `data` is
   then refused, because it would replace the document's data.
-- **The open document is never waited for.** The studio answers an agent call on a 30 s
+- **The open document is not waited for by default.** The studio answers an agent call on a 30 s
   deadline (`mcp_host::DEADLINE`). A waited print that outlives it would come back as
   `cancelled` (503) while the labels print, and a script that retries would print twice. So
   without `template` the job is always submitted with `wait: false` (`wait: true` is
@@ -108,7 +108,9 @@ studio's session, as an agent does. Every job would open a tab in front of the u
   and waits by default. The studio drops a call whose deadline has passed without running it,
   so a 503 on this path means the job was not queued. Update (#261): the deadline now covers
   only the wait for the UI thread; `print.submit` and `device.connect` then run off it without
-  one. The path still queues without waiting, so its answer stays the same.
+  one. The path still queues without waiting, so its answer stays the same. Update (#342):
+  since the print itself has no deadline, `wait: true` is accepted without `template` too;
+  without it the job is still only queued.
 - **Guard.** The `/mcp` guard covers `/print`: loopback bind, the bearer token compared in
   constant time, a non-local `Origin` or `Host` refused (ADR-0005). In addition: only
   `POST`; the content type must be `application/json` (what a page can post without a preflight is refused); the print

@@ -157,6 +157,19 @@ and `paper.detect`. The last three ask the printer and fail with `device_unavail
 does not answer, which rolls the batch back like any other failing step. Their MCP tools
 (`device_list`, `device_status`) are annotated read-only, not destructive.
 
+### Batches that wait for a printer
+
+The user can go on editing while a step waits for a printer or the print queue:
+
+- **Atomic** (`device.status`, `device.settings`, `paper.detect`): the edits appear at the end,
+  all at once. If a document the batch touches was edited or closed meanwhile, or both sides
+  opened a document, the batch fails with `cancelled` and nothing was changed. Such a batch
+  only reads from the printer, so it is safe to read the document again and repeat it.
+- **`atomic: false`** (also `print.submit`, `job.wait`, `device.connect`, …, or a nested batch):
+  each step runs like a call of its own, so the user's edits can fall between two steps and
+  both stay. Give `doc_id` in the steps, because the user may switch documents. `results` says
+  what ran: never repeat the whole batch after a failed step, or it prints again.
+
 Template library writes (`template.save`, `.move`, `.duplicate`, `.delete`, `.folder`) are not
 journaled and cannot be undone. They address templates by reference inside the library
 directory, so they are not limited by the file roots; `export.*` paths are.

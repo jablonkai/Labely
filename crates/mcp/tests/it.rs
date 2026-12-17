@@ -1051,11 +1051,12 @@ async fn http_print_without_a_template_prints_the_open_document() {
         .exec
         .with_session(|s| s.execute("doc.open", json!({"path": api.template})));
     assert!(opened.ok, "{opened:?}");
-    // A waited print could outlive the host's deadline and be taken for a failure.
-    let (status, env) = api.post(json!({"address": "sim:", "wait": true})).await;
-    assert_eq!(status, 400, "{env}");
-    assert_eq!(env["error"]["param"], "wait", "{env}");
-    assert!(api.exec.with_session(|s| s.jobs().list().is_empty()));
+    // Waited for on request (#342).
+    let (address, spool) = api.fake("waited");
+    let (status, env) = api.post(json!({"address": address, "wait": true})).await;
+    assert_eq!(status, 200, "{env}");
+    assert_eq!(env["result"]["state"], "done", "{env}");
+    assert_eq!(pages(&spool, "job-0001"), 1);
 
     // The job is queued and the answer comes at once, with the id to follow it by.
     let (address, spool) = api.fake("spool");
@@ -1084,7 +1085,7 @@ async fn http_print_without_a_template_prints_the_open_document() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     assert_eq!(pages(&spool, "job-0001"), 2);
-    assert_eq!(api.exec.with_session(|s| s.jobs().list().len()), 1);
+    assert_eq!(api.exec.with_session(|s| s.jobs().list().len()), 2);
 
     // The job route is behind the same guard, and an unknown id is a JSON 404.
     let (status, env) = get("job-999".into()).await;

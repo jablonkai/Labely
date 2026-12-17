@@ -1,7 +1,9 @@
 //! The studio's MCP server: Streamable HTTP on loopback; calls reach the UI thread over a
 //! channel with a deadline (ADR-0005). A command that waits for a printer or the print queue
 //! (`CommandMeta::detached`) comes back with a detached session and runs on the thread of
-//! the call, without a deadline. `POST /print` jobs that bring their template run in a
+//! the call, without a deadline. A batch with such commands does not hold the UI thread either:
+//! a non-atomic one sends its steps as calls of their own, an atomic one runs on a copy that
+//! the UI thread takes over at its end. `POST /print` jobs that bring their template run in a
 //! session of their own, off the UI thread (ADR-0051).
 
 use std::path::PathBuf;
@@ -10,6 +12,7 @@ use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use labely_core::commands::meta::execute_split;
 use labely_core::{CommandError, Envelope, Session};
 use labely_mcp::connection::{self, ConnectionInfo};
 use labely_mcp::http::HttpServer;
@@ -27,8 +30,19 @@ pub const DEADLINE: Duration = Duration::from_secs(30);
 pub struct McpCall {
     pub id: String,
     pub params: Value,
+    /// Set when the command ran already, on a copy, and only its edit is to be taken over.
+    pub edit: Option<Box<BatchEdit>>,
     deadline: Instant,
     reply: SyncSender<Answer>,
+}
+
+/// What an atomic batch did on a copy of the session ([`Session::adopt_batch`]).
+#[derive(Debug)]
+pub struct BatchEdit {
+    pub base: Session,
+    pub edited: Session,
+    /// The answer once the edit is taken over.
+    pub env: Envelope,
 }
 
 /// What the UI thread answers to a call.
@@ -41,13 +55,25 @@ enum Answer {
 /// A detached agent command, checked against the policy its session carries.
 struct DetachedCall {
     session: Session,
+    /// A second copy from the same moment, when the edits are to be taken over.
+    base: Option<Session>,
     params: Value,
     report: Report,
 }
 
 impl DetachedCall {
-    fn run(mut self) -> Envelope {
-        let env = self.session.execute(&self.report.done.id, self.params);
+    /// `adopt` hands the edits of a successful batch to the UI thread.
+    fn run(mut self, adopt: impl FnOnce(BatchEdit) -> Envelope) -> Envelope {
+        let mut env = self.session.execute(&self.report.done.id, self.params);
+        if env.ok
+            && let Some(base) = self.base
+        {
+            env = adopt(BatchEdit {
+                base,
+                edited: self.session,
+                env,
+            });
+        }
         self.report.done.ok = env.ok;
         env
     }
@@ -87,8 +113,15 @@ impl McpCall {
     }
 
     /// Let the calling thread run the command on `session`, a detached copy under the agent
-    /// policy; `done` hears how it ended.
-    pub fn run_detached(self, session: Session, done: Sender<AgentDone>, ctx: &egui::Context) {
+    /// policy; `done` hears how it ended. With `base`, another copy from the same moment, the
+    /// edits come back as a call with [`McpCall::edit`].
+    pub fn run_detached(
+        self,
+        session: Session,
+        base: Option<Session>,
+        done: Sender<AgentDone>,
+        ctx: &egui::Context,
+    ) {
         let report = Report {
             done: AgentDone {
                 id: self.id,
@@ -99,6 +132,7 @@ impl McpCall {
         };
         let _ = self.reply.send(Answer::Run(Box::new(DetachedCall {
             session,
+            base,
             params: self.params,
             report,
         })));
@@ -125,12 +159,15 @@ struct StudioExecutor {
     deadline: Duration,
 }
 
-impl Executor for StudioExecutor {
-    fn execute(&self, id: &str, params: Value) -> Envelope {
+impl StudioExecutor {
+    /// Ask the UI thread, and wait until the deadline for its answer.
+    fn ask(&self, id: &str, params: Value, edit: Option<Box<BatchEdit>>) -> Answer {
+        let failed = |e| Answer::Done(Box::new(Envelope::failure(e)));
         let (reply, rx) = sync_channel(1);
         let call = McpCall {
             id: id.to_owned(),
             params,
+            edit,
             deadline: Instant::now() + self.deadline,
             reply,
         };
@@ -140,20 +177,41 @@ impl Executor for StudioExecutor {
             .map(|tx| tx.send(call).is_ok())
             .unwrap_or(false);
         if !sent {
-            return Envelope::failure(CommandError::internal("the studio is shutting down"));
+            return failed(CommandError::internal("the studio is shutting down"));
         }
         self.ctx.request_repaint();
-        match rx.recv_timeout(self.deadline) {
-            Ok(Answer::Done(env)) => *env,
-            Ok(Answer::Run(call)) => call.run(),
-            Err(_) => Envelope::failure(
+        rx.recv_timeout(self.deadline).unwrap_or_else(|_| {
+            failed(
                 CommandError::new(
                     labely_core::ErrorCode::Cancelled,
                     "the studio did not answer in time",
                 )
                 .with_hint("the user may be dragging or in a dialog; retry shortly"),
-            ),
+            )
+        })
+    }
+
+    fn call(&self, id: &str, params: Value) -> Envelope {
+        match self.ask(id, params, None) {
+            Answer::Done(env) => *env,
+            Answer::Run(call) => {
+                call.run(
+                    |edit| match self.ask(id, Value::Null, Some(Box::new(edit))) {
+                        Answer::Done(env) => *env,
+                        Answer::Run(_) => {
+                            Envelope::failure(CommandError::internal("the batch was not applied"))
+                        }
+                    },
+                )
+            }
         }
+    }
+}
+
+impl Executor for StudioExecutor {
+    fn execute(&self, id: &str, params: Value) -> Envelope {
+        execute_split(id, &params, &mut |id, params| self.call(id, params))
+            .unwrap_or_else(|| self.call(id, params))
     }
 
     fn job_session(&self) -> Option<Session> {
@@ -279,10 +337,12 @@ mod tests {
         let agent =
             std::thread::spawn(move || exec.execute("print.submit", json!({"address": address})));
         let (done, ended) = channel();
-        inbox
-            .recv()
-            .unwrap()
-            .run_detached(session.detached(), done, &egui::Context::default());
+        inbox.recv().unwrap().run_detached(
+            session.detached(),
+            None,
+            done,
+            &egui::Context::default(),
+        );
         let env = agent.join().unwrap();
         assert!(env.ok, "{:?}", env.error);
         assert_eq!(env.result.unwrap()["state"], "done");

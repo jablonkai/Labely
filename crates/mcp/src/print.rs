@@ -5,9 +5,9 @@
 //! (`doc.open`), and `data`, its records (`data.attach_csv` or `data.attach_xlsx` params, or
 //! `rows`). A job with a template runs in a session of its own ([`Executor::job_session`]),
 //! so the documents open in the host are not touched. Without a template the host's open
-//! document is printed as it is, as a queued job that is not waited for; `GET
-//! /print/{job_id}` gives its state. The session policy holds either way: file roots for every
-//! path, and no print until the user allows agent printing.
+//! document is printed as it is, as a queued job that is not waited for unless the body says
+//! `wait: true`; `GET /print/{job_id}` gives its state. The session policy holds either way:
+//! file roots for every path, and no print until the user allows agent printing.
 
 use std::sync::Arc;
 
@@ -83,22 +83,11 @@ impl Job {
             ));
         }
         if template.is_none() {
-            // A host may answer from its own session on a deadline. A waited print that
-            // outlives it would look like a failure while the labels come out, and a caller
-            // that retries would print them twice. So this path never waits: the job is
-            // queued and the answer carries its `job_id`.
-            match print.get("wait") {
-                None | Some(Value::Null) | Some(Value::Bool(false)) => {}
-                Some(_) => {
-                    return Err(bad(
-                        "`wait: true` needs `template`: the open document is printed as a \
-                         queued job",
-                        "wait",
-                    )
-                    .with_hint("leave `wait` out and follow the job with GET /print/<job_id>"));
-                }
+            // The open document is queued, not waited for, unless the caller asks: a caller
+            // that gives up on a slow answer and sends it again would print twice.
+            if print.get("wait").is_none_or(Value::is_null) {
+                print.insert("wait".into(), json!(false));
             }
-            print.insert("wait".into(), json!(false));
         }
         if template.is_none() && data.is_some() {
             return Err(bad(
@@ -452,11 +441,13 @@ mod tests {
             ))
         );
         // Without a template the open document is printed; nothing is attached to it, and
-        // the job is never waited for.
+        // the job is waited for only on request (#342).
         let open = Job::parse(b"{}").unwrap();
         assert_eq!(open.template, None);
         assert_eq!(Value::Object(open.print), json!({"wait": false}));
         let waited = Job::parse(br#"{"template": "a", "wait": true}"#).unwrap();
+        assert_eq!(waited.print["wait"], true);
+        let waited = Job::parse(br#"{"wait": true}"#).unwrap();
         assert_eq!(waited.print["wait"], true);
         for bad in [
             &b"[]"[..],
@@ -464,7 +455,6 @@ mod tests {
             br#"{"template": 1}"#,
             br#"{"template": "a", "data": []}"#,
             br#"{"template": "a", "doc_id": "doc1"}"#,
-            br#"{"wait": true}"#,
             br#"{"data": {"text": "a\n1\n"}}"#,
             br#"{"template": "a", "data": {"rows": [{"n": 1}], "path": "x.csv"}}"#,
         ] {

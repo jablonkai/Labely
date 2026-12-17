@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::command::{CommandError, CommandKind, Ctx};
+use crate::command::{CommandError, CommandKind, Ctx, ErrorCode};
+use crate::commands::meta::{batch_runs_on_copy, execute_split};
 use crate::document::{Document, ElementId};
 use crate::envelope::Envelope;
 use crate::policy::Policy;
@@ -110,8 +111,32 @@ pub struct JournalEntry {
 /// `job.cancel`, edits and renders are served meanwhile. They must not change session state (documents, history, journal): a
 /// change made on the copy is lost. A print started this way prints the documents as they
 /// were when it was called; later edits do not reach it.
+///
+/// A `command.batch` with such steps does not hold the lock either: a non-atomic one runs
+/// step by step ([`execute_split`]), an atomic one on a copy that is taken over at its end
+/// ([`Session::adopt_batch`]).
 pub fn execute_shared(session: &Mutex<Session>, id: &str, params: Value) -> Envelope {
+    execute_split(id, &params, &mut |id, params| {
+        execute_one(session, id, params)
+    })
+    .unwrap_or_else(|| execute_one(session, id, params))
+}
+
+fn execute_one(session: &Mutex<Session>, id: &str, params: Value) -> Envelope {
     let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
+    if batch_runs_on_copy(id, &params) {
+        let (base, mut copy) = (s.detached(), s.detached());
+        drop(s);
+        let env = copy.execute(id, params);
+        if !env.ok {
+            return env;
+        }
+        let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
+        return match s.adopt_batch(&base, copy) {
+            Ok(()) => env,
+            Err(e) => Envelope::failure(e),
+        };
+    }
     if !s.registry.get(id).is_some_and(|e| e.meta.detached) {
         return s.execute(id, params);
     }
@@ -172,7 +197,7 @@ impl Session {
     /// A copy for one command that must not hold up this session (see [`execute_shared`]):
     /// the same documents (shared, not copied), services, policy, directories and print
     /// queue, with no undo history and an empty journal. Changes made on the copy do not
-    /// come back, unless [`Session::adopt_edit`] takes them over.
+    /// come back, unless [`Session::adopt_edit`] or [`Session::adopt_batch`] takes them over.
     pub fn detached(&self) -> Self {
         let mut state = self.state.clone();
         for open in state.docs.values_mut() {
@@ -366,14 +391,75 @@ impl Session {
         true
     }
 
+    /// Take over what an atomic batch did on `edited`: documents, undo steps, journal, and the
+    /// selection and active document where it set them. `base` and `edited` are
+    /// [`Session::detached`] copies of this session made at the same moment.
+    ///
+    /// All or nothing: an error, with nothing changed, when a document the batch touched was
+    /// closed or edited here since, or when both sides opened one (they share its id).
+    pub fn adopt_batch(&mut self, base: &Session, edited: Session) -> Result<(), CommandError> {
+        let (was, new) = (&base.state, edited.state);
+        let activated = new.active != was.active;
+        let opened = new.next_doc != was.next_doc;
+        let fits = new.docs.iter().all(|(id, open)| {
+            let Some(prev) = was.docs.get(id) else {
+                return true;
+            };
+            let changed = !Arc::ptr_eq(&prev.doc, &open.doc);
+            match self.state.docs.get(id) {
+                Some(live) => !changed || Arc::ptr_eq(&live.doc, &prev.doc),
+                None => {
+                    let shown = activated && new.active.as_ref() == Some(id);
+                    !changed && !shown && open.selection == prev.selection
+                }
+            }
+        });
+        if !fits || (opened && self.state.next_doc != was.next_doc) {
+            return Err(CommandError::new(
+                ErrorCode::Cancelled,
+                "a document was edited, opened or closed while the batch waited for the \
+                 printer; nothing was changed",
+            )
+            .with_hint("read the document again, then repeat the batch"));
+        }
+        for (id, open) in new.docs {
+            let (Some(prev), Some(live)) = (was.docs.get(&id), self.state.docs.get_mut(&id)) else {
+                if !was.docs.contains_key(&id) {
+                    self.state.docs.insert(id, open);
+                }
+                continue;
+            };
+            if open.selection != prev.selection {
+                live.selection = open.selection;
+            }
+            if Arc::ptr_eq(&open.doc, &prev.doc) {
+                continue;
+            }
+            for step in open.undo.iter() {
+                live.push_undo(step.clone());
+                live.redo = Arc::default();
+            }
+            live.doc = open.doc;
+            self.state.coalesce = None;
+        }
+        if opened {
+            self.state.next_doc = new.next_doc;
+        }
+        if activated {
+            self.state.active = new.active;
+        }
+        self.journal.extend(edited.journal);
+        Ok(())
+    }
+
     fn open(&self, doc_id: Option<&str>) -> Option<&OpenDoc> {
         let id = doc_id.or(self.state.active.as_deref())?;
         self.state.docs.get(id)
     }
 
     /// Execute command `id`. The only way to change session state, apart from
-    /// [`Session::adopt_unsaved`] and [`Session::adopt_edit`], which takes over what a command
-    /// did on a copy.
+    /// [`Session::adopt_unsaved`], and [`Session::adopt_edit`] and [`Session::adopt_batch`],
+    /// which take over what a command did on a copy.
     ///
     /// Envelope-level params, removed before the command sees them: `terse: bool` (drop
     /// `result`) and `coalesce: "<key>"` (merge consecutive same-key edits into one undo step).
@@ -535,7 +621,7 @@ impl Session {
     }
 }
 
-fn take_envelope_params(
+pub(crate) fn take_envelope_params(
     id: &str,
     params: &mut Value,
 ) -> Result<(bool, Option<String>), CommandError> {

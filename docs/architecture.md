@@ -127,9 +127,9 @@ The source of truth is `core/src/document.rs`.
 - **Single entry point.** `Session::execute(id, params: Value) -> Envelope`. It is the only
   mutation path for the studio, CLI, MCP and FFI. The exceptions are
   `Session::adopt_unsaved`, with which the studio brings back a recovery copy (ADR-0046), and
-  `Session::adopt_edit`, with which it takes over what a command did on a detached copy.
-  `execute_shared` runs a command on a session behind a mutex, and leaves it unlocked while a
-  command waits for a printer.
+  `Session::adopt_edit` and `Session::adopt_batch`, which take over what a command did on a
+  detached copy. `execute_shared` runs a command on a session behind a mutex, and leaves it
+  unlocked while a command, or a step of a batch, waits for a printer.
 - **Envelope.**
   - Success: `{ok:true, result, changed, created, warnings}`.
   - Failure: `{ok:false, error:{code, message, reason?, param?, accepted?, hint?}}`, with the
@@ -148,6 +148,10 @@ The source of truth is `core/src/document.rs`.
     writes (`doc.save`, `export.*`, and the `template.*`, `paper.*` and `job.history_*` writes),
     `doc.open`, `doc.close`, `history.*` and nested batches. Agents save, export and print after
     the batch instead.
+  - A batch with a step that waits for a printer does not hold up the studio window or a shared
+    session. A non-atomic one runs step by step, as separate calls. An atomic one runs on a
+    detached copy that is taken over at its end; if a document it touched was edited or closed
+    meanwhile, it fails with `cancelled` and changes nothing (ADR-0005).
   - The limits on steps and result size are `MAX_BATCH_STEPS` and `MAX_BATCH_RESULT_BYTES`.
 - **Journal.** Every `journal` command is recorded as `{id, params}`. The journal gives CLI
   scripts, macros and replay tests.
@@ -319,7 +323,8 @@ print.submit ─▶ PrintQueue (one worker thread) ─▶ DeviceHub ─▶ conne
     exact print raster.
   - **Edits:** every edit goes through `app.run(id, params)`. MCP calls reach the UI thread over a
     channel with a deadline and are deferred while a gesture or dialog is open. Those that
-    wait for a printer (`CommandMeta::detached`) then run off the UI thread, without a deadline.
+    wait for a printer (`CommandMeta::detached`) then run off the UI thread, without a deadline;
+    so do batches with such steps.
   - **Printer I/O:** everything the user asks of a printer (scan, connect, disconnect, status,
     paper detection, settings, calibration) runs the same `device.*` commands on a worker
     thread (`devices.rs`); the frame loop polls for the result.

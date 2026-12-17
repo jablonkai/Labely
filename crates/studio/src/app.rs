@@ -1044,7 +1044,8 @@ impl LabelyApp {
 
     /// Answer agent calls, unless a gesture or dialog is in progress (then they wait). A
     /// command that waits for a printer or the print queue only starts here and runs off the
-    /// UI thread, as `labely_core::execute_shared` does it headless.
+    /// UI thread, as `labely_core::execute_shared` does it headless; an atomic batch that
+    /// waits for a printer comes back here with its edits.
     fn serve_agents(&mut self, ctx: &Context) {
         self.agent_print
             .store(self.ui.allow_agent_print, Ordering::Relaxed);
@@ -1067,20 +1068,29 @@ impl LabelyApp {
             ctx.request_repaint_after(Duration::from_millis(100));
             return;
         }
-        while let Some(call) = self.pending.pop_front() {
+        while let Some(mut call) = self.pending.pop_front() {
             if call.expired() {
                 continue;
             }
+            if let Some(edit) = call.edit.take() {
+                call.reply(match self.session.adopt_batch(&edit.base, edit.edited) {
+                    Ok(()) => edit.env,
+                    Err(e) => Envelope::failure(e),
+                });
+                continue;
+            }
+            let batch = labely_core::commands::meta::batch_runs_on_copy(&call.id, &call.params);
             let detached = self
                 .session
                 .registry()
                 .get(&call.id)
                 .is_some_and(|e| e.meta.detached);
-            if detached {
+            if detached || batch {
+                let base = batch.then(|| self.session.detached());
                 let mut session = self.session.detached();
                 session.set_policy(self.agent_policy());
                 self.agent_running += 1;
-                call.run_detached(session, self.agent_done.0.clone(), ctx);
+                call.run_detached(session, base, self.agent_done.0.clone(), ctx);
                 ctx.request_repaint_after(AGENT_POLL);
             } else {
                 let env = self.run_as_agent(&call.id, call.params.clone());
