@@ -3,6 +3,7 @@
 
 use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, Ui, vec2};
 use labely_core::commands::template::TemplateInfo;
+use labely_i18n::Arg;
 use serde_json::json;
 
 use crate::app::{Dialog, LabelyApp};
@@ -1093,22 +1094,7 @@ fn settings_cards(app: &mut LabelyApp, ui: &mut Ui) {
             crate::inspector::switch(ui, &mut app.ui.allow_agent_print)
                 .on_hover_text(app.i18n.t("action-allow-agent-print"));
         });
-        let roots: Vec<String> = app
-            .agent_roots
-            .iter()
-            .map(|p| p.display().to_string())
-            .collect();
-        let (t, hint) = (
-            app.i18n.t("settings-roots"),
-            app.i18n.t("settings-roots-hint"),
-        );
-        setting_row(ui, &t, &hint, false, |ui| {
-            ui.vertical(|ui| {
-                for r in &roots {
-                    ui.add(egui::Label::new(RichText::new(r).size(12.0)).truncate());
-                }
-            });
-        });
+        agent_folder_rows(app, ui);
     });
     settings_card(app, ui, "about", |app, ui| {
         let t = format!("Labely {}", env!("CARGO_PKG_VERSION"));
@@ -1122,6 +1108,62 @@ fn settings_cards(app: &mut LabelyApp, ui: &mut Ui) {
             }
         });
     });
+}
+
+/// The folders agents may use, with buttons to add and remove one.
+fn agent_folder_rows(app: &mut LabelyApp, ui: &mut Ui) {
+    let fixed = app.agent_folders.fixed();
+    let (t, hint) = (
+        app.i18n.t("settings-roots"),
+        app.i18n.t("settings-roots-hint"),
+    );
+    let mut add = false;
+    setting_row(ui, &t, &hint, false, |ui| {
+        if !fixed {
+            let button = egui::Button::new(app.i18n.t("settings-roots-add"));
+            add = ui.add(button.min_size(vec2(0.0, 30.0))).clicked();
+        }
+    });
+    let folders = app.agent_folders.list();
+    let mut remove = None;
+    for folder in &folders {
+        let path = folder.display().to_string();
+        ui.horizontal(|ui| {
+            icons::show(ui, "folder", 14.0, theme::pal().muted);
+            let width = (ui.available_width() - 34.0).max(0.0);
+            ui.scope(|ui| {
+                ui.set_max_width(width);
+                ui.add(egui::Label::new(RichText::new(&path).size(12.0)).truncate());
+            });
+            if !fixed {
+                theme::trailing(ui, |ui| {
+                    let tip = app
+                        .i18n
+                        .t_args("settings-roots-remove", &[("path", Arg::Str(&path))]);
+                    if icons::button_sized(ui, "close", &tip, false, 24.0).clicked() {
+                        remove = Some(folder.clone());
+                    }
+                });
+            }
+        });
+    }
+    let note = if fixed {
+        Some("settings-roots-fixed")
+    } else if folders.is_empty() {
+        Some("settings-roots-none")
+    } else {
+        None
+    };
+    if let Some(key) = note {
+        let text = RichText::new(app.i18n.t(key)).size(11.5);
+        ui.label(text.color(theme::pal().muted));
+    }
+    if let Some(folder) = remove {
+        app.remove_agent_folder(&folder);
+    }
+    if add && let Some(folder) = crate::files::picker(app).and_then(|p| p.folder()) {
+        app.add_agent_folder(folder);
+    }
 }
 
 /// Templates pane of the editor's left rail: click a card to open it in a new tab.

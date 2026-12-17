@@ -711,7 +711,11 @@ settings-address = Cím
 settings-address-hint = Csak erről a gépről érhető el.
 settings-copy = Másolás
 settings-roots = Engedélyezett mappák
-settings-roots-hint = Az ügynökök csak itt olvashatnak és írhatnak fájlokat.
+settings-roots-hint = Az ügynökök csak itt olvashatnak és írhatnak fájlokat, de rejtett fájlokat és a Labely saját adatait soha.
+settings-roots-add = Mappa hozzáadása…
+settings-roots-remove = { $path } eltávolítása
+settings-roots-none = Nincs engedélyezett mappa: az ügynökök nem olvashatnak és nem írhatnak fájlokat.
+settings-roots-fixed = Az `--agent-root` kapcsolóval megadva erre a futásra.
 settings-about-more = A Labelyről
 settings-grid = Rács
 

@@ -24,6 +24,20 @@
 Units are millimetres, angles are degrees, and font sizes are points. The origin is the top-left
 corner of the label. Element ids are stable integers.
 
+## Files
+
+Paths must be below an allowed folder:
+- **Studio:** the folders in Settings → Agents, by default `Documents/Labely` in the user's
+  home. Only the user can change them.
+- **Headless:** the `--root` directories, by default the current directory.
+
+Hidden files and directories below an allowed folder (`.ssh`, `.env`, `AppData`) and Labely's
+own app-data directory are always refused, also through links. Use absolute paths; a
+`forbidden` error lists the allowed folders in `accepted`. If the file is elsewhere, ask the
+user to move it or to add its folder. The same holds for `document_save` without a path when
+the user opened the document from elsewhere. Templates, papers and the print history are reached by
+name through `template.*`, `paper.*` and `job.history*`, not by path.
+
 ## Envelopes
 
 Every tool returns the command envelope in two places: as JSON text and as
@@ -47,7 +61,7 @@ Error codes are stable:
 | `device_unavailable` | The printer is off, out of range or not connected. |
 | `device_error` | The printer reported a problem. Follow the `hint`. |
 | `cancelled` | The call was cancelled. In the studio this happens when the UI did not answer within 30 s. A cancelled print job also reports it. |
-| `forbidden` | Blocked by policy: a path outside the allowed roots, or printing while it is off. |
+| `forbidden` | Blocked by policy: a path outside the allowed folders, a hidden file, Labely's own data, or printing while it is off. |
 | `internal` | A bug in Labely. The state is unchanged. |
 
 Some errors also have a `reason`: a stable snake_case cause within the code. Match on it, never

@@ -82,9 +82,10 @@ studio's session, as an agent does. Every job would open a tab in front of the u
   Status: 200, 400 (`bad_params`), 401, 403 (`forbidden`), 404, 409 (`no_document`), 413, 415,
   502 (`device_error`), 503 (`device_unavailable`).
 - **A job with a template has a session of its own.** `Executor::job_session` gives a sibling
-  of the host's session under the agent policy; the studio's is restricted to `--agent-root`
-  and reads "Allow agents to print" per request. The user's open documents are not touched,
-  the job runs off the UI thread, and it shows in the studio's print queue and history.
+  of the host's session under the agent policy; the studio's is restricted to the
+  agent folders (ADR-0012) and reads "Allow agents to print" per request. The user's open
+  documents are not touched, the job runs off the UI thread, and it shows in the studio's
+  print queue and history.
   Without `template` the open document is printed as it is, through the agent path; `data` is
   then refused, because it would replace the document's data.
 - **The open document is never waited for.** The studio answers an agent call on a 30 s

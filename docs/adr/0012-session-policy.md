@@ -18,8 +18,26 @@ and new file-taking commands could slip past it.
 - **Error.** The new error code is `forbidden`, with the roots in `accepted` and a hint.
 - **Defaults.** The CLI is unrestricted. `labely mcp --headless` restricts to `--root` dirs
   (default: the current directory) and prints only with `--allow-print`. The studio runs agent
-  calls under a restricted policy: `--agent-root` dirs (default: home), and printing only while
+  calls under a restricted policy: the folders below, and printing only while
   "Allow agents to print" is ticked. User actions keep the unrestricted policy.
+- **Studio folders.** Update (#265): the default was the whole home directory, which let any
+  MCP client read keys and overwrite shell start-up files. It is now `Documents/Labely` in the
+  home directory, created at the first agent call (not at start, as macOS asks the user before
+  an app may use `Documents`). The user adds and removes folders in Settings → Agents; they are
+  kept in `studio.json` and apply at once, also to `POST /print`. `--agent-root` replaces them
+  for one run and makes the list read-only. No command changes the list.
+- **Refused below a root.** Update (#265): `Policy::agent` also refuses, on the resolved path,
+  - Labely's app-data directory (connection token, preferences, recovery copies, history),
+    even when a root is that directory or lies inside it;
+  - files and directories below a root that are hidden, by a leading dot or by the Windows or
+    macOS hidden flag (`AppData`, `~/Library`). What is above the root does not count, so a
+    hidden directory can be used by making it a root.
+
+  The studio's agent calls, `POST /print` and headless `labely mcp` use it: an agent gets the
+  same answer on either route, and the headless default root, the current directory, can be
+  the home directory. `labely watch` and the mobile engine keep `Policy::restricted`: the user
+  drives them, and the mobile root is the app-data directory itself. Templates, papers and
+  history are addressed by name, not by path, and stay available.
 - **Paths.** Paths are canonicalised; `..` cannot escape a root. Update (#245): for a path that
   does not exist yet, every existing part is canonicalised, and writing through a symlink whose
   target does not exist is refused. `check_path` returns the resolved path, which is the one to

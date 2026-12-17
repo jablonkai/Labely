@@ -60,7 +60,8 @@ enum Cmd {
         /// Headless: let agents print (otherwise print.* is refused).
         #[arg(long)]
         allow_print: bool,
-        /// Headless: directory agents may read and write (repeatable; default: current dir).
+        /// Headless: directory agents may read and write, except hidden files and Labely's own
+        /// data (repeatable; default: current dir).
         #[arg(long = "root")]
         roots: Vec<PathBuf>,
         /// Studio connection file (default: <app-data>/mcp-connection.json).
@@ -733,7 +734,7 @@ fn mcp(
         } else {
             roots
         };
-        let mut policy = labely_core::Policy::restricted(roots);
+        let mut policy = labely_core::Policy::agent(roots, vec![conn::data_dir()]);
         policy.allow_print = allow_print;
         let mut session = Session::with_policy(labely_printers::default_services(), policy);
         session.set_template_dir(Some(conn::data_dir().join("templates")));

@@ -114,7 +114,8 @@ Cable tail: LabelSpec.tail {side: top|bottom|left|right, length_mm}, a blank str
   Zoom and panel toggles are studio view state, not commands. `selection.set` is the core
   `Ui` command (it is never undone or journaled).
 - **Policy.** `Session` carries a `Policy {file_roots, allow_print}` (ADR-0012). The MCP
-  server and the studio's agent calls use a restricted policy; the CLI does not.
+  server and the studio's agent calls use a restricted policy (`Policy::agent`), which also
+  refuses hidden files and Labely's app-data directory; the CLI does not.
 - **Single entry point.** `Session::execute(id, params: Value) -> Envelope`. It is the only
   mutation path for the studio, CLI, MCP and FFI. The one exception is
   `Session::adopt_unsaved`, with which the studio brings back a recovery copy (ADR-0046).

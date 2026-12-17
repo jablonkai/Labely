@@ -12,6 +12,7 @@ use labely_core::{Document, ElementId, Envelope, Policy, Session};
 use labely_i18n::{Arg, I18n, Lang};
 use serde_json::{Value, json};
 
+use crate::agent_folders::AgentFolders;
 use crate::mcp_host::{McpCall, McpHost};
 use crate::prefs::{PREFS_FILE, Prefs, Units};
 use crate::recovery::{RECOVERY_DIR, Recovery};
@@ -69,8 +70,12 @@ pub struct StudioOptions {
     /// Start the MCP server (Streamable HTTP on loopback).
     pub mcp: bool,
     pub mcp_port: u16,
-    /// Directories agents may read and write; default: the home directory.
+    /// Directories agents may read and write in this run; default: the ones from the
+    /// preferences, else [`Self::agent_default_folder`].
     pub agent_roots: Vec<PathBuf>,
+    /// The folder agents may use until the user picks others; default `Documents/Labely` in
+    /// the home directory.
+    pub agent_default_folder: Option<PathBuf>,
     /// Document to open at start.
     pub open: Option<PathBuf>,
     /// Open [`Self::open`] for printing, with editing locked (`--print-mode`, ADR-0058).
@@ -104,6 +109,7 @@ impl Default for StudioOptions {
             mcp: true,
             mcp_port: labely_mcp::connection::DEFAULT_PORT,
             agent_roots: Vec::new(),
+            agent_default_folder: None,
             open: None,
             print_mode: false,
             lang: Lang::detect(),
@@ -475,7 +481,7 @@ pub struct LabelyApp {
     pending: VecDeque<McpCall>,
     /// Printer I/O running off the UI thread.
     pub devices: crate::devices::DeviceWork,
-    pub(crate) agent_roots: Vec<PathBuf>,
+    pub agent_folders: AgentFolders,
     /// "Allow agents to print" as the `POST /print` jobs see it (ADR-0051).
     agent_print: Arc<AtomicBool>,
     /// Remembered between runs; saved on change.
@@ -505,20 +511,12 @@ impl LabelyApp {
     }
 
     pub fn with_session(ctx: Option<&Context>, session: Session, opts: StudioOptions) -> Self {
-        let agent_roots = if opts.agent_roots.is_empty() {
-            std::env::var_os("HOME")
-                .or_else(|| std::env::var_os("USERPROFILE"))
-                .map(PathBuf::from)
-                .into_iter()
-                .collect()
-        } else {
-            opts.agent_roots.clone()
-        };
         let prefs_path = opts
             .prefs_file
             .clone()
             .unwrap_or_else(|| labely_mcp::connection::data_dir().join(PREFS_FILE));
         let prefs = Prefs::load(&prefs_path);
+        let agent_folders = AgentFolders::new(&opts, &prefs);
         let lang = prefs
             .lang
             .as_deref()
@@ -548,7 +546,7 @@ impl LabelyApp {
             pdf_preview: None,
             pending: VecDeque::new(),
             devices: Default::default(),
-            agent_roots,
+            agent_folders,
             agent_print: Arc::new(AtomicBool::new(false)),
             opts,
             themed: false,
@@ -611,14 +609,13 @@ impl LabelyApp {
             .connection_file
             .clone()
             .unwrap_or_else(labely_mcp::connection::default_path);
-        // `POST /print` jobs with a template: the agent's file roots, and printing only while
+        // `POST /print` jobs with a template: the agent's folders, and printing only while
         // "Allow agents to print" is ticked (`serve_agents` keeps the flag current).
         self.agent_print
             .store(self.ui.allow_agent_print, Ordering::Relaxed);
         let jobs = crate::mcp_host::PrintJobs {
-            seed: self
-                .session
-                .sibling(Policy::restricted(self.agent_roots.clone())),
+            seed: self.session.sibling(Policy::restricted(Vec::new())),
+            folders: self.agent_folders.clone(),
             allow_print: Arc::clone(&self.agent_print),
         };
         match McpHost::start(ctx.clone(), self.opts.mcp_port, path, jobs) {
@@ -916,7 +913,7 @@ impl LabelyApp {
             p.insert("timeout_ms".into(), json!(t.min(AGENT_WAIT_MS)));
         }
         let user = self.session.policy().clone();
-        let mut agent = Policy::restricted(self.agent_roots.clone());
+        let mut agent = self.agent_folders.policy();
         agent.allow_print = self.ui.allow_agent_print;
         self.session.set_policy(agent);
         let env = self.session.execute(id, params);

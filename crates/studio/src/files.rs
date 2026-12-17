@@ -14,6 +14,10 @@ pub trait FilePicker: std::fmt::Debug + Send + Sync {
     fn open_many(&self, exts: &[&str]) -> Option<Vec<PathBuf>>;
     /// A file to write: `filter` names the extensions `exts`, `file_name` is the suggestion.
     fn save(&self, filter: &str, exts: &[&str], file_name: &str) -> Option<PathBuf>;
+    /// A folder; a picker without folder support returns `None`.
+    fn folder(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// The operating system's file dialogs.
@@ -34,6 +38,10 @@ impl FilePicker for NativeDialogs {
             .add_filter(filter, exts)
             .set_file_name(file_name)
             .save_file()
+    }
+
+    fn folder(&self) -> Option<PathBuf> {
+        rfd::FileDialog::new().pick_folder()
     }
 }
 
