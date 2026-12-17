@@ -232,13 +232,14 @@ reason and a new target. Device rows were checked on a B21 Pro (firmware 3.12).
 | 4 | Copies per record | Fixed copies or a copies column (studio, CLI, MCP) | "Sets" (collated copies) → later |
 | 5 | Native template format | — | Read-only importer needs sample files (ADR-0018) → later |
 | 5 | PDF import | One page, or a crop of it, as an image element: `pdf.page`, `element.add_pdf_page` (ADR-0053); studio, CLI, MCP, Android and iOS | All pages at once as records, password prompt → later |
-| 5 | Image import | PNG, JPEG, BMP, WebP | HEIC (see Image element) and SVG (see Icons) → later |
+| 5 | Image import | PNG, JPEG, BMP, WebP; a picture from another app starts a new label, through the share sheet on Android and "open in" on iOS (#288) | HEIC (see Image element) and SVG (see Icons) → later |
 | 5 | C1 tube template set | — | Needs the C1 model and heat-shrink media (ADR-0018) → Ph6 |
 | 6 | Speed / quality mode | — | The B21 Pro answers PrinterInfo 2 with "not supported" → Ph6, with models that answer |
 | 6 | Print mode | — | Only thermal-transfer models use it; the B21 Pro answers 14 with "not supported" → Ph6 |
 | 6 | Print range | Record ranges | Choosing pages of a multi-page document; every page prints → later |
+| 6 | Offsets | Horizontal and vertical, ±10 mm (ADR-0021); kept per printer on Android and iOS | Paper-feed offset → later |
 | 8 | Language | Follow system or pick one, in the app on every frontend. 10 languages: de, en, es, fr, hu, it, nl, pl, pt-BR, ru | CJK and RTL languages need a CJK font in the studio and RTL layout → later. The new translations await native-speaker review |
-| 8 | Label paper defaults | RFID detection and mismatch banner | Saved "always use detected paper" and "prompt on mismatch" settings → later |
+| 8 | Label paper defaults | RFID detection and mismatch banner; a saved "use the detected paper automatically" setting (ADR-0041) in the studio, Android and iOS | A saved "prompt on mismatch" setting → later |
 
 ## Phase 6 exit status
 

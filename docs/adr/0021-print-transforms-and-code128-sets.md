@@ -33,3 +33,5 @@ open. Slice 3.6a covers the printing and barcode rows:
 - API version stays 3, because there has been no release since it was bumped. The schema hash
   changed.
 - Not done in 3.6a: a stored per-printer default offset, and GS1 check-digit validation.
+  Update (#288): the Android and iOS print sheets keep the offset last used with each printer.
+  Prints of assistants do not use it.

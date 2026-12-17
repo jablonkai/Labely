@@ -467,6 +467,22 @@ struct FeatureTests {
         b.prefs.unit = .mm
     }
 
+    /// Issue #288: the print offset is kept per printer, as on Android.
+    @Test func printOffsetsPersistPerPrinter() throws {
+        let defaults = try #require(UserDefaults(suiteName: "labelykit-\(UUID().uuidString)"))
+        func state() -> AppState {
+            AppState(engine: app.engine, labelsDir: dir.appendingPathComponent("labels"), defaults: defaults, debug: true)
+        }
+        let a = state()
+        #expect(a.printOffset(AppState.simAddress) == (0, 0))
+        a.setPrintOffset(AppState.simAddress, x: 1.5, y: -0.5)
+        a.setPrintOffset("tcp:192.168.1.50", x: 0, y: 2)
+        let b = state()
+        #expect(b.printOffset(AppState.simAddress) == (1.5, -0.5))
+        #expect(b.printOffset("tcp:192.168.1.50") == (0, 2))
+        #expect(b.printOffset("ble:other") == (0, 0))
+    }
+
     /// The app's container path changes on an app update or a device restore: recents are stored
     /// by file name and found again in the new `labelsDir` (#75).
     @Test func recentsSurviveAMovedContainer() async throws {

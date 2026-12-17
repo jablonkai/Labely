@@ -538,6 +538,7 @@
     <string name="paper_auto_apply">Automatycznie używaj wykrytego papieru</string>
     <string name="paper_auto_apply_sub">Rozpoznana rolka ustawia rozmiar etykiety</string>
     <string name="paper_library">Papier</string>
+    <string name="paper_library_sub">Rozmiary znanych rolek etykiet</string>
     <string name="paper_link">Powiąż</string>
     <string name="paper_link_hint">Powiąż tę rolkę z papierem z menu wiersza albo dodaj własny papier.</string>
     <string name="paper_link_loaded">Powiąż włożoną rolkę</string>

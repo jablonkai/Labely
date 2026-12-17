@@ -526,6 +526,7 @@
     <string name="paper_auto_apply">Az észlelt papír automatikus használata</string>
     <string name="paper_auto_apply_sub">A felismert tekercs beállítja a címke méretét</string>
     <string name="paper_library">Papír</string>
+    <string name="paper_library_sub">Ismert címketekercsek méretei</string>
     <string name="paper_link">Társítás</string>
     <string name="paper_link_hint">Társítsd a tekercset egy papírhoz a sor menüjéből, vagy adj hozzá saját papírt.</string>
     <string name="paper_link_loaded">A betöltött tekercs társítása</string>

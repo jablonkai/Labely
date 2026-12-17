@@ -26,6 +26,14 @@ struct AppTargetTests {
         }
     }
 
+    /// Issue #288: pictures open in Labely from other apps, without becoming their default app.
+    @Test func picturesAreOpenable() throws {
+        let plist = try PropertyListSerialization.propertyList(from: Data(source("Info.plist").utf8), format: nil) as? [String: Any]
+        let types = try #require(plist?["CFBundleDocumentTypes"] as? [[String: Any]])
+        let image = try #require(types.first { ($0["LSItemContentTypes"] as? [String])?.contains("public.image") == true })
+        #expect(image["LSHandlerRank"] as? String == "Alternate")
+    }
+
     /// `tcp:` printers need the local network text, in Debug and Release and in the catalog.
     @Test func localNetworkUsageIsDescribed() throws {
         let project = try source("Labely.xcodeproj/project.pbxproj")

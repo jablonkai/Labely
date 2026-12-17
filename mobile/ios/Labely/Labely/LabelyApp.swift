@@ -146,7 +146,7 @@ struct RootView: View {
                 if case .success(let url) = result { state.newLabelFromData(url) }
             }
         }
-        // A .labely file opened from Files, Mail or another app, or a labely:// share link
+        // A .labely file or a picture opened from Files, Mail or another app, or a labely:// share link
         // (ADR-0057) from a message, a browser or the camera.
         .onOpenURL { url in
             if LabelLink.accepts(url) {
@@ -154,7 +154,7 @@ struct RootView: View {
                 return
             }
             guard url.isFileURL else { return }
-            state.openFile(url)
+            if ImageImport.accepts(url) { state.openImage(url) } else { state.openFile(url) }
         }
     }
 }

@@ -15,6 +15,11 @@
     <!-- A print job keeps running in the background or with the phone locked (#74, ADR-0045). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!--
+      Android 14+ starts a connectedDevice service only with a granted Bluetooth permission or
+      this one (granted at install), so a network printer needs no Bluetooth permission (#288).
+    -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Shows the progress notification of that service; asked for when the first job starts. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

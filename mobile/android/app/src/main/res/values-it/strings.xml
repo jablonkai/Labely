@@ -532,6 +532,7 @@
     <string name="paper_auto_apply">Usa automaticamente la carta rilevata</string>
     <string name="paper_auto_apply_sub">Un rotolo riconosciuto imposta le dimensioni dell’etichetta</string>
     <string name="paper_library">Carta</string>
+    <string name="paper_library_sub">Dimensioni dei rotoli di etichette noti</string>
     <string name="paper_link">Collega</string>
     <string name="paper_link_hint">Collega questo rotolo a una carta dal menu di una riga, oppure aggiungi la tua carta.</string>
     <string name="paper_link_loaded">Collega il rotolo caricato</string>

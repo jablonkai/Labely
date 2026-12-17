@@ -526,6 +526,7 @@
     <string name="paper_auto_apply">Herkend papier automatisch gebruiken</string>
     <string name="paper_auto_apply_sub">Een herkende rol bepaalt het formaat van het label</string>
     <string name="paper_library">Papier</string>
+    <string name="paper_library_sub">Formaten van bekende labelrollen</string>
     <string name="paper_link">Koppelen</string>
     <string name="paper_link_hint">Koppel deze rol aan een papier via het menu van een rij, of voeg eigen papier toe.</string>
     <string name="paper_link_loaded">Geplaatste rol koppelen</string>

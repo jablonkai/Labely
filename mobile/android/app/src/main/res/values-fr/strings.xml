@@ -532,6 +532,7 @@
     <string name="paper_auto_apply">Utiliser automatiquement le papier détecté</string>
     <string name="paper_auto_apply_sub">Un rouleau reconnu définit la taille de l’étiquette</string>
     <string name="paper_library">Papier</string>
+    <string name="paper_library_sub">Tailles des rouleaux d’étiquettes connus</string>
     <string name="paper_link">Associer</string>
     <string name="paper_link_hint">Associez ce rouleau à un papier depuis le menu d’une ligne, ou ajoutez votre propre papier.</string>
     <string name="paper_link_loaded">Associer le rouleau chargé</string>
