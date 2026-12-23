@@ -658,7 +658,8 @@ pub trait DeviceHub: Send + Sync {
     /// [`Self::disconnect`] it never fails and does not wait for a running print. `conn_id`
     /// is what the hub gave the link when it was opened; a newer connection at `address` is
     /// left alone, and the result is then `false`: the address is still connected. It is also
-    /// `false` while `conn_id` is still being opened; [`Self::connect`] then fails.
+    /// `false` while `conn_id` is still being opened, and [`Self::connect`] then fails, and
+    /// while a newer connection at `address` is being opened.
     fn evict(&self, address: &str, conn_id: u64) -> bool {
         let _ = conn_id;
         !self.connected().iter().any(|d| d.address == address)

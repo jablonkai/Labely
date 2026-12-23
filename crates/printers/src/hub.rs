@@ -650,13 +650,15 @@ impl DeviceHub for Hub {
                 Ok(mut conns) => conns.remove(address),
                 Err(_) => None,
             };
-            // Still being opened: the handshake may be over, so `connect` must be told.
+            // Still being opened: the handshake may be over, so `connect` must be told. A
+            // newer connection being opened is not lost either.
             if removed.is_none()
                 && let Ok(opening) = &mut opening
                 && let Some(attempt) = opening.get_mut(address)
-                && attempt.conn_id == conn_id
             {
-                attempt.lost = true;
+                if attempt.conn_id == conn_id {
+                    attempt.lost = true;
+                }
                 return false;
             }
             removed
@@ -925,6 +927,63 @@ mod tests {
         hub.connect(address).unwrap();
         assert_eq!(hub.connected().len(), 1);
         assert_eq!(host.closes.load(Ordering::Relaxed), 1);
+    }
+
+    /// A native BLE stack whose first link is reported lost while the printer reconnects.
+    #[derive(Default)]
+    struct LateLossOnReconnect {
+        hub: Mutex<std::sync::Weak<Hub>>,
+        first: AtomicU64,
+        evicted: Mutex<Option<bool>>,
+    }
+
+    impl NativeBleHost for LateLossOnReconnect {
+        fn scan(
+            &self,
+            _: Duration,
+            _: &[String],
+        ) -> Result<Vec<labely_transport::Discovered>, labely_transport::TransportError> {
+            Ok(Vec::new())
+        }
+
+        fn connect(
+            &self,
+            _: &str,
+            hub_address: &str,
+            conn_id: u64,
+            _: labely_transport::callback::NotifySink,
+        ) -> Result<
+            (Arc<dyn labely_transport::callback::NativeLink>, String),
+            labely_transport::TransportError,
+        > {
+            let first = self.first.load(Ordering::Relaxed);
+            if first == 0 {
+                self.first.store(conn_id + 1, Ordering::Relaxed);
+            } else {
+                let hub = self.hub.lock().unwrap().upgrade().unwrap();
+                *self.evicted.lock().unwrap() = Some(hub.evict(hub_address, first - 1));
+            }
+            Ok((
+                Arc::new(CountedLink(Arc::new(AtomicU64::new(0)))),
+                String::new(),
+            ))
+        }
+    }
+
+    /// Issue #368: the loss of an old link, reported while the printer is being connected
+    /// again, neither reports the address lost nor fails the new connection.
+    #[test]
+    fn a_late_loss_leaves_a_connection_being_opened_alone() {
+        let host = Arc::new(LateLossOnReconnect::default());
+        let hub = Arc::new(Hub::new().with_native_ble(host.clone()));
+        *host.hub.lock().unwrap() = Arc::downgrade(&hub);
+        let address = "ble:X?model=phomemo.m02";
+        hub.connect(address).unwrap();
+        hub.disconnect(address).unwrap();
+
+        hub.connect(address).unwrap();
+        assert_eq!(*host.evicted.lock().unwrap(), Some(false));
+        assert_eq!(hub.connected().len(), 1);
     }
 
     /// Commands on one printer no longer queue behind the session lock (#255), so they take
