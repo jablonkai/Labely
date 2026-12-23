@@ -275,7 +275,11 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     var history by mutableStateOf<List<HistoryEntry>>(emptyList())
         private set
 
-    /** The connected printer and its last status. */
+    /**
+     * The connected printer and its last status. Each connection is a new [Device] object, also a
+     * reconnect to the same address, so `printer === p` after a call tells that the connection
+     * the call began on still holds (#366).
+     */
     var printer by mutableStateOf<Device?>(null)
         private set
     var printerStatus by mutableStateOf<DeviceStatus?>(null)
@@ -977,10 +981,13 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
             disconnectQuietly(it.address)
         }
         val dev = Device.from(engine.call("device.connect", "address" to address))
+        // Another connect may have finished meanwhile: what was read from its printer goes.
+        val hadRoll = dropPrinter()
         printer = dev
         dev.model?.let(::sawModel)
         if (remember) rememberPrinter(address, name.ifEmpty { dev.name })
         refreshStatus()
+        if (hadRoll) loadTemplates()
         return dev
     }
 
@@ -996,8 +1003,10 @@ class AppState(private val context: Context, val engine: Engine, val scope: Coro
     }
 
     private suspend fun disconnectQuietly(address: String) {
+        val p = printer
         runCatching { engine.call("device.disconnect", "address" to address) }
-        if (dropPrinter()) loadTemplates()
+        // Another printer connected meanwhile stays.
+        if (printer === p && dropPrinter()) loadTemplates()
     }
 
     /**
