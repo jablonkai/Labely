@@ -6,48 +6,59 @@ Works fully offline, with no accounts, ads or telemetry.
 One Rust engine drives every surface: a desktop editor (studio), a command-line tool, an MCP
 server for AI agents, and Android and iOS apps.
 
+There are no packaged releases yet: [build it from source](#build-from-source), then try the
+[quick start](#quick-start), which needs no printer.
+
 ## Features
 
-- Label editor with text, barcodes, QR and other 2D codes, images, tables, icons, shapes and
-  lines. In the studio, paste an image from the clipboard or drop image, label and data files
-  on the window.
+**Design**
+
+- Text, barcodes, 2D codes, images, tables, icons, shapes and lines, with undo and redo for
+  every change. In the studio, paste an image from the clipboard or drop image, label and data
+  files on the window.
 - 17 barcode and 6 2D symbologies, among them ITF-14 with bearer bars, MSI, GS1-128, GS1
-  DataMatrix and GS1 QR, with a GS1 application-identifier helper that checks lengths, check
-  digits and dates, and a content helper that writes Wi-Fi, contact, e-mail, phone, SMS and
-  link codes with the right escaping.
-- Data merge from CSV and spreadsheets (`.csv`, `.tsv`, `.xlsx`, `.xls`, `.ods`), serial
-  numbers in decimal, hex or letters that can restart on every record, and scan-to-print
-  record lookup.
-- Address labels from contacts: a vCard file (`.vcf`) or, on the phones, contacts picked
-  with the system picker, with an address starter template bound to their columns.
-- Binding modifiers for optional data: a default value, number padding and decimals, upper
-  and lower case, lines dropped when empty, and elements hidden when their data is empty.
-- Variables asked for at print time: the print dialog shows a field for each, and the value
-  is used for that print only (`--var name=value` on the command line).
-- Open for printing: an operator screen with the preview, the fields to fill in, the count
-  and Print, and no way to change the design by accident (`labely-studio --print-mode FILE`).
-- Labels on a continuous roll as long as their content: each label of a merge is fed at its
-  own length, between a shortest and a longest length, with a margin after the content.
-- Print queue and history, multiple printers, copies (also per record, from a column),
-  density, offset, mirror, 180° rotation and cut options for printers with a cutter.
-- A check before printing that reports printing problems.
-- 16-level grayscale (B1 Pro, B2 Pro, B21 Pro) and red/black two-colour printing.
+  DataMatrix and GS1 QR. A GS1 helper checks lengths, check digits and dates; a content helper
+  writes Wi-Fi, contact, e-mail, phone, SMS and link codes with the right escaping.
 - 51 starter templates by category, listed by fit to the loaded roll.
-- Automation without code: a watch folder that prints every data file dropped into it, and a
-  token-protected local HTTP endpoint (`POST /print`) in the studio.
-- Export to PDF and PNG, also multi-up on A4 or Letter sticker sheets for an office printer.
-  Opens NiimBlue JSON labels and a subset of ZPL.
 - PDF pages as images, with a page picker and a crop: cut the shipping label out of an A4 PDF
   and print it on a roll.
-- An open JSON document format (`.labely`), with undo and redo for every change.
-- Share a label as a `labely://` link or its QR code, with no server: the link carries the
-  whole label and opens it in Labely on another computer or phone. A label with pictures
-  is usually too large and is shared as a file.
+
+**Data**
+
+- Merge from CSV and spreadsheets (`.csv`, `.tsv`, `.xlsx`, `.xls`, `.ods`), with scan-to-print
+  record lookup. Serial numbers count in decimal, hex or letters and can restart on every record.
+- Address labels from a vCard file (`.vcf`) or, on the phones, from contacts picked with the
+  system picker, with a starter template bound to their columns.
+- Modifiers for optional data: a default value, number padding and decimals, upper and lower
+  case, lines dropped when empty, and elements hidden when their data is empty.
+- Variables asked for at print time and used for that print only.
+
+**Printing**
+
+- Print queue and history, multiple printers, copies (also per record, from a column), density,
+  offset, mirror, 180° rotation, and cut options for printers with a cutter.
+- A check before printing that reports printing problems.
+- Continuous rolls: each label is as long as its content, between a shortest and a longest
+  length, with a margin after the content.
+- 16-level grayscale (B1 Pro, B2 Pro, B21 Pro) and red/black two-colour printing.
+- Operator mode: a screen with the preview, the fields to fill in, the count and Print, and no
+  way to change the design by accident (`labely-studio --print-mode FILE`).
+- Automation without code: a watch folder that prints every data file dropped into it, and a
+  token-protected local HTTP endpoint (`POST /print`) in the studio.
+
+**Files and sharing**
+
+- An open JSON document format (`.labely`). Unsaved documents are autosaved and offered again
+  after a crash.
+- Export to PDF and PNG, also multi-up on A4 or Letter sticker sheets for an office printer.
+- Opens NiimBlue JSON labels and a subset of ZPL.
+- Share a label as a `labely://` link or its QR code, with no server: the link carries the whole
+  label. A label with pictures is usually too large and is shared as a file.
 - On Android, share a picture from another app to start a label with it, and open `.labely`
   files from a file manager or a chat app ("Open with").
-- Unsaved documents are autosaved and offered again after a crash.
-- UI in English, German, Spanish, French, Hungarian, Italian, Dutch, Polish, Brazilian
-  Portuguese and Russian.
+
+The UI is in English, German, Spanish, French, Hungarian, Italian, Dutch, Polish, Brazilian
+Portuguese and Russian.
 
 ## Screenshots
 
@@ -74,49 +85,107 @@ The Android app, on the same engine:
 - **NIIMBOT** (B1, B21, B21 Pro, B3S, D11, D110 and more) over Bluetooth LE and USB.
 - **Other vendors:** Phomemo, Marklife, generic ESC/POS, TSPL and ZPL printers, also over TCP.
 
-See [docs/printers.md](docs/printers.md) and [docs/protocol-languages.md](docs/protocol-languages.md).
-`labely models` lists every known model.
+So far only the B21 Pro has been tried on real hardware, from the desktop and from an Android
+phone. The other models, grayscale and two-colour printing have run only on the built-in
+simulators, and the iOS app has not printed from an iPhone yet. The open checks are in
+[docs/roadmap.md](docs/roadmap.md).
 
-There are no packaged releases yet, so build Labely from source.
+`labely models` lists every known model. For the details, see
+[docs/printers.md](docs/printers.md) (NIIMBOT) and
+[docs/protocol-languages.md](docs/protocol-languages.md) (other vendors).
 
 ## Build from source
 
-The toolchain is pinned in `rust-toolchain.toml`; [rustup](https://rustup.rs) installs it.
+You need [rustup](https://rustup.rs); it installs the toolchain pinned in
+`rust-toolchain.toml`. On Debian or Ubuntu, install the system libraries first:
 
 ```sh
-cargo run -p labely-studio --release    # desktop editor
-cargo install --path crates/cli         # the `labely` command-line tool
+sudo apt-get install libdbus-1-dev libudev-dev pkg-config libxkbcommon-dev libwayland-dev
 ```
 
-Mobile apps: [mobile/android/README.md](mobile/android/README.md) and
+Then, on macOS, Windows or Linux:
+
+```sh
+git clone https://github.com/jablonkai/Labely.git
+cd Labely
+cargo run -p labely-studio --release      # the desktop editor
+cargo install --locked --path crates/cli  # the `labely` command-line tool
+```
+
+To build the mobile apps, see [mobile/android/README.md](mobile/android/README.md) and
 [mobile/ios/README.md](mobile/ios/README.md).
+
+## Quick start
+
+Render the example label to a PNG:
+
+```console
+$ labely render examples/hello-b21pro.labely -o hello.png
+wrote hello.png (591×354 dots at 300 dpi)
+```
+
+Print it on the simulator, with no printer at hand:
+
+```console
+$ labely print examples/hello-b21pro.labely -p sim:niimbot.b21_pro --copies 2
+{
+  "address": "sim:niimbot.b21_pro",
+  "copies": 2,
+  "density": 3,
+  "dpi": 300,
+  "duration_ms": 14,
+  "job_id": "job-1",
+  "labels": 1,
+  "pages_printed": 2,
+  "state": "done"
+}
+```
+
+For a real printer, find its address with `labely devices` and pass that to `-p` instead.
 
 ## Command line
 
 ```sh
-labely devices                                   # find printers (Bluetooth and USB)
-labely status  -p ble:<id>                       # battery, lid, loaded labels
-labely render  examples/hello-b21pro.labely -o hello.png
-labely print   examples/hello-b21pro.labely -p ble:<id> --copies 2
-labely print   label.labely -p usb:/dev/cu.usbmodem1 --data names.csv --records 1-10
-labely export  label.labely -o labels.pdf --data names.csv
-labely export  label.labely -o sheet.pdf --data names.csv --sheet a4 --rows 7 --cols 3 --start 4
-labely print   badge.labely -p ble:<id> --var "name=Ada Lovelace"
-labely watch   inbox/ --template badge.labely -p ble:<id>   # print files dropped in inbox/
-labely check   label.labely                      # report printing problems
-labely share   label.labely --qr label-qr.png    # print a labely:// link, write its QR code
+# Printers
+labely devices                          # find printers (Bluetooth and USB)
+labely status -p ble:<id>               # battery, lid, loaded labels
+labely models                           # every known printer model
+
+# Print
+labely print label.labely -p usb:/dev/cu.usbmodem1 --data names.csv --records 1-10
+labely print badge.labely -p ble:<id> --var "name=Ada Lovelace"
+labely watch inbox/ --template badge.labely -p ble:<id>   # print files dropped in inbox/
+
+# Check, export and share
+labely check label.labely               # report printing problems
+labely export label.labely -o labels.pdf --data names.csv
+labely export label.labely -o sheet.pdf --data names.csv --sheet a4 --rows 7 --columns 3 --start 4
+labely share label.labely --qr label-qr.png             # print a labely:// link, write its QR code
 labely open-link 'labely://open#v1.…' -o label.labely   # save a shared label
-labely models                                    # every known printer model
-labely run     label.labely --cmd <command> --params '{…}' --save
-labely commands                                  # every command with its JSON schema
+
+# Anything else: run any engine command
+labely commands                         # list the commands; --json adds their schemas
+labely run label.labely --cmd <command> --params '{…}' --save
 ```
 
-Printer addresses are `ble:<id>`, `usb:<port>`, `tcp:<host>[:<port>]`, `sim:<model>` (simulator)
-or `fake:<dir>` (writes PNGs). Add `?model=<id>` for printers that are not NIIMBOT.
-`labely print --help` lists the print options, and `--data -` reads CSV from standard input.
-`labely export --sheet a4|letter|custom` puts the labels of a PDF multi-up on sheets, each at
-its true size: `--rows`, `--columns`, `--margin-top`, `--margin-left`, `--gap-x`, `--gap-y`
-(mm) and `--start` for a partly used sheet (`labely export --help`).
+A printer address (`-p`) is one of:
+
+| Address | Printer |
+|---|---|
+| `ble:<id>` | Bluetooth LE |
+| `usb:<port>` | USB serial port |
+| `tcp:<host>[:<port>]` | network |
+| `sim:<model>` | simulator; `<model>` is an id from `labely models`, such as `niimbot.b21_pro` |
+| `fake:<dir>` | writes the pages as PNGs into a directory |
+
+Add `?model=<id>` for printers that are not NIIMBOT.
+
+- `--data -` reads CSV from standard input.
+- `labely export --sheet a4|letter|custom` puts the labels on sheets at their true size.
+  `--start` skips the used cells of a partly used sheet; margins and gaps are in mm.
+- Every command has `--help` with all its options, and `--json` prints raw JSON envelopes.
+- Messages follow the system language; `LABELY_LANG=en` overrides it.
+
 `labely watch` and the studio's `POST /print` endpoint are described in
 [docs/automation.md](docs/automation.md).
 
