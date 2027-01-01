@@ -591,13 +591,13 @@ pub fn paste_text(app: &mut LabelyApp, text: &str) {
 
 /// Encode a clipboard image as an RGBA PNG.
 pub fn image_png(image: &egui::ColorImage) -> Result<Vec<u8>, png::EncodingError> {
-    let [w, h] = image.size;
+    let [w, h] = image.resolution();
     let (w, h) = (
         u32::try_from(w).unwrap_or(u32::MAX),
         u32::try_from(h).unwrap_or(u32::MAX),
     );
     let rgba: Vec<u8> = image
-        .pixels
+        .pixels()
         .iter()
         .flat_map(|c| c.to_srgba_unmultiplied())
         .collect();

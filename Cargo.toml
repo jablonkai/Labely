@@ -21,48 +21,48 @@ labely-mcp = { path = "crates/mcp" }
 labely-i18n = { path = "crates/i18n" }
 
 serde = { version = "1.0.230", features = ["derive", "rc"] }
-serde_json = "1.0.157"
+serde_json = "1.0.158"
 schemars = "1.2.3"
-thiserror = "2.0.21"
-anyhow = "1.0.104"
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+thiserror = "2.0.29"
+anyhow = "1.0.105"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 tiny-skia = "0.12.0"
-resvg = { version = "0.50.0", default-features = false }
+resvg = { version = "0.51.0", default-features = false }
 # PDF rasteriser behind the `pdf` feature (ADR-0053).
 hayro = "0.10.0"
 cosmic-text = "0.19.0"
 rxing = { version = "0.9.4", default-features = false }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "webp"] }
-btleplug = "0.13.5"
+btleplug = "0.13.7"
 serialport = "4.10.1"
 # The version serialport uses: its `fcntl` takes the port's raw descriptor without `unsafe`.
 nix = { version = "0.26.4", default-features = false, features = ["fs"] }
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 futures = "0.3.34"
-clap = { version = "4.6.7", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 base64 = "0.23.1"
 miniz_oxide = "0.9.1"
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 insta = { version = "1.49.0", features = ["json"] }
 proptest = "1.12.0"
 tempfile = "3.27.0"
 png = "0.18.1"
-rmcp = { version = "3.10.0", default-features = false }
+rmcp = { version = "3.17.1", default-features = false }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 tokio-util = "0.7.20"
 http-body-util = "0.1.5"
-getrandom = "0.4.3"
-reqwest = { version = "0.13.5", default-features = false }
+getrandom = "0.4.4"
+reqwest = { version = "0.13.6", default-features = false }
 csv = "1.4.0"
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
-calamine = { version = "0.40.0", default-features = false }
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+calamine = { version = "0.41.0", default-features = false }
 # Check a spreadsheet before calamine opens it: keep these on the versions calamine uses.
 cfb = "0.17.0"
 quick-xml = { version = "0.42.0", features = ["encoding"] }
-zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
-uniffi = "0.32.2"
-libc = "0.2.191"
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+uniffi = "0.33.0"
+libc = "0.2.192"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

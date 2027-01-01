@@ -19,7 +19,7 @@
 - **Service traits.** Core defines `Renderer` and `DeviceHub`, and the `Session` receives them.
   This lets `print.*`, `render.preview` and `doc.check` be ordinary core commands without core
   depending on render or printers.
-- **Toolchain.** Edition 2024, MSRV 1.95 (set by egui 0.37), pinned stable toolchain.
+- **Toolchain.** Edition 2024, MSRV 1.95 (set by egui 0.38), pinned stable toolchain.
   `[workspace.dependencies]` holds every version, and `Cargo.lock` is committed.
 
 ## Consequences

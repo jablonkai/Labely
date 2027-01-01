@@ -217,7 +217,12 @@ pub(crate) const ICONS: &[(&str, &str, &str)] = &[
 /// Render `name` into a `w`×`h` transparent pixmap (black ink), or `None` if unknown.
 pub(crate) fn render(name: &str, w: u32, h: u32, keep_aspect: bool) -> Option<Pixmap> {
     let svg = ICONS.iter().find(|(n, _, _)| *n == name)?.2;
-    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).ok()?;
+    let tree = resvg::usvg::Tree::from_str(
+        svg,
+        &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
+    )
+    .ok()?;
     let size = tree.size();
     let (sx, sy) = (w as f32 / size.width(), h as f32 / size.height());
     let (sx, sy, dx, dy) = if keep_aspect {
