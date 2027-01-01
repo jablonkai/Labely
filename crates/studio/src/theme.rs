@@ -235,7 +235,7 @@ pub fn visuals(theme: Theme) -> Visuals {
     v.menu_corner_radius = r;
     v.extreme_bg_color = p.surface;
     v.faint_bg_color = p.bg;
-    v.code_bg_color = p.bg;
+    v.code.bg_color = p.bg;
     v.hyperlink_color = p.primary;
     v.selection.bg_fill = p.primary_tint2;
     v.selection.stroke = Stroke::new(1.0, p.primary);

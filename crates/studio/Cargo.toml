@@ -23,8 +23,8 @@ labely-core.workspace = true
 labely-printers.workspace = true
 labely-mcp.workspace = true
 labely-i18n.workspace = true
-eframe = "0.37.0"
-egui = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
+eframe = "0.38.1"
+egui = { version = "0.38.1", features = ["monochrome_emoji_fonts"] }
 rfd = "0.18.0"
 tokio.workspace = true
 serde.workspace = true
@@ -38,14 +38,14 @@ tracing-subscriber.workspace = true
 # unsaved-changes dialog, and muda builds ours.
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = { version = "0.30.13", default-features = false }
-muda = { version = "0.22.2", default-features = false }
+muda = { version = "0.22.3", default-features = false }
 # `applicationShouldTerminate:` for the Dock's Quit, logout and shutdown, which winit's
 # application delegate does not answer (`mac_terminate.rs`).
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
 
 [dev-dependencies]
-egui_kittest = "0.37.0"
+egui_kittest = "0.38.1"
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
 tempfile.workspace = true
 

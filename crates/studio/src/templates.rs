@@ -588,7 +588,7 @@ fn card(
     );
     p.rect_filled(well, CornerRadius::same(theme::RADIUS), theme::pal().bg);
     if let Some(tex) = thumb {
-        let s = tex.size_vec2();
+        let s = tex.resolution_vec2();
         let k = ((well.width() - 24.0) / s.x)
             .min((well.height() - 20.0) / s.y)
             .min(1.4);
@@ -672,7 +672,7 @@ fn details(app: &mut LabelyApp, ui: &mut Ui, g: &mut Gallery) {
     ui.painter()
         .rect_filled(well, CornerRadius::same(theme::RADIUS), theme::pal().bg);
     if let Some(tex) = thumb {
-        let s = tex.size_vec2();
+        let s = tex.resolution_vec2();
         let k = ((well.width() - 40.0) / s.x).min((well.height() - 40.0) / s.y);
         let r = egui::Rect::from_center_size(well.center(), s * k);
         ui.painter().image(

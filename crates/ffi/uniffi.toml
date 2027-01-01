@@ -2,6 +2,8 @@
 [bindings.kotlin]
 package_name = "org.labely.ffi"
 cdylib_name = "labely_ffi"
+# minSdk is 26, and without this the bindings call `Reference.reachabilityFence` (API 28).
+java_8_compatible = true
 
 [bindings.swift]
 module_name = "LabelyFFI"
